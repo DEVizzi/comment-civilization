@@ -426,7 +426,11 @@ class TestCommentCivilization(unittest.TestCase):
         # Advance to Day 2 (fire) and Day 4 (huts) and verify canvas visually evolves each milestone
         sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
         w2 = rv.bake_world_canvas(state, dynamic_citizen_ids=set())
-        self.assertGreater(float(np.mean(np.abs(np.asarray(w2, dtype=np.float32) - np.asarray(w1, dtype=np.float32)))), 0.05)
+        hearth_box = (1080, 1020, 1320, 1280)
+        hearth_diff = float(np.mean(np.abs(
+            np.asarray(w2.crop(hearth_box), dtype=np.float32) - np.asarray(w1.crop(hearth_box), dtype=np.float32)
+        )))
+        self.assertGreater(hearth_diff, 2.0)
 
         sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
         p4 = sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
