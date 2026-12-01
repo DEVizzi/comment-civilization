@@ -1,0 +1,677 @@
+#!/usr/bin/env python3
+"""Module 2: YouTube Data API v3 + Instagram Graph API comment ingestor for Comment Civilization.
+
+Reads the last 3 published videos from `state/world_state.json`, fetches & filters comments,
+deduplicates (max 1 qualifying comment per user per video across runs), spawns/updates citizens,
+parses `invited by @Name` referrals (+50 gold each), tallies `active_vote` hashtags, updates
+`state/world_state.json` atomically, and emits `tmp/daily_events.json` for `sim_engine.py`.
+
+Supports `--mock` to inject 15 realistic mock comments without any live API calls.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import re
+import sys
+import unicodedata
+from pathlib import Path
+from typing import Any
+
+try:
+    import requests
+except ImportError:
+    requests = None  # type: ignore[assignment]
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_STATE_PATH = ROOT_DIR / "state" / "world_state.json"
+DEFAULT_EVENTS_PATH = ROOT_DIR / "tmp" / "daily_events.json"
+
+WORLD_SIZE = 2400
+PLAZA_X = 1200
+PLAZA_Y = 1200
+MIN_PLOT_SPACING = 134
+
+IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
+HTTP_TIMEOUT_S = 25
+
+JOBS_BY_ERA = {
+    "Stone Age": ["Forager", "Builder", "Guard", "Farmer"],
+    "Bronze & Iron Age": ["Farmer", "Builder", "Guard", "Scholar"],
+    "Medieval & Renaissance": ["Farmer", "Builder", "Guard", "Scholar"],
+    "Industrial & Modern": ["Engineer", "Builder", "Scholar", "Guard", "Farmer"],
+    "Space Age": ["Engineer", "Scholar", "Builder", "Guard"],
+}
+
+BUILDING_TITLES = {
+    1: "Hut",
+    2: "House",
+    3: "Manor",
+    4: "Tower",
+}
+
+_SAFE_YT_VIDEO_ID = re.compile(r"^[A-Za-z0-9_-]{6,32}$")
+_SAFE_IG_ID = re.compile(r"^[0-9]{5,32}$")
+_REFERRAL_RE = re.compile(r"\binvited\s+by\s+@?([A-Za-z0-9_.-]{2,30})\b", re.IGNORECASE)
+_URL_SPAM_RE = re.compile(
+    r"(?:https?://|www\.|\b[a-z0-9-]+\.(?:com|net|org|io|gg|xyz|ru|ly|me|tv|co|app|link|site)\b|"
+    r"\b(?:t\.me|wa\.me|telegram|whatsapp|crypto\s+profit|free\s+robux|subscribe\s+back|check\s+my\s+profile)\b)",
+    re.IGNORECASE,
+)
+_REPEAT_CHAR_RE = re.compile(r"(.)\1{9,}")
+_TOKEN_REDACT_RE = re.compile(
+    r"(?:AIza[0-9A-Za-z_\-]{12,}|EAA[0-9A-Za-z_\-]{16,}|IGAA[0-9A-Za-z_\-]{16,}|"
+    r"ya29\.[0-9A-Za-z_\-\.]{16,}|1//[0-9A-Za-z_\-]{16,}|gh[pousr]_[0-9A-Za-z_]{16,})"
+)
+
+
+def _redact(text: Any) -> str:
+    return _TOKEN_REDACT_RE.sub("[REDACTED]", str(text or ""))[:300]
+
+
+def _safe_path(path: Path) -> Path:
+    resolved = path.resolve()
+    root_str = str(ROOT_DIR.resolve()) + os.sep
+    if str(resolved) == str(ROOT_DIR.resolve()) or str(resolved).startswith(root_str):
+        return resolved
+    # Allow system temp directories during isolated unit tests.
+    import tempfile
+    tmp_root = str(Path(tempfile.gettempdir()).resolve()) + os.sep
+    if str(resolved).startswith(tmp_root):
+        return resolved
+    raise ValueError(f"Refusing path outside repository boundary: {path}")
+
+
+def load_json(path: Path) -> dict[str, Any]:
+    safe = _safe_path(path)
+    with safe.open("r", encoding="utf-8") as fh:
+        data = json.load(fh)
+    if not isinstance(data, dict):
+        raise ValueError(f"Expected JSON object in {safe}")
+    return data
+
+
+def save_json_atomic(path: Path, data: dict[str, Any]) -> None:
+    safe = _safe_path(path)
+    safe.parent.mkdir(parents=True, exist_ok=True)
+    tmp_file = safe.with_suffix(safe.suffix + ".tmp")
+    with tmp_file.open("w", encoding="utf-8") as fh:
+        json.dump(data, fh, indent=2, ensure_ascii=False)
+        fh.write("\n")
+    os.replace(tmp_file, safe)
+
+
+def river_center_y(x: float) -> float:
+    """Shared deterministic curve for the southern river so plots stay safely on dry land."""
+    return 1965.0 - 0.095 * (x - PLAZA_X) + 88.0 * math.sin(x / 340.0)
+
+
+def sanitize_display_name(raw_name: str, fallback_id: int = 0) -> str:
+    """Sanitizes untrusted usernames to max 14 ASCII alphanumeric/space characters."""
+    normalized = unicodedata.normalize("NFKD", str(raw_name or ""))
+    ascii_only = normalized.encode("ascii", "ignore").decode("ascii")
+    ascii_only = ascii_only.lstrip("@")
+    alnum = re.sub(r"[^A-Za-z0-9 ]+", "", ascii_only)
+    collapsed = re.sub(r"\s+", " ", alnum).strip()
+    cleaned = collapsed[:14].strip()
+    if len(re.sub(r"\s+", "", cleaned)) < 2:
+        return f"Citizen{fallback_id}" if fallback_id > 0 else "Citizen"
+    return cleaned
+
+
+def is_spam_or_empty(text: str) -> bool:
+    """Filters empty comments, URLs/links, scam solicitations, and repetitive character spam."""
+    cleaned = re.sub(r"[\u200b-\u200f\ufeff\x00-\x1f\x7f]+", " ", str(text or "")).strip()
+    if not cleaned:
+        return True
+    if not re.search(r"[A-Za-z0-9]", cleaned):
+        return True
+    if _URL_SPAM_RE.search(cleaned):
+        return True
+    if _REPEAT_CHAR_RE.search(cleaned):
+        return True
+    if len(cleaned) > 1200:
+        return True
+    return False
+
+
+def _normalize_handle(value: str) -> str:
+    ascii_only = unicodedata.normalize("NFKD", str(value or "")).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]", "", ascii_only.lower())
+
+
+def parse_referral(text: str) -> str:
+    """Extracts the referred handle from `invited by @Name` (case-insensitive), or empty string."""
+    match = _REFERRAL_RE.search(str(text or ""))
+    if not match:
+        return ""
+    return _normalize_handle(match.group(1))
+
+
+def parse_vote(text: str, option_a: str, option_b: str) -> str:
+    """Returns 'a', 'b', or '' based on whichever active_vote hashtag appears first."""
+    low = str(text or "").lower()
+    opt_a = str(option_a or "").strip().lower()
+    opt_b = str(option_b or "").strip().lower()
+    pos_a = -1
+    pos_b = -1
+    if opt_a:
+        m_a = re.search(rf"(?<!\w){re.escape(opt_a)}\b", low)
+        if m_a:
+            pos_a = m_a.start()
+    if opt_b:
+        m_b = re.search(rf"(?<!\w){re.escape(opt_b)}\b", low)
+        if m_b:
+            pos_b = m_b.start()
+    if pos_a >= 0 and pos_b >= 0:
+        return "a" if pos_a <= pos_b else "b"
+    if pos_a >= 0:
+        return "a"
+    if pos_b >= 0:
+        return "b"
+    return ""
+
+
+def compute_building_level(gold: int) -> int:
+    """Every 30 gold upgrades building_level from 1 (Hut) up to 4 (Tower)."""
+    return max(1, min(4, 1 + max(0, int(gold)) // 30))
+
+
+def format_building_name(display_name: str, level: int) -> str:
+    title = BUILDING_TITLES.get(max(1, min(4, int(level))), "Hut")
+    return f"{display_name}'s {title}"
+
+
+def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
+    """Finds a deterministic non-overlapping (x, y) plot spiraling outward from the town square."""
+    occupied: list[tuple[float, float]] = []
+    for c in (state.get("citizens") or {}).values():
+        if isinstance(c, dict) and "x" in c and "y" in c:
+            occupied.append((float(c["x"]), float(c["y"])))
+    for m in state.get("monuments") or []:
+        if isinstance(m, dict) and "x" in m and "y" in m:
+            occupied.append((float(m["x"]), float(m["y"])))
+    for d in state.get("districts") or []:
+        if isinstance(d, dict) and "x" in d and "y" in d:
+            occupied.append((float(d["x"]), float(d["y"])))
+
+    # Keep central monument anchor points reserved even before unlocked.
+    reserved = [
+        (PLAZA_X, PLAZA_Y),
+        (PLAZA_X, PLAZA_Y - 195),
+        (PLAZA_X + 205, PLAZA_Y),
+        (PLAZA_X - 205, PLAZA_Y),
+        (PLAZA_X, PLAZA_Y + 195),
+    ]
+    occupied.extend(reserved)
+
+    golden_angle = 2.399963229728653
+    for spacing in (MIN_PLOT_SPACING, 108, 86, 64):
+        spacing_sq = spacing * spacing
+        for idx in range(1, 2200):
+            radius = 278.0 + 36.5 * math.sqrt(idx)
+            angle = idx * golden_angle + 0.42
+            x = int(round(PLAZA_X + radius * math.cos(angle)))
+            y = int(round(PLAZA_Y + radius * math.sin(angle)))
+            if x < 230 or x > WORLD_SIZE - 230 or y < 250 or y > WORLD_SIZE - 340:
+                continue
+            # Keep clear of the central plaza and the 4 main avenues.
+            if math.hypot(x - PLAZA_X, y - PLAZA_Y) < 270:
+                continue
+            if abs(x - PLAZA_X) < 82 or abs(y - PLAZA_Y) < 82:
+                continue
+            # Keep safely north of the meandering southern river.
+            if y > river_center_y(x) - 165:
+                continue
+            if any((x - ox) ** 2 + (y - oy) ** 2 < spacing_sq for ox, oy in occupied):
+                continue
+            return x, y
+    return PLAZA_X + 360, PLAZA_Y - 360
+
+
+def _assign_job(citizen_id: int, era: str) -> str:
+    pool = JOBS_BY_ERA.get(era) or JOBS_BY_ERA["Stone Age"]
+    return pool[(max(1, citizen_id) - 1) % len(pool)]
+
+
+def _lookup_inviter(citizens: dict[str, dict[str, Any]], ref_norm: str, exclude_key: str) -> str | None:
+    if not ref_norm:
+        return None
+    for key, c in citizens.items():
+        if key == exclude_key or not isinstance(c, dict):
+            continue
+        if _normalize_handle(c.get("display_name", "")) == ref_norm:
+            return key
+        raw_handle = key.split(":", 1)[1] if ":" in key else key
+        if _normalize_handle(raw_handle) == ref_norm:
+            return key
+    return None
+
+
+def fetch_youtube_comments(video_ids: list[str]) -> list[dict[str, str]]:
+    """Fetches top-level comments from YouTube Data API v3 using OAuth refresh credentials."""
+    client_id = (os.environ.get("YT_CLIENT_ID") or "").strip()
+    client_secret = (os.environ.get("YT_CLIENT_SECRET") or "").strip()
+    refresh_token = (os.environ.get("YT_REFRESH_TOKEN") or "").strip()
+    clean_ids = [v.strip() for v in video_ids if _SAFE_YT_VIDEO_ID.match(str(v or "").strip())]
+    if not clean_ids:
+        return []
+    if not (client_id and client_secret and refresh_token):
+        print("[WARN] YouTube OAuth env vars (YT_CLIENT_ID/YT_CLIENT_SECRET/YT_REFRESH_TOKEN) missing; skipping YouTube fetch.")
+        return []
+
+    try:
+        from google.auth.transport.requests import Request as GoogleAuthRequest
+        from google.oauth2.credentials import Credentials
+        from googleapiclient.discovery import build
+    except ImportError as exc:
+        print(f"[WARN] Google API client libraries unavailable ({exc}); skipping YouTube fetch.")
+        return []
+
+    try:
+        creds = Credentials(
+            token=None,
+            refresh_token=refresh_token,
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=client_id,
+            client_secret=client_secret,
+        )
+        creds.refresh(GoogleAuthRequest())
+        youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    except Exception as exc:
+        print(f"[WARN] YouTube OAuth initialization failed: {_redact(exc)}")
+        return []
+
+    results: list[dict[str, str]] = []
+    for vid in clean_ids:
+        page_token = None
+        fetched_for_video = 0
+        while fetched_for_video < 300:
+            try:
+                req = youtube.commentThreads().list(
+                    part="snippet",
+                    videoId=vid,
+                    maxResults=100,
+                    textFormat="plainText",
+                    order="time",
+                    pageToken=page_token,
+                )
+                resp = req.execute()
+            except Exception as exc:
+                print(f"[WARN] Failed fetching YouTube comments for {vid}: {_redact(exc)}")
+                break
+            items = resp.get("items") or []
+            for item in items:
+                top = (item.get("snippet") or {}).get("topLevelComment") or {}
+                snip = top.get("snippet") or {}
+                author_ch = ((snip.get("authorChannelId") or {}).get("value") or "").strip()
+                author_name = str(snip.get("authorDisplayName") or "").strip()
+                text = str(snip.get("textDisplay") or "").strip()
+                if not author_ch:
+                    author_ch = _normalize_handle(author_name)
+                if not author_ch:
+                    continue
+                results.append({
+                    "platform": "yt",
+                    "user_id": author_ch,
+                    "display_name": author_name,
+                    "video_key": f"yt:{vid}",
+                    "text": text,
+                })
+                fetched_for_video += 1
+            page_token = resp.get("nextPageToken")
+            if not page_token or not items:
+                break
+    print(f"[INFO] Fetched {len(results)} raw YouTube comment(s) from {len(clean_ids)} video(s).")
+    return results
+
+
+def fetch_instagram_comments(media_ids: list[str]) -> list[dict[str, str]]:
+    """Fetches comments from Instagram Graph API; logs warning and continues cleanly on any error."""
+    token = (os.environ.get("IG_ACCESS_TOKEN") or "").strip()
+    ig_user_id = (os.environ.get("IG_USER_ID") or "").strip()
+    if not (token and ig_user_id):
+        print("[INFO] IG_ACCESS_TOKEN or IG_USER_ID not configured; continuing with YouTube comments only.")
+        return []
+    if not _SAFE_IG_ID.match(ig_user_id):
+        print("[WARN] IG_USER_ID has invalid format; skipping Instagram comment fetch.")
+        return []
+    if requests is None:
+        print("[WARN] requests package unavailable; skipping Instagram comment fetch.")
+        return []
+
+    clean_ids = [m.strip() for m in media_ids if _SAFE_IG_ID.match(str(m or "").strip())]
+    headers = {"Authorization": f"Bearer {token}"}
+
+    # If published_videos had no explicit IG IDs yet, inspect up to 3 recent Reels gracefully.
+    if not clean_ids:
+        try:
+            r = requests.get(
+                f"{IG_GRAPH_BASE}/{ig_user_id}/media",
+                headers=headers,
+                params={"fields": "id,media_type", "limit": 3},
+                timeout=HTTP_TIMEOUT_S,
+            )
+            if r.status_code == 200:
+                for entry in (r.json().get("data") or []):
+                    mid = str(entry.get("id") or "").strip()
+                    if _SAFE_IG_ID.match(mid):
+                        clean_ids.append(mid)
+            else:
+                print(f"[WARN] Instagram recent media lookup returned HTTP {r.status_code}; continuing with YouTube only.")
+                return []
+        except Exception as exc:
+            print(f"[WARN] Instagram media lookup failed ({_redact(exc)}); continuing with YouTube only.")
+            return []
+
+    results: list[dict[str, str]] = []
+    for mid in clean_ids[:3]:
+        try:
+            r = requests.get(
+                f"{IG_GRAPH_BASE}/{mid}/comments",
+                headers=headers,
+                params={"fields": "id,username,text,timestamp", "limit": 100},
+                timeout=HTTP_TIMEOUT_S,
+            )
+            if r.status_code != 200:
+                print(f"[WARN] Instagram comments for {mid} returned HTTP {r.status_code} (token expired or restricted); continuing gracefully.")
+                continue
+            payload = r.json()
+            for entry in (payload.get("data") or []):
+                username = str(entry.get("username") or "").strip()
+                text = str(entry.get("text") or "").strip()
+                norm_u = _normalize_handle(username)
+                if not norm_u:
+                    continue
+                results.append({
+                    "platform": "ig",
+                    "user_id": norm_u,
+                    "display_name": username,
+                    "video_key": f"ig:{mid}",
+                    "text": text,
+                })
+        except Exception as exc:
+            print(f"[WARN] Instagram comments fetch failed for {mid} ({_redact(exc)}); continuing gracefully.")
+    print(f"[INFO] Fetched {len(results)} raw Instagram comment(s) from {len(clean_ids[:3])} reel(s).")
+    return results
+
+
+def build_mock_comments(state: dict[str, Any]) -> list[dict[str, str]]:
+    """Generates 15 realistic mock comments including returning users, referrals, and tech votes."""
+    vote = state.get("active_vote") or {}
+    opt_a = str(vote.get("option_a") or "#FARM")
+    opt_b = str(vote.get("option_b") or "#FORT")
+    day_tag = int(state.get("day", 0)) + 1
+    vid_a = f"yt:mock_ep_{day_tag}_a"
+    vid_b = f"yt:mock_ep_{day_tag}_b"
+    ig_a = f"ig:mock_reel_{day_tag}"
+    return [
+        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_a, "text": f"First citizen reporting for duty! {opt_a}"},
+        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_a, "text": f"Build defenses fast! {opt_b}"},
+        {"platform": "ig", "user_id": "kaito_dev", "display_name": "Kaito", "video_key": ig_a, "text": f"Joining the village! invited by @Rahul {opt_a}"},
+        {"platform": "yt", "user_id": "UC_sofia_04", "display_name": "Sofia", "video_key": vid_a, "text": f"Let us feed the city {opt_a}"},
+        {"platform": "ig", "user_id": "liam_builds", "display_name": "Liam", "video_key": ig_a, "text": f"invited by @Maya protect the walls! {opt_b}"},
+        {"platform": "yt", "user_id": "UC_aisha_06", "display_name": "Aisha", "video_key": vid_a, "text": f"Claiming my hut right by the plaza {opt_a}"},
+        {"platform": "yt", "user_id": "UC_diego_07", "display_name": "Diego", "video_key": vid_a, "text": f"Stone walls save lives {opt_b}"},
+        {"platform": "ig", "user_id": "priya_art", "display_name": "Priya", "video_key": ig_a, "text": f"So cool! invited by @Rahul {opt_a}"},
+        {"platform": "yt", "user_id": "UC_noah_09", "display_name": "Noah", "video_key": vid_a, "text": f"Count me in {opt_a}"},
+        {"platform": "yt", "user_id": "UC_zara_10", "display_name": "Zara", "video_key": vid_a, "text": f"Hold the line! {opt_b}"},
+        {"platform": "ig", "user_id": "lucas_xp", "display_name": "Lucas", "video_key": ig_a, "text": f"Excited for Day {day_tag}! invited by @Sofia {opt_a}"},
+        {"platform": "yt", "user_id": "UC_hana_12", "display_name": "Hana", "video_key": vid_a, "text": f"Watching every day {opt_b}"},
+        # Returning comments on a second video (streak +1, +10 gold, upgrades triggered)
+        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_b, "text": f"Back again to expand my empire! {opt_a}"},
+        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_b, "text": f"Checking on my fortress {opt_b}"},
+        {"platform": "yt", "user_id": "UC_arjun_15", "display_name": "Arjun", "video_key": vid_b, "text": f"invited by @Kaito let us grow fast {opt_a}"},
+    ]
+
+
+def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) -> dict[str, Any]:
+    """Applies comment parsing, deduplication, spawns, upgrades, referrals, and vote counting."""
+    upcoming_day = int(state.get("day", 0)) + 1
+    era = str(state.get("era") or "Stone Age")
+    citizens: dict[str, dict[str, Any]] = state.setdefault("citizens", {})
+    seen_map: dict[str, list[str]] = state.setdefault("seen_video_users", {})
+    vote = state.setdefault("active_vote", {
+        "prompt": "Comment #FARM or #FORT",
+        "option_a": "#FARM",
+        "option_b": "#FORT",
+        "votes_a": 0,
+        "votes_b": 0,
+    })
+
+    new_citizens: list[dict[str, Any]] = []
+    returning_citizens: list[dict[str, Any]] = []
+    upgrades: list[dict[str, Any]] = []
+    referrals: list[dict[str, Any]] = []
+    restored: list[str] = []
+    commenters_today: set[str] = set()
+    voted_users: set[str] = set()
+    votes_added_a = 0
+    votes_added_b = 0
+    skipped_spam = 0
+    skipped_duplicate = 0
+
+    for raw in raw_comments:
+        platform = str(raw.get("platform") or "").strip().lower()
+        if platform not in ("yt", "ig"):
+            continue
+        uid = str(raw.get("user_id") or "").strip()
+        video_key = str(raw.get("video_key") or "unknown").strip()
+        text = str(raw.get("text") or "")
+        if not uid:
+            continue
+        if is_spam_or_empty(text):
+            skipped_spam += 1
+            continue
+
+        norm_uid = re.sub(r"[^A-Za-z0-9_.-]", "", uid)[:64]
+        if not norm_uid:
+            continue
+        user_key = f"{platform}:{norm_uid}"
+
+        # Enforce max 1 qualifying comment per user per video.
+        video_seen = seen_map.setdefault(video_key, [])
+        if user_key in video_seen:
+            skipped_duplicate += 1
+            continue
+        video_seen.append(user_key)
+        commenters_today.add(user_key)
+
+        is_new = user_key not in citizens
+        if is_new:
+            cid = int(state.get("next_citizen_id", 1))
+            state["next_citizen_id"] = cid + 1
+            display_name = sanitize_display_name(raw.get("display_name", ""), fallback_id=cid)
+            x, y = _find_open_plot(state)
+            job = _assign_job(cid, era)
+            citizen = {
+                "id": cid,
+                "display_name": display_name,
+                "platform": platform,
+                "dynasty_gen": 1,
+                "streak": 1,
+                "total_comments": 1,
+                "gold": 0,
+                "job": job,
+                "x": x,
+                "y": y,
+                "building_level": 1,
+                "building_name": format_building_name(display_name, 1),
+                "last_seen_day": upcoming_day,
+                "referrals_count": 0,
+                "status": "active",
+                "hero_badges": 0,
+            }
+            citizens[user_key] = citizen
+            new_citizens.append({
+                "key": user_key,
+                "id": cid,
+                "display_name": display_name,
+                "platform": platform,
+                "job": job,
+                "x": x,
+                "y": y,
+            })
+        else:
+            citizen = citizens[user_key]
+            old_level = int(citizen.get("building_level", 1))
+            was_ruined = citizen.get("status") == "ruined"
+            citizen["streak"] = int(citizen.get("streak", 0)) + 1
+            citizen["total_comments"] = int(citizen.get("total_comments", 0)) + 1
+            citizen["gold"] = int(citizen.get("gold", 0)) + 10
+            citizen["last_seen_day"] = upcoming_day
+            citizen["status"] = "active"
+            if was_ruined:
+                restored.append(str(citizen["display_name"]))
+            new_level = compute_building_level(citizen["gold"])
+            if new_level > old_level:
+                citizen["building_level"] = new_level
+                citizen["building_name"] = format_building_name(citizen["display_name"], new_level)
+                upgrades.append({
+                    "key": user_key,
+                    "id": int(citizen["id"]),
+                    "display_name": citizen["display_name"],
+                    "from_level": old_level,
+                    "to_level": new_level,
+                    "building_name": citizen["building_name"],
+                    "x": int(citizen["x"]),
+                    "y": int(citizen["y"]),
+                })
+            returning_citizens.append({
+                "key": user_key,
+                "id": int(citizen["id"]),
+                "display_name": citizen["display_name"],
+                "streak": int(citizen["streak"]),
+                "gold": int(citizen["gold"]),
+                "restored": was_ruined,
+            })
+
+        # Referral parser: "invited by @Name" awards +50 gold to inviter AND new commenter once.
+        if is_new:
+            ref_norm = parse_referral(text)
+            inviter_key = _lookup_inviter(citizens, ref_norm, exclude_key=user_key) if ref_norm else None
+            if inviter_key is not None:
+                inviter = citizens[inviter_key]
+                inv_old_lvl = int(inviter.get("building_level", 1))
+                inviter["gold"] = int(inviter.get("gold", 0)) + 50
+                inviter["referrals_count"] = int(inviter.get("referrals_count", 0)) + 1
+                inv_new_lvl = compute_building_level(inviter["gold"])
+                if inv_new_lvl > inv_old_lvl:
+                    inviter["building_level"] = inv_new_lvl
+                    inviter["building_name"] = format_building_name(inviter["display_name"], inv_new_lvl)
+                    upgrades.append({
+                        "key": inviter_key,
+                        "id": int(inviter["id"]),
+                        "display_name": inviter["display_name"],
+                        "from_level": inv_old_lvl,
+                        "to_level": inv_new_lvl,
+                        "building_name": inviter["building_name"],
+                        "x": int(inviter["x"]),
+                        "y": int(inviter["y"]),
+                    })
+
+                c_old_lvl = int(citizen.get("building_level", 1))
+                citizen["gold"] = int(citizen.get("gold", 0)) + 50
+                c_new_lvl = compute_building_level(citizen["gold"])
+                if c_new_lvl > c_old_lvl:
+                    citizen["building_level"] = c_new_lvl
+                    citizen["building_name"] = format_building_name(citizen["display_name"], c_new_lvl)
+                    upgrades.append({
+                        "key": user_key,
+                        "id": int(citizen["id"]),
+                        "display_name": citizen["display_name"],
+                        "from_level": c_old_lvl,
+                        "to_level": c_new_lvl,
+                        "building_name": citizen["building_name"],
+                        "x": int(citizen["x"]),
+                        "y": int(citizen["y"]),
+                    })
+                referrals.append({
+                    "inviter": inviter["display_name"],
+                    "invitee": citizen["display_name"],
+                    "gold_each": 50,
+                })
+
+        # Tech vote parser: max 1 vote per unique user in a single daily cycle.
+        if user_key not in voted_users:
+            choice = parse_vote(text, vote.get("option_a", ""), vote.get("option_b", ""))
+            if choice == "a":
+                vote["votes_a"] = int(vote.get("votes_a", 0)) + 1
+                votes_added_a += 1
+                voted_users.add(user_key)
+            elif choice == "b":
+                vote["votes_b"] = int(vote.get("votes_b", 0)) + 1
+                votes_added_b += 1
+                voted_users.add(user_key)
+
+    # Keep only the 12 most recent video dedupe keys so world_state.json stays compact.
+    if len(seen_map) > 12:
+        for old_k in list(seen_map.keys())[:-12]:
+            del seen_map[old_k]
+
+    state["total_population"] = len(citizens)
+    # Deduplicate upgrade list keeping highest to_level per citizen for cleaner spotlights.
+    best_upgrades: dict[str, dict[str, Any]] = {}
+    for up in upgrades:
+        prev = best_upgrades.get(up["key"])
+        if prev is None or up["to_level"] > prev["to_level"]:
+            best_upgrades[up["key"]] = up
+
+    return {
+        "upcoming_day": upcoming_day,
+        "raw_count": len(raw_comments),
+        "skipped_spam": skipped_spam,
+        "skipped_duplicate": skipped_duplicate,
+        "new_citizens": new_citizens,
+        "returning_citizens": returning_citizens,
+        "upgrades": list(best_upgrades.values()),
+        "referrals": referrals,
+        "restored": restored,
+        "commenters_today": sorted(commenters_today),
+        "votes_added_a": votes_added_a,
+        "votes_added_b": votes_added_b,
+    }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Fetch YouTube & Instagram comments for Comment Civilization.")
+    parser.add_argument("--state", default=str(DEFAULT_STATE_PATH), help="Path to world_state.json")
+    parser.add_argument("--events-out", default=str(DEFAULT_EVENTS_PATH), help="Path to write daily_events.json")
+    parser.add_argument("--mock", action="store_true", help="Inject 15 realistic mock comments (no live API calls)")
+    args = parser.parse_args(argv)
+
+    state_path = Path(args.state)
+    events_path = Path(args.events_out)
+    state = load_json(state_path)
+
+    if args.mock:
+        raw_comments = build_mock_comments(state)
+        print(f"[MOCK] Injected {len(raw_comments)} mock comments for Day {int(state.get('day', 0)) + 1}.")
+    else:
+        published = (state.get("published_videos") or [])[-3:]
+        yt_ids = [str(v.get("youtube_id") or "").strip() for v in published if isinstance(v, dict)]
+        ig_ids = [str(v.get("instagram_id") or "").strip() for v in published if isinstance(v, dict)]
+        raw_comments = []
+        raw_comments.extend(fetch_youtube_comments(yt_ids))
+        raw_comments.extend(fetch_instagram_comments(ig_ids))
+        if not published:
+            print("[INFO] No published_videos yet (Day 0 launch); starting with 0 live comments.")
+
+    events = process_comments(state, raw_comments)
+    save_json_atomic(state_path, state)
+    save_json_atomic(events_path, events)
+
+    print(
+        f"[OK] Day {events['upcoming_day']} ingest complete: "
+        f"+{len(events['new_citizens'])} new, {len(events['returning_citizens'])} returning, "
+        f"{len(events['upgrades'])} upgrades, {len(events['referrals'])} referrals, "
+        f"votes +{events['votes_added_a']}/+{events['votes_added_b']}, "
+        f"pop={state['total_population']} (next Citizen #{state['next_citizen_id']})."
+    )
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

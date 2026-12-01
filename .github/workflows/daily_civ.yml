@@ -1,0 +1,111 @@
+name: Daily Comment Civilization
+
+on:
+  schedule:
+    # Daily at 13:30 UTC (7:00 PM IST)
+    - cron: "30 13 * * *"
+
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Skip live uploading and do NOT commit state/world_state.json back to main"
+        required: false
+        type: boolean
+        default: true
+      use_mock_comments:
+        description: "Inject 15 realistic mock comments instead of calling YouTube/Instagram APIs"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: comment-civilization-daily
+  cancel-in-progress: false
+
+jobs:
+  daily_episode:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.dry_run == 'true') && 'true' || 'false' }}
+      USE_MOCK_COMMENTS: ${{ github.event_name == 'workflow_dispatch' && (inputs.use_mock_comments == true || inputs.use_mock_comments == 'true') && 'true' || 'false' }}
+      YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+      YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+      YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install ffmpeg and Python dependencies
+        timeout-minutes: 5
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+            for i in 1 2 3; do
+              sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg fonts-dejavu-core && break
+              echo "apt attempt $i failed; retrying in 5s"; sleep 5
+            done
+          fi
+          ffmpeg -version | head -1
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Fetch comments
+        run: |
+          if [ "$USE_MOCK_COMMENTS" = "true" ]; then
+            python scripts/fetch_comments.py --mock
+          else
+            python scripts/fetch_comments.py
+          fi
+
+      - name: Simulate day & build episode plan
+        run: python scripts/sim_engine.py
+
+      - name: Render 9:16 2.5D video
+        run: python scripts/render_video.py
+
+      - name: Publish episode
+        run: python scripts/publish.py
+
+      - name: Upload rendered Short artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comment-civ-short
+          path: |
+            output/short.mp4
+            tmp/episode_plan.json
+          retention-days: 3
+          if-no-files-found: ignore
+
+      - name: Commit & push updated world state
+        if: success() && env.DRY_RUN != 'true'
+        run: |
+          git config user.name "CommentCiv Bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add state/world_state.json
+          if ! git diff --cached --quiet; then
+            DAY="$(python -c "import json; print(json.load(open('state/world_state.json'))['day'])")"
+            git commit -m "Advance Comment Civilization to Day ${DAY} [skip ci]"
+            git pull --rebase origin main
+            git push origin main
+          fi

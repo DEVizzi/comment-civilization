@@ -1,0 +1,22 @@
+{
+  "day": 0,
+  "year": -10000,
+  "era": "Stone Age",
+  "total_population": 0,
+  "next_citizen_id": 1,
+  "dynasty_year_bank": 0,
+  "active_vote": {
+    "prompt": "Comment #FARM or #FORT",
+    "option_a": "#FARM",
+    "option_b": "#FORT",
+    "votes_a": 0,
+    "votes_b": 0
+  },
+  "citizens": {},
+  "monuments": [],
+  "districts": [],
+  "great_works": [],
+  "disasters": [],
+  "seen_video_users": {},
+  "published_videos": []
+}
