@@ -468,9 +468,75 @@ class TestCommentCivilization(unittest.TestCase):
             self.assertFalse("fast" in t and "Hero" in t, f"Sentence boundary leaked into chunk: {t}")
             self.assertFalse("Rahul" in t and "Maya" in t, f"Comma boundary leaked into chunk: {t}")
             self.assertLessEqual(len(t.split()), 3)
+        # Verify TTS-spaced "O G" merges into a single "OG" caption token (never split across lines!).
+        raw_og = "Our permanent Season 1 O G founders!"
+        evs_og = [{"text": w, "start": i * 0.25, "end": i * 0.25 + 0.2} for i, w in enumerate(["Our", "permanent", "Season", "1", "O", "G", "founders"])]
+        chunks_og = render_video.build_caption_chunks(evs_og, raw_script=raw_og, max_words=3, max_chars=19)
+        all_words_og = [w["text"].upper() for ch in chunks_og for w in ch["words"]]
+        self.assertIn("OG", all_words_og)
+        self.assertNotIn("O G", " ".join(all_words_og))
         self.assertAlmostEqual(render_video.pop_in_scale(0.0), 0.20, places=2)
         self.assertAlmostEqual(render_video.pop_in_scale(0.24), 1.15, places=2)
         self.assertAlmostEqual(render_video.pop_in_scale(0.40), 1.00, places=2)
+
+    def test_zero_commenter_day1_launch_and_week1_milestones(self):
+        state = _fresh_day0_state()
+        p1 = sim_engine.simulate_day(state, {})
+        self.assertTrue(p1["is_empty_launch"])
+        self.assertEqual(p1["total_population"], 0)
+        self.assertEqual(state["monuments"], [])
+        self.assertEqual(state["districts"], [])
+        self.assertEqual(p1["next_milestone"]["label"], "Great Campfire")
+        self.assertEqual(p1["roadmap_teaser"], "FIRE → CLOTHES → HUTS → WHEEL → BRONZE AGE")
+        self.assertIn("completely empty", p1["script"])
+        self.assertIn("Citizen Number 1", p1["script"])
+        _assert_natural_tts_script(self, p1["script"], "Empty Day 1")
+        for wp in p1["waypoints"]:
+            self.assertNotIn("O G", wp["callout"], f"Spaced 'O G' in banner: {wp['callout']}")
+
+        # Days 2-7 milestones: Great Campfire (Day 2), Tribal Totem (Days 3-7) — never Obsidian Forum!
+        ev2 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p2 = sim_engine.simulate_day(state, ev2)
+        self.assertEqual(p2["next_milestone"]["label"], "Great Campfire")
+        for d in range(3, 8):
+            pd = sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
+            self.assertEqual(pd["next_milestone"]["label"], "Tribal Totem", f"Wrong HUD milestone on Day {d}")
+            self.assertNotIn("OBSIDIAN", pd["next_milestone"]["label"].upper())
+            for wp in pd["waypoints"]:
+                self.assertNotIn("O G", wp["callout"])
+
+    def test_week2_bronze_age_blueprint_and_batch_curve(self):
+        import test_batch_8days as batch
+        state = _fresh_day0_state()
+        for day in range(1, 9):
+            raw = batch.build_escalating_comments(state, day, batch.TARGET_POP_BY_DAY[day])
+            ev = fetch_comments.process_comments(state, raw) if raw else {}
+            plan = sim_engine.simulate_day(state, ev)
+            self.assertEqual(plan["total_population"], batch.TARGET_POP_BY_DAY[day], f"Pop mismatch on Day {day}")
+            for wp in plan["waypoints"]:
+                self.assertNotIn("O G", wp["callout"])
+            _assert_natural_tts_script(self, plan["script"], f"Batch Day {day}")
+
+        # Verify Days 8-14 Bronze Age daily micro-unlocks & Day 10 #TRADE vs #WAR vote
+        self.assertIn("bronze_docks", state["unlocked_techs"])
+        for day, req_tech in (
+            (9, "granary"),
+            (10, "river_boats"),
+            (11, "bronze_walls"),
+            (12, "great_wonder"),
+            (13, "flood_warning"),
+            (14, "classical_evolution"),
+        ):
+            pd = sim_engine.simulate_day(state, {"commenters_today": ["yt:BYT_0001"]})
+            self.assertIn(req_tech, pd["unlocked_techs"])
+            if day == 10:
+                self.assertEqual(pd["active_vote"]["option_a"], "#TRADE")
+                self.assertEqual(pd["active_vote"]["option_b"], "#WAR")
+            if day == 12:
+                self.assertTrue(any(m.get("slot") == "great_wonder" for m in state["monuments"]))
+            if day == 13:
+                self.assertTrue(pd["is_flood_warning"])
+            _assert_natural_tts_script(self, pd["script"], f"Day {day}")
 
     def test_sfx_assets_present_and_valid_wav(self):
         import wave

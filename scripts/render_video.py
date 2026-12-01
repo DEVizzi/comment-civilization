@@ -531,6 +531,33 @@ def attach_script_punctuation(word_events: list[dict[str, Any]], raw_script: str
     return enriched
 
 
+def _merge_spoken_initialisms(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merges TTS-spaced initialisms (`O` + `G` -> `OG`, `A` + `I` -> `AI`) for crisp burned-in captions."""
+    out: list[dict[str, Any]] = []
+    i = 0
+    n = len(events)
+    while i < n:
+        cur = events[i]
+        t0 = str(cur.get("text") or "").strip()
+        if i + 1 < n and not cur.get("break_after"):
+            nxt = events[i + 1]
+            t1 = str(nxt.get("text") or "").strip()
+            t1_core = _CLAUSE_PUNCT_RE.sub("", t1)
+            t1_punct = t1[len(t1_core):]
+            pair = (t0.upper(), t1_core.upper())
+            if pair in (("O", "G"), ("A", "I")):
+                merged = dict(cur)
+                merged["text"] = f"{pair[0]}{pair[1]}{t1_punct}"
+                merged["end"] = float(nxt.get("end", cur.get("end", 0.0)))
+                merged["break_after"] = bool(nxt.get("break_after", False))
+                out.append(merged)
+                i += 2
+                continue
+        out.append(cur)
+        i += 1
+    return out
+
+
 def build_caption_chunks(
     word_events: list[dict[str, Any]],
     raw_script: str = "",
@@ -538,7 +565,7 @@ def build_caption_chunks(
     max_chars: int = 19,
 ) -> list[dict[str, Any]]:
     """Splits strictly at punctuation boundaries (., !, ?, ,) first, then groups into 2–3 word chunks."""
-    enriched = attach_script_punctuation(word_events, raw_script=raw_script)
+    enriched = _merge_spoken_initialisms(attach_script_punctuation(word_events, raw_script=raw_script))
 
     # 1. Partition into isolated phrase segments — never cross a punctuation boundary!
     phrases: list[list[dict[str, Any]]] = []
@@ -1586,6 +1613,8 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
     has_fire = (era_index >= 1) or (day >= 2) or ("fire" in unlocked)
     has_huts = (era_index >= 1) or (day >= 4) or ("huts" in unlocked)
     has_wheel = (era_index >= 1) or (day >= 5) or ("wheel" in unlocked)
+    has_docks = (era_index >= 1) or ("bronze_docks" in unlocked)
+    has_walls = (day >= 11) or ("bronze_walls" in unlocked)
 
     pal = _resolve_world_palette(era, season_name, era_index)
     world = _build_terrain_base(pal, seed=42 + season * 31)
@@ -1600,6 +1629,35 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
 
     if has_huts:
         _draw_roads_and_plaza(draw, pal, c_era)
+        if has_docks and season_name == "Earth":
+            # Wooden Bronze Age river docks & mooring piers flanking the central bridge
+            for side in (-1, 1):
+                dx = PLAZA_X + side * 195.0
+                dy_shore = river_center_y(dx) - 86.0
+                draw.rounded_rectangle((dx - 68, dy_shore - 14, dx + 68, dy_shore + 18), radius=6, fill=(138, 92, 50), outline=(58, 36, 18), width=3)
+                for px in (dx - 44, dx, dx + 44):
+                    draw.rectangle((px - 10, dy_shore + 14, px + 10, dy_shore + 76), fill=(152, 104, 58), outline=(58, 36, 18), width=2)
+                    for py in range(int(dy_shore + 22), int(dy_shore + 74), 10):
+                        draw.line((px - 9, py, px + 9, py), fill=(92, 58, 28), width=2)
+                    draw.ellipse((px - 6, dy_shore + 70, px + 6, dy_shore + 80), fill=(92, 60, 32), outline=(42, 26, 14), width=2)
+                # Stacked trade crates / terracotta amphorae on dock promenade
+                draw.rectangle((dx - 48, dy_shore - 10, dx - 32, dy_shore + 4), fill=(196, 148, 72), outline=(66, 44, 22), width=2)
+                draw.ellipse((dx + 28, dy_shore - 9, dx + 42, dy_shore + 5), fill=(194, 98, 58), outline=(66, 34, 18), width=2)
+                draw.ellipse((dx + 44, dy_shore - 6, dx + 56, dy_shore + 6), fill=(210, 114, 72), outline=(66, 34, 18), width=2)
+        if has_walls and season_name == "Earth":
+            # Defensive perimeter bronze-crested stone wall ring with 4 cardinal gate openings
+            wr = 490.0
+            for start_a, end_a in ((14, 76), (104, 166), (194, 256), (284, 346)):
+                pts = [
+                    (PLAZA_X + wr * math.cos(math.radians(a)), PLAZA_Y + wr * math.sin(math.radians(a)))
+                    for a in range(start_a, end_a + 1, 6)
+                ]
+                draw.line(pts, fill=(96, 84, 68), width=22)
+                draw.line(pts, fill=(198, 178, 142), width=14)
+                draw.line(pts, fill=(214, 164, 64), width=4)
+                for gx, gy in (pts[0], pts[-1]):
+                    draw.ellipse((gx - 18, gy - 18, gx + 18, gy + 18), fill=(186, 166, 132), outline=(66, 54, 40), width=3)
+                    draw.ellipse((gx - 8, gy - 8, gx + 8, gy + 8), fill=(226, 178, 66))
         for c in citizens:
             cx, cy = float(c["x"]), float(c["y"])
             if abs(cx - PLAZA_X) < abs(cy - PLAZA_Y):
@@ -1886,11 +1944,15 @@ def _draw_hud(
     )
 
     # Dynamic event toast banner (exclusive punchy event callouts — never repeats date/era).
-    callout = _ascii_safe_ui(str(wp.get("callout") or ""))
+    callout = re.sub(r"\bO\s+G\b", "OG", _ascii_safe_ui(str(wp.get("callout") or "")), flags=re.IGNORECASE)
     if callout:
         icon = str(wp.get("icon") or "spark")
         cu = callout.upper()
-        is_ice_warn = ("ICE AGE" in cu and "WARNING" in cu) or (bool(plan.get("is_ice_age_warning")) and icon == "bolt")
+        is_ice_warn = (
+            ("ICE AGE" in cu and "WARNING" in cu)
+            or ("FLOOD" in cu and "WARNING" in cu)
+            or ((bool(plan.get("is_ice_age_warning")) or bool(plan.get("is_flood_warning"))) and icon == "bolt")
+        )
         is_disaster = icon == "bolt" or "STRIKES" in cu or "PLAGUE" in cu
         if is_ice_warn:
             bg = (22, 58, 98, 234)
@@ -2976,8 +3038,10 @@ def render_episode(
     has_props = has_huts or has_tools
 
     is_ice_warning = bool(plan.get("is_ice_age_warning"))
+    is_flood_warning = bool(plan.get("is_flood_warning"))
     is_plague = bool(plan.get("is_plague_crisis"))
     is_finale = bool(plan.get("is_season_finale"))
+    has_river_boats = (day >= 10) or ("river_boats" in unlocked)
 
     pal = _resolve_world_palette(era, season_name, era_index)
 
@@ -3008,6 +3072,8 @@ def render_episode(
     print(f"[AUDIO] Synthesized 35s '{era}' music bed (-20 dB) + mixed voice/SFX in {time.time() - t_mus:.2f}s.")
 
     citizens = list((state.get("citizens") or {}).values())
+    is_empty_launch = bool(plan.get("is_empty_launch")) or (day == 1 and len(citizens) == 0)
+    roadmap_teaser = str(plan.get("roadmap_teaser") or ("FIRE → CLOTHES → HUTS → WHEEL → BRONZE AGE" if is_empty_launch else ""))
     districts = list(state.get("districts") or []) if has_huts else []
     all_monuments = list(state.get("monuments") or [])
     monuments = all_monuments if has_huts else [m for m in all_monuments if str(m.get("kind")) in ("original_cave", "landing_pad")]
@@ -3021,19 +3087,34 @@ def render_episode(
     has_disaster = bool(plan.get("disaster"))
     disaster_name = str((plan.get("disaster") or {}).get("name") or "")
 
+    beat_starts = {str(w.get("beat")): float(w["t_start"]) for w in waypoints}
+    t_spawn_beat = beat_starts.get("spawn", total_dur * 0.16)
+    t_up_beat = beat_starts.get("upgrade", total_dur * 0.33)
+    t_roadmap_start = beat_starts.get("roadmap", total_dur * 0.50) + 0.35
+    spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
+    up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
+
     # Pre-render reusable sprites for animated newly spawned / upgraded buildings (Day 4+ only).
-    dynamic_ids = (new_ids | up_ids) if has_huts else set()
+    # Cap active pop-in sprites at 32 prioritized plots so 230-350 citizen days stay fast on CPU!
+    if has_huts:
+        raw_dyn = new_ids | up_ids
+        if len(raw_dyn) > 32:
+            prio_dyn: list[int] = []
+            for pid in (spawn_focus_id, up_focus_id, gw_id, *top3_ids.keys(), *spot_ids, *sorted(up_ids), *sorted(new_ids)):
+                if pid in raw_dyn and pid not in prio_dyn:
+                    prio_dyn.append(pid)
+                if len(prio_dyn) >= 32:
+                    break
+            dynamic_ids = set(prio_dyn)
+        else:
+            dynamic_ids = raw_dyn
+    else:
+        dynamic_ids = set()
     sprite_cache: dict[tuple[int, str], Image.Image] = {}
     if has_huts:
         for lvl in (1, 2, 3, 4):
             sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, c_era)
         sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, c_era)
-
-    beat_starts = {str(w.get("beat")): float(w["t_start"]) for w in waypoints}
-    t_spawn_beat = beat_starts.get("spawn", total_dur * 0.16)
-    t_up_beat = beat_starts.get("upgrade", total_dur * 0.33)
-    spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
-    up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
 
     dynamic_buildings: list[dict[str, Any]] = []
     if has_huts:
@@ -3079,6 +3160,7 @@ def render_episode(
         "tag": _load_font(18),
         "pop": _load_font(22),
         "pip_label": _load_font(16),
+        "roadmap": _load_font(18),
         "timelapse_title": _load_font(20),
         "timelapse_sub": _load_font(14),
         # 3-frame pop-in caption font steps: 0.92 -> 0.96 -> 1.00
@@ -3302,6 +3384,42 @@ def render_episode(
                         draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
                         draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
 
+            # 1b. Animated wooden Bronze Age river sailboats (Day 10+ `river_boats` unlock!).
+            if has_river_boats and season_name == "Earth":
+                for b_idx in range(3):
+                    dir_b = 1 if b_idx % 2 == 0 else -1
+                    bx_w = ((420.0 + b_idx * 740.0 + dir_b * t_s * (46.0 + b_idx * 10.0)) % (WORLD_SIZE - 260)) + 130.0
+                    by_w = river_center_y(bx_w) + (-18.0 if b_idx == 0 else (16.0 if b_idx == 1 else -4.0))
+                    if x0 - 110 <= bx_w <= x1 + 110 and y0 - 80 <= by_w <= y1 + 80:
+                        bsx, bsy = to_screen(bx_w, by_w)
+                        bob_b = math.sin(t_s * 3.8 + b_idx * 2.1) * 2.2 * zoom
+                        bsy += bob_b
+                        # Trailing white wake
+                        draw.line((bsx - dir_b * 26 * zoom, bsy + 5 * zoom, bsx - dir_b * 62 * zoom, bsy + 9 * zoom), fill=(228, 248, 255, 130), width=max(2, int(2.2 * zoom)))
+                        # Wooden hull
+                        hw_b, hh_b = 26.0 * zoom, 8.5 * zoom
+                        draw.polygon([(bsx - hw_b, bsy), (bsx + hw_b, bsy), (bsx + hw_b * 0.72, bsy + hh_b), (bsx - hw_b * 0.72, bsy + hh_b)], fill=(128, 80, 40), outline=_CHIBI_OUTLINE, width=2)
+                        # Mast + billowed cream triangular sail
+                        draw.line((bsx, bsy, bsx, bsy - 36 * zoom), fill=(84, 52, 26), width=max(2, int(3.0 * zoom)))
+                        draw.polygon([(bsx, bsy - 34 * zoom), (bsx + dir_b * 24 * zoom, bsy - 10 * zoom), (bsx, bsy - 7 * zoom)], fill=(248, 238, 210), outline=(86, 68, 44), width=2)
+
+            # 1c. Empty Day 1 launch mode: pulsing golden beacon marker right at cave entrance!
+            if is_empty_launch and x0 - 160 <= CAVE_X <= x1 + 160 and y0 - 160 <= CAVE_Y + 92 <= y1 + 160:
+                msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
+                pulse = 0.5 + 0.5 * math.sin(t_s * 4.4)
+                ring_a = (t_s * 0.75) % 1.0
+                _draw_radial_glow(draw, msx, msy, (56.0 + 14.0 * pulse) * zoom, GOLD_HIGHLIGHT, 128)
+                rx_e = (22.0 + ring_a * 48.0) * zoom
+                ry_e = rx_e * 0.50
+                draw.ellipse((msx - rx_e, msy - ry_e, msx + rx_e, msy + ry_e), outline=(*GOLD_HIGHLIGHT, int(235 * (1.0 - ring_a))), width=max(3, int(3.8 * zoom)))
+                rx_i = (18.0 + 3.0 * pulse) * zoom
+                ry_i = rx_i * 0.50
+                draw.ellipse((msx - rx_i, msy - ry_i, msx + rx_i, msy + ry_i), fill=(255, 213, 79, 86), outline=(*GOLD_HIGHLIGHT, 250), width=max(2, int(3.0 * zoom)))
+                # Bobbing golden downward chevron arrow right above spot
+                ay = msy - (28.0 + 9.0 * pulse) * zoom
+                aw = 13.0 * zoom
+                draw.polygon([(msx, ay + 14 * zoom), (msx - aw, ay - 6 * zoom), (msx, ay), (msx + aw, ay - 6 * zoom)], fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=2)
+
             # 2. Frostpunk glowing orange central Heat Generator core pulse.
             if season_name == "Frostpunk Ice Age" and x0 - 160 <= CAVE_X <= x1 + 160 and y0 - 160 <= CAVE_Y <= y1 + 160:
                 gx, gy = to_screen(CAVE_X, CAVE_Y - 12.0)
@@ -3517,6 +3635,16 @@ def render_episode(
                         fill_bg=(24, 20, 16, 212), border_col=(*pal["accent"], 220),
                         text_col=(255, 240, 186), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
                     )
+            if is_empty_launch and x0 - 120 <= CAVE_X <= x1 + 120 and y0 - 120 <= CAVE_Y + 92 <= y1 + 120:
+                msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
+                if 366 < msy < 1180:
+                    _draw_pill_label(
+                        draw, msx, msy + 56.0 + 3.0 * math.sin(t_s * 4.4),
+                        "CITIZEN #1 SPOT OPEN", fonts["tag"],
+                        fill_bg=(28, 22, 10, 238), border_col=(*GOLD_HIGHLIGHT, 255),
+                        text_col=GOLD_HIGHLIGHT, placed_boxes=placed_boxes, pad_x=16.0, pad_y=7.0,
+                        badge_text="[OG]", badge_col=(255, 250, 228),
+                    )
 
             for m in monuments:
                 mx, my = float(m["x"]), float(m["y"])
@@ -3566,15 +3694,16 @@ def render_episode(
                 if _draw_micro_speech_bubble(draw, bsx, btop_y, b_icon, b_pop, bzoom, placed_boxes):
                     bubbles_drawn += 1
 
-            # 7. Weather & crisis overlays (Day 6 Ice Age warning snow, Day 7+ weekly disaster, Day 27 plague).
+            # 7. Weather, crisis & empty-cave launch overlays.
             if has_disaster and t_s < 6.5:
                 fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
-                is_ice = "ice" in disaster_name.lower() or "storm" in disaster_name.lower() or "blizzard" in disaster_name.lower()
-                if is_plague or "plague" in disaster_name.lower():
+                dl = disaster_name.lower()
+                is_ice = "ice" in dl or "storm" in dl or "blizzard" in dl or "flood" in dl
+                if is_plague or "plague" in dl:
                     tint = (84, 128, 62, int(44 * fade))
                     streak_col = (188, 232, 134, int(145 * fade))
                 elif is_ice:
-                    tint = (140, 204, 255, int(46 * fade))
+                    tint = (116, 188, 248, int(48 * fade))
                     streak_col = (224, 246, 255, int(172 * fade))
                 else:
                     tint = (255, 86, 42, int(48 * fade))
@@ -3584,6 +3713,12 @@ def render_episode(
                     sx_l = ((s_i * 197 + int(t_s * 980)) % (OUT_W + 240)) - 120
                     sy_l = ((s_i * 263 + int(t_s * 1450)) % (OUT_H + 240)) - 120
                     draw.line((sx_l, sy_l, sx_l - 38, sy_l + 68), fill=streak_col, width=3)
+            elif is_flood_warning:
+                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(32, 92, 146, 30))
+                for s_i in range(34):
+                    sx_r = ((s_i * 191 + int(t_s * 420)) % (OUT_W + 120)) - 60
+                    sy_r = ((s_i * 251 + int(t_s * 1120)) % (OUT_H + 120)) - 60
+                    draw.line((sx_r, sy_r, sx_r - 16, sy_r + 38), fill=(196, 234, 255, 135), width=2)
             elif is_ice_warning or season_name == "Frostpunk Ice Age":
                 draw.rectangle((0, 0, OUT_W, OUT_H), fill=(138, 198, 248, 22 if is_ice_warning else 14))
                 for s_i in range(28):
@@ -3591,12 +3726,61 @@ def render_episode(
                     sy_f = ((s_i * 179 + int(t_s * (210 + (s_i % 4) * 40))) % (OUT_H + 40)) - 20
                     fr = 2.5 + (s_i % 3) * 1.5
                     draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(234, 248, 255, 165))
+            elif is_empty_launch:
+                # Subtle drifting wind wisps & cool dust motes across the empty twilight cave valley.
+                for d_i in range(32):
+                    dx_p = ((d_i * 173 + t_s * (58.0 + (d_i % 4) * 22.0)) % (OUT_W + 80)) - 40
+                    dy_p = ((d_i * 227 + math.sin(t_s * 1.3 + d_i) * 26.0 + t_s * 14.0) % (OUT_H - 360)) + 260
+                    dr = 2.0 + (d_i % 3) * 1.1
+                    da = int(62 + 48 * (0.5 + 0.5 * math.sin(t_s * 2.4 + d_i * 1.7)))
+                    draw.ellipse((dx_p - dr, dy_p - dr, dx_p + dr, dy_p + dr), fill=(214, 228, 248, da))
+                for w_i in range(6):
+                    wx_s = ((w_i * 317 + t_s * (185.0 + w_i * 18.0)) % (OUT_W + 320)) - 160
+                    wy_s = 440.0 + w_i * 145.0 + math.sin(t_s * 1.6 + w_i) * 20.0
+                    draw.line((wx_s, wy_s, wx_s + 115.0, wy_s - 10.0), fill=(208, 226, 248, 42), width=2)
 
-            # 8. Warm vignette + HUD + top-right watermark + event toast + 1.5s Day 1 Flashback PiP + captions.
+            # 8. Warm vignette + HUD + top-right watermark + event toast + 1.5s Day 1 Flashback PiP + roadmap + captions.
             frame.paste(vignette, (0, 0), vignette)
             if day1_pip_img is not None and 0.0 <= t_s <= 1.50:
                 _draw_day1_flashback_pip(frame, day1_pip_img, t_s, fonts)
             draw_ui = ImageDraw.Draw(frame, "RGBA")
+            if is_empty_launch and roadmap_teaser and (t_roadmap_start <= t_s <= t_roadmap_start + 2.2):
+                # 2.2-second high-retention Week 1 unlock roadmap flash banner!
+                dt_r = t_s - t_roadmap_start
+                fade_r = _clamp(min(dt_r / 0.18, (2.2 - dt_r) / 0.25), 0.0, 1.0)
+                by0, by1 = 1045, 1188
+                draw_ui.rounded_rectangle(
+                    (46, by0, OUT_W - 46, by1),
+                    radius=22,
+                    fill=(12, 16, 24, int(236 * fade_r)),
+                    outline=(*GOLD_HIGHLIGHT, int(248 * fade_r)),
+                    width=3,
+                )
+                draw_ui.text(
+                    (OUT_W // 2, by0 + 34),
+                    "WEEK 1 UNLOCK ROADMAP",
+                    fill=(*GOLD_HIGHLIGHT, int(255 * fade_r)),
+                    font=fonts["hud_bar"],
+                    anchor="mm",
+                )
+                steps_r = ["FIRE", "CLOTHES", "HUTS", "WHEEL", "BRONZE AGE"]
+                active_idx = min(len(steps_r) - 1, int(dt_r / 0.40))
+                f_step = fonts["roadmap"]
+                arrow_w, _ = _measure_text(draw_ui, " → ", f_step)
+                widths = [_measure_text(draw_ui, st_lbl, f_step)[0] + 22.0 for st_lbl in steps_r]
+                tot_w = sum(widths) + arrow_w * (len(steps_r) - 1)
+                cx_r = (OUT_W - tot_w) * 0.5
+                cy_r = by0 + 96
+                for idx_s, (st_lbl, pw_s) in enumerate(zip(steps_r, widths)):
+                    is_lit = idx_s <= active_idx
+                    fill_s = (*GOLD_HIGHLIGHT, int(240 * fade_r)) if is_lit else (36, 46, 62, int(225 * fade_r))
+                    txt_s = (16, 18, 24, int(255 * fade_r)) if is_lit else (216, 228, 242, int(235 * fade_r))
+                    draw_ui.rounded_rectangle((cx_r, cy_r - 23, cx_r + pw_s, cy_r + 23), radius=11, fill=fill_s)
+                    draw_ui.text((cx_r + pw_s * 0.5, cy_r), st_lbl, fill=txt_s, font=f_step, anchor="mm")
+                    cx_r += pw_s
+                    if idx_s < len(steps_r) - 1:
+                        draw_ui.text((cx_r + arrow_w * 0.5, cy_r), "→", fill=(*GOLD_HIGHLIGHT, int(235 * fade_r)), font=f_step, anchor="mm")
+                        cx_r += arrow_w
             _draw_hud(draw_ui, plan, pal, wp, t_s, fonts)
             _draw_captions(draw_ui, t_s, chunks, fonts)
 

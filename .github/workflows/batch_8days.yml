@@ -1,0 +1,105 @@
+name: Batch Render Days 1-8 Preview
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_telegram:
+        description: "Render & verify Days 1-8 without sending to Telegram"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comment-civilization-batch-8days
+  cancel-in-progress: false
+
+jobs:
+  batch_8days:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      SKIP_TELEGRAM: ${{ inputs.skip_telegram == true && 'true' || 'false' }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install ffmpeg and Python dependencies
+        timeout-minutes: 6
+        run: |
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+            APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+            for i in 1 2 3; do
+              sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg fonts-dejavu-core && break
+              echo "apt attempt $i failed; retrying in 5s"; sleep 5
+            done
+          fi
+          ffmpeg -version | head -1
+          pip install -r requirements.txt
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests -v
+
+      - name: Run 8-day batch render & Telegram delivery
+        run: |
+          if [ "$SKIP_TELEGRAM" = "true" ]; then
+            python scripts/test_batch_8days.py --skip-telegram
+          else
+            python scripts/test_batch_8days.py
+          fi
+
+      - name: Verify all 8 MP4s with ffprobe & confirm live world_state.json untouched
+        run: |
+          python - <<'PY'
+          import json, subprocess
+          from pathlib import Path
+          for day in range(1, 9):
+              mp4 = Path(f"output/batch/day_{day:02d}.mp4")
+              assert mp4.is_file(), f"Missing {mp4}"
+              info = json.loads(subprocess.check_output([
+                  "ffprobe", "-v", "error", "-print_format", "json",
+                  "-show_format", "-show_streams", str(mp4),
+              ]))
+              dur = float(info["format"]["duration"])
+              size_mb = int(info["format"]["size"]) / (1024 * 1024)
+              v = [s for s in info["streams"] if s.get("codec_type") == "video"]
+              a = [s for s in info["streams"] if s.get("codec_type") == "audio"]
+              assert v and a, f"{mp4}: missing stream v={len(v)} a={len(a)}"
+              assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"{mp4}: bad dims {v[0]}"
+              assert v[0].get("r_frame_rate") in ("30/1", "30"), f"{mp4}: bad fps {v[0].get('r_frame_rate')}"
+              assert 20.0 <= dur <= 32.0, f"{mp4}: unexpected duration {dur:.2f}s"
+              print(f"[VERIFIED] {mp4.name}: 1080x1920 @ {v[0]['r_frame_rate']}fps, {dur:.2f}s, {size_mb:.2f} MB, {v[0]['codec_name']}+{a[0]['codec_name']}")
+          snap = Path("tmp/batch_snapshots/s1_day1.png")
+          assert snap.is_file(), "Missing isolated Day 1 snapshot!"
+          live = json.loads(Path("state/world_state.json").read_text(encoding="utf-8"))
+          assert live["season"] == 1 and live["day"] == 0 and live["citizens"] == {}, f"Live state mutated: {live}"
+          print("[VERIFIED] Live state/world_state.json is clean at Season 1, Day 0 (0 citizens).")
+          PY
+          git diff --exit-code state/world_state.json
+
+      - name: Upload 8-day batch artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comment-civ-batch-days-1-8
+          path: |
+            output/batch/day_*.mp4
+            tmp/batch_snapshots/s1_day1.png
+            tmp/batch_timelapse/*.png
+            tmp/batch_work/batch_summary.json
+          retention-days: 3
+          if-no-files-found: ignore
