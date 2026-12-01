@@ -1498,6 +1498,587 @@ def _draw_radial_glow(draw: ImageDraw.ImageDraw, sx: float, sy: float, radius: f
         draw.ellipse((sx - rx, sy - ry, sx + rx, sy + ry), fill=(*rgb, int(max_alpha * a_mult)))
 
 
+# ---------------------------------------------------------------------------
+# Stylized Chunky Chibi Citizen Renderer (RimWorld-meets-WorldBox)
+# ---------------------------------------------------------------------------
+_CHIBI_OUTLINE = (30, 27, 24, 255)      # #1E1B18 dark charcoal outline
+_CHIBI_SHADOW = (20, 15, 10, 90)        # rgba(20, 15, 10, 90) contact shadow
+_CHIBI_EYE = (26, 26, 26, 255)          # #1A1A1A crisp dark eyes
+_CHIBI_SKIN_TONES = (
+    (245, 208, 181),  # #F5D0B5
+    (232, 184, 150),  # #E8B896
+    (209, 154, 114),  # #D19A72
+    (166, 110, 78),   # #A66E4E
+    (110, 68, 48),    # #6E4430
+)
+_CHIBI_HAIR_COLORS = (
+    (36, 30, 28),     # charcoal black
+    (68, 44, 30),     # espresso brown
+    (112, 68, 38),    # warm chestnut
+    (148, 66, 36),    # auburn
+    (152, 112, 62),   # warm bronze-brown
+)
+_CHIBI_BAND_COLORS = (
+    (194, 68, 52),    # rust crimson
+    (52, 154, 146),   # turquoise
+    (216, 168, 56),   # ochre gold
+    (92, 134, 72),    # sage
+)
+_CHIBI_CAPE_COLORS = (
+    (204, 52, 58),    # crimson
+    (52, 112, 218),   # royal blue
+    (232, 178, 42),   # gold
+)
+_STONE_AGE_TUNICS = (
+    (198, 148, 66),   # ochre pelt
+    (176, 86, 54),    # rust hide
+    (102, 134, 78),   # sage tunic
+    (138, 92, 58),    # warm brown fur
+)
+_BRONZE_AGE_TUNICS = (
+    (226, 206, 168),  # warm linen
+    (186, 88, 58),    # terracotta
+    (56, 134, 148),   # aegean teal
+    (94, 76, 148),    # tyrian indigo
+)
+_MEDIEVAL_TUNICS = (
+    (132, 114, 96),   # wool brown
+    (78, 96, 126),    # slate cloth
+    (112, 82, 68),    # russet
+    (84, 112, 86),    # forest wool
+)
+_INDUSTRIAL_COATS = (
+    (68, 92, 128),    # denim overalls
+    (106, 84, 68),    # tweed coat
+    (74, 82, 92),     # charcoal vest
+    (96, 108, 86),    # olive canvas
+)
+_SPACE_SUITS = (
+    (226, 234, 244),  # titanium white
+    (188, 202, 222),  # silver alloy
+    (210, 224, 238),  # pearl suit
+    (168, 186, 210),  # orbital slate
+)
+
+
+def _draw_outlined_line(
+    draw: ImageDraw.ImageDraw,
+    p0: tuple[float, float],
+    p1: tuple[float, float],
+    color: tuple[int, int, int],
+    width: int,
+    ow: int,
+) -> None:
+    draw.line((p0[0], p0[1], p1[0], p1[1]), fill=_CHIBI_OUTLINE, width=width + ow * 2)
+    draw.line((p0[0], p0[1], p1[0], p1[1]), fill=color, width=width)
+
+
+def _draw_chibi_prop(
+    draw: ImageDraw.ImageDraw,
+    hx: float,
+    hy: float,
+    facing: int,
+    s: float,
+    ow: int,
+    era: str,
+    job: str,
+    t_s: float,
+    cid: int,
+) -> None:
+    """Draws an era- & job-accurate held right-hand prop with dark charcoal outline."""
+    f = float(facing)
+    sw = max(2, int(round(2.4 * s)))
+
+    if era == "Stone Age":
+        if job == "Forager":
+            # Tiny woven berry basket filled with crimson/indigo berries
+            bx, by = hx + f * 3.8 * s, hy + 1.5 * s
+            rx, ry = 4.6 * s, 3.6 * s
+            draw.pieslice((bx - rx, by - ry, bx + rx, by + ry), 0, 180, fill=(198, 146, 72), outline=_CHIBI_OUTLINE, width=ow)
+            draw.arc((bx - rx * 0.78, by - ry * 1.4, bx + rx * 0.78, by + ry * 0.4), 180, 360, fill=_CHIBI_OUTLINE, width=max(1, ow))
+            for dx, dy, bc in ((-2.0, -0.5, (226, 56, 68)), (0.2, -1.3, (112, 82, 214)), (2.1, -0.4, (226, 56, 68))):
+                br = max(1.3, 1.55 * s)
+                draw.ellipse((bx + dx * s - br, by + dy * s - br, bx + dx * s + br, by + dy * s + br), fill=bc)
+        elif job == "Builder":
+            # Chunky wooden mallet / club
+            tx, ty = hx + f * 4.8 * s, hy - 9.2 * s
+            _draw_outlined_line(draw, (hx - f * 1.0 * s, hy + 2.2 * s), (tx, ty), (132, 86, 44), sw, max(1, ow - 1))
+            draw.rounded_rectangle(
+                (tx - 4.4 * s, ty - 2.9 * s, tx + 4.4 * s, ty + 2.9 * s),
+                radius=max(1, int(2 * s)), fill=(156, 108, 60), outline=_CHIBI_OUTLINE, width=ow,
+            )
+        elif job == "Guard":
+            # Wooden spear with grey flint arrowhead
+            bx, by = hx - f * 2.0 * s, hy + 6.5 * s
+            tx, ty = hx + f * 4.2 * s, hy - 14.5 * s
+            _draw_outlined_line(draw, (bx, by), (tx, ty), (124, 80, 40), max(2, int(round(2.0 * s))), max(1, ow - 1))
+            draw.polygon(
+                [
+                    (tx + f * 1.6 * s, ty - 5.5 * s),
+                    (tx - f * 2.4 * s, ty + 0.5 * s),
+                    (tx + f * 3.2 * s, ty + 1.2 * s),
+                ],
+                fill=(188, 194, 202), outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+            )
+        elif job == "Scholar":
+            # Glowing mini torch with flickering radial glow & flame dot
+            tx, ty = hx + f * 3.8 * s, hy - 9.5 * s
+            _draw_outlined_line(draw, (hx, hy + 2.5 * s), (tx, ty), (118, 72, 36), max(2, int(round(2.1 * s))), max(1, ow - 1))
+            flk = 1.0 + 0.22 * math.sin(t_s * 16.0 + cid)
+            _draw_radial_glow(draw, tx, ty - 2.0 * s, 9.5 * s * flk, (255, 162, 46), 125)
+            fr = 3.2 * s * flk
+            draw.polygon(
+                [(tx - fr, ty + 0.5 * s), (tx, ty - fr * 1.9), (tx + fr, ty + 0.5 * s)],
+                fill=(255, 126, 32), outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+            )
+            ir = max(1.2, 1.5 * s * flk)
+            draw.ellipse((tx - ir, ty - ir * 1.6, tx + ir, ty + ir * 0.2), fill=(255, 240, 126))
+        else:
+            # Farmer: angled wooden digging stick
+            _draw_outlined_line(
+                draw, (hx - f * 1.5 * s, hy - 8.5 * s), (hx + f * 6.0 * s, hy + 6.5 * s),
+                (142, 96, 52), max(2, int(round(2.1 * s))), max(1, ow - 1),
+            )
+        return
+
+    if era == "Bronze & Iron Age":
+        if job == "Guard":
+            # Round bronze shield + spear
+            _draw_outlined_line(draw, (hx - f * 1.0 * s, hy + 6.0 * s), (hx + f * 3.5 * s, hy - 14.0 * s), (126, 84, 44), max(2, int(round(1.9 * s))), 1)
+            sr = 4.6 * s
+            draw.ellipse((hx + f * 2.2 * s - sr, hy - sr, hx + f * 2.2 * s + sr, hy + sr), fill=(214, 164, 62), outline=_CHIBI_OUTLINE, width=ow)
+            draw.ellipse((hx + f * 2.2 * s - 1.5 * s, hy - 1.5 * s, hx + f * 2.2 * s + 1.5 * s, hy + 1.5 * s), fill=(246, 214, 118))
+        elif job in ("Forager", "Farmer"):
+            # Terracotta clay amphora
+            ax, ay = hx + f * 3.4 * s, hy + 0.5 * s
+            draw.ellipse((ax - 3.4 * s, ay - 4.0 * s, ax + 3.4 * s, ay + 4.4 * s), fill=(196, 102, 64), outline=_CHIBI_OUTLINE, width=ow)
+            draw.rectangle((ax - 1.8 * s, ay - 6.0 * s, ax + 1.8 * s, ay - 3.2 * s), fill=(214, 118, 76), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        elif job == "Builder":
+            # Chisel / bronze hammer
+            tx, ty = hx + f * 4.5 * s, hy - 8.5 * s
+            _draw_outlined_line(draw, (hx, hy + 2.0 * s), (tx, ty), (124, 80, 42), sw, 1)
+            draw.rectangle((tx - 4.0 * s, ty - 2.4 * s, tx + 4.0 * s, ty + 2.4 * s), fill=(208, 158, 68), outline=_CHIBI_OUTLINE, width=ow)
+        else:
+            # Rolled parchment scroll with crimson ribbon
+            sx_p, sy_p = hx + f * 3.6 * s, hy - 1.2 * s
+            draw.rounded_rectangle((sx_p - 2.6 * s, sy_p - 4.8 * s, sx_p + 2.6 * s, sy_p + 4.8 * s), radius=max(1, int(1.5 * s)), fill=(244, 232, 198), outline=_CHIBI_OUTLINE, width=ow)
+            draw.line((sx_p - 2.2 * s, sy_p, sx_p + 2.2 * s, sy_p), fill=(198, 52, 48), width=max(2, int(1.8 * s)))
+        return
+
+    if era == "Medieval & Renaissance":
+        if job == "Guard":
+            # Iron sword + heater shield
+            tx, ty = hx + f * 4.5 * s, hy - 13.0 * s
+            _draw_outlined_line(draw, (hx, hy), (tx, ty), (206, 214, 224), max(2, int(round(2.4 * s))), 1)
+            draw.line((hx - f * 2.5 * s, hy - 2.5 * s, hx + f * 3.5 * s, hy - 1.0 * s), fill=(226, 182, 64), width=max(2, int(2.2 * s)))
+            draw.polygon([(hx - f * 1.0 * s, hy - 2.5 * s), (hx + f * 5.0 * s, hy - 2.5 * s), (hx + f * 5.0 * s, hy + 2.8 * s), (hx + f * 2.0 * s, hy + 6.2 * s), (hx - f * 1.0 * s, hy + 2.8 * s)], fill=(74, 118, 196), outline=_CHIBI_OUTLINE, width=ow)
+        elif job == "Builder":
+            tx, ty = hx + f * 4.4 * s, hy - 8.5 * s
+            _draw_outlined_line(draw, (hx, hy + 2.0 * s), (tx, ty), (118, 76, 38), sw, 1)
+            draw.rectangle((tx - 4.2 * s, ty - 2.6 * s, tx + 4.2 * s, ty + 2.6 * s), fill=(166, 174, 184), outline=_CHIBI_OUTLINE, width=ow)
+        elif job == "Scholar":
+            bx, by = hx + f * 3.8 * s, hy - 0.5 * s
+            draw.rectangle((bx - 4.0 * s, by - 3.8 * s, bx + 4.0 * s, by + 3.8 * s), fill=(142, 52, 48), outline=_CHIBI_OUTLINE, width=ow)
+            draw.rectangle((bx - 2.4 * s, by - 2.6 * s, bx + 2.4 * s, by + 2.4 * s), fill=(248, 240, 214))
+        else:
+            # Golden wheat sheaf
+            wx, wy = hx + f * 3.8 * s, hy - 1.5 * s
+            draw.polygon([(wx - 3.6 * s, wy - 7.0 * s), (wx + 3.6 * s, wy - 7.0 * s), (wx + 2.2 * s, wy + 5.5 * s), (wx - 2.2 * s, wy + 5.5 * s)], fill=(238, 194, 62), outline=_CHIBI_OUTLINE, width=ow)
+            draw.line((wx - 2.6 * s, wy + 0.5 * s, wx + 2.6 * s, wy + 0.5 * s), fill=(176, 86, 42), width=max(2, int(1.8 * s)))
+        return
+
+    if era == "Industrial & Modern":
+        if job in ("Builder", "Engineer"):
+            tx, ty = hx + f * 4.5 * s, hy - 8.5 * s
+            _draw_outlined_line(draw, (hx, hy + 2.0 * s), (tx, ty), (184, 194, 206), max(2, int(round(2.4 * s))), 1)
+            draw.pieslice((tx - 3.6 * s, ty - 3.6 * s, tx + 3.6 * s, ty + 3.6 * s), 45, 315, fill=(194, 204, 216), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        else:
+            bx, by = hx + f * 3.8 * s, hy + 1.8 * s
+            draw.rounded_rectangle((bx - 4.4 * s, by - 3.2 * s, bx + 4.4 * s, by + 3.4 * s), radius=max(1, int(1.5 * s)), fill=(108, 68, 42), outline=_CHIBI_OUTLINE, width=ow)
+            draw.rectangle((bx - 1.2 * s, by - 0.8 * s, bx + 1.2 * s, by + 0.8 * s), fill=GOLD_HIGHLIGHT)
+        return
+
+    # Space Age: glowing holo-tablet or energy tool
+    if job in ("Scholar", "Farmer", "Forager"):
+        tx, ty = hx + f * 4.0 * s, hy - 1.0 * s
+        draw.rounded_rectangle((tx - 3.8 * s, ty - 4.6 * s, tx + 3.8 * s, ty + 4.6 * s), radius=max(1, int(1.5 * s)), fill=(56, 74, 98), outline=_CHIBI_OUTLINE, width=ow)
+        draw.rectangle((tx - 2.4 * s, ty - 3.2 * s, tx + 2.4 * s, ty + 2.8 * s), fill=(96, 242, 255))
+    else:
+        tx, ty = hx + f * 4.6 * s, hy - 9.2 * s
+        _draw_outlined_line(draw, (hx, hy + 2.0 * s), (tx, ty), (176, 196, 218), max(2, int(round(2.3 * s))), 1)
+        _draw_radial_glow(draw, tx, ty, 7.5 * s, (86, 240, 255), 115)
+        draw.ellipse((tx - 2.8 * s, ty - 2.8 * s, tx + 2.8 * s, ty + 2.8 * s), fill=(164, 252, 255), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+
+def _draw_chibi_citizen(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    w: dict[str, Any],
+    era: str,
+    fidx: int,
+    t_s: float,
+    facing: int,
+    is_spotlighted: bool = False,
+    show_new_glint: bool = False,
+) -> float:
+    """Draws a chunky 2.5D chibi citizen (~30–34px tall @ 1.0x) and returns the top screen Y."""
+    cid = w["id"]
+    rank = w["rank"]
+    job = w["job"]
+    f = float(facing)
+    base_scale = 1.12 if w["is_veteran"] else 1.0
+    s = max(0.75, zoom) * base_scale
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+
+    # Squash-and-stretch bouncy walk cycle: p = frame * 0.35 + citizen_id * 1.7
+    p = fidx * 0.35 + cid * 1.7
+    sin_p = math.sin(p)
+    hop_n = abs(sin_p)
+    hop_y = hop_n * 4.0 * s
+    sq = max(0.0, 1.0 - hop_n * 3.6)
+    wx_stretch = 1.0 + 0.06 * sq
+    wy_stretch = 1.0 - 0.06 * sq
+    sway_x = math.cos(p) * 1.0 * s
+
+    # 1. Subtle pulsing golden ground aura ring under #1 Ranked Leader
+    if rank == 1:
+        pulse = 0.5 + 0.5 * math.sin(t_s * 5.2)
+        arx = (15.5 + 4.0 * pulse) * s
+        ary = arx * 0.48
+        draw.ellipse((sx - arx, sy - ary, sx + arx, sy + ary), outline=(*GOLD_HIGHLIGHT, int(115 + 100 * pulse)), width=max(2, int(2.4 * s)))
+        irx = 12.2 * s
+        iry = irx * 0.46
+        draw.ellipse((sx - irx, sy - iry, sx + irx, sy + iry), fill=(255, 213, 79, 44))
+
+    # 2. Ground contact shadow directly under the feet: rgba(20, 15, 10, 90)
+    sh_scale = 1.0 - 0.16 * hop_n
+    sh_rx = 9.8 * s * sh_scale
+    sh_ry = 4.3 * s * sh_scale
+    draw.ellipse((sx - sh_rx, sy - sh_ry, sx + sh_rx, sy + sh_ry), fill=_CHIBI_SHADOW)
+
+    cx = sx + sway_x
+    body_bot = sy - 2.4 * s - hop_y
+    torso_h = 12.8 * s * wy_stretch
+    torso_hw = 7.6 * s * wx_stretch
+    body_top = body_bot - torso_h
+
+    # 3. Flowing colored cape behind torso for Top 3 & high-streak/level>=3 veterans
+    if w["is_veteran"]:
+        cape_sway = math.sin(p * 0.85) * 3.0 * s
+        cape_pts = [
+            (cx - f * 2.5 * s, body_top + 1.8 * s),
+            (cx + f * 3.2 * s, body_top + 2.2 * s),
+            (cx - f * (10.5 * s) + cape_sway, body_bot + 1.8 * s),
+            (cx - f * (12.8 * s) + cape_sway, body_bot - 1.2 * s),
+        ]
+        draw.polygon(cape_pts, fill=w["cape_color"], outline=_CHIBI_OUTLINE, width=ow)
+
+    # 4. Alternating tiny foot dots with charcoal outline
+    stride_x = sin_p * 3.2 * s
+    foot_l_lift = max(0.0, -sin_p) * 2.2 * s
+    foot_r_lift = max(0.0, sin_p) * 2.2 * s
+    frx, fry = 2.8 * s, 2.0 * s
+    foot_col = (58, 44, 34) if era != "Space Age" else (82, 98, 122)
+    fx_l = sx - 3.3 * s - stride_x
+    fy_l = sy - 1.2 * s - foot_l_lift
+    fx_r = sx + 3.3 * s + stride_x
+    fy_r = sy - 1.2 * s - foot_r_lift
+    draw.ellipse((fx_l - frx, fy_l - fry, fx_l + frx, fy_l + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((fx_r - frx, fy_r - fry, fx_r + frx, fy_r + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
+
+    # 5. Back hand (opposite facing direction)
+    hand_r = 2.6 * s
+    bhx = cx - f * (torso_hw + 0.6 * s)
+    bhy = body_top + torso_h * 0.56 - sin_p * 1.4 * s
+    draw.ellipse((bhx - hand_r, bhy - hand_r, bhx + hand_r, bhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
+
+    # 6. Era-specific chunky rounded torso tunic
+    oidx = w["outfit_idx"]
+    if era == "Stone Age":
+        tunic = _STONE_AGE_TUNICS[oidx]
+    elif era == "Bronze & Iron Age":
+        tunic = _BRONZE_AGE_TUNICS[oidx]
+    elif era == "Medieval & Renaissance":
+        tunic = _MEDIEVAL_TUNICS[oidx]
+    elif era == "Industrial & Modern":
+        tunic = _INDUSTRIAL_COATS[oidx]
+    else:
+        tunic = _SPACE_SUITS[oidx]
+
+    draw.rounded_rectangle(
+        (cx - torso_hw, body_top, cx + torso_hw, body_bot),
+        radius=max(3, int(round(4.6 * s))),
+        fill=tunic, outline=_CHIBI_OUTLINE, width=ow,
+    )
+
+    # Era-specific outfit detailing on chest
+    if era == "Stone Age":
+        # Diagonal fur/leather sash strap across chest
+        draw.line(
+            (cx - f * (torso_hw * 0.68), body_top + 1.5 * s, cx + f * (torso_hw * 0.68), body_bot - 1.6 * s),
+            fill=(74, 46, 26), width=max(2, int(round(2.4 * s))),
+        )
+        # Subtle warm fur trim accent on bottom hem
+        draw.line((cx - torso_hw * 0.72, body_bot - 1.8 * s, cx + torso_hw * 0.72, body_bot - 1.8 * s), fill=(232, 212, 176), width=max(1, int(round(1.6 * s))))
+    elif era == "Bronze & Iron Age":
+        by_b = body_bot - torso_h * 0.34
+        draw.line((cx - torso_hw + 1, by_b, cx + torso_hw - 1, by_b), fill=(92, 58, 32), width=max(2, int(round(2.2 * s))))
+        draw.rectangle((cx + f * 0.8 * s - 2.3 * s, by_b - 1.8 * s, cx + f * 0.8 * s + 2.3 * s, by_b + 1.8 * s), fill=(228, 178, 62), outline=_CHIBI_OUTLINE, width=1)
+    elif era == "Medieval & Renaissance":
+        # Colored tabard strip indicating job color
+        tw_t = torso_hw * 0.48
+        draw.rectangle((cx - tw_t, body_top + 1.0 * s, cx + tw_t, body_bot - 1.0 * s), fill=w["color"], outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+    elif era == "Industrial & Modern":
+        # Overall straps / coat collar + brass buttons
+        draw.line((cx - 3.0 * s, body_top + 1.0 * s, cx - 3.0 * s, body_bot - 2.0 * s), fill=w["color"], width=max(2, int(round(1.8 * s))))
+        draw.line((cx + 3.0 * s, body_top + 1.0 * s, cx + 3.0 * s, body_bot - 2.0 * s), fill=w["color"], width=max(2, int(round(1.8 * s))))
+        draw.ellipse((cx - 3.7 * s, body_top + 4.8 * s, cx - 2.1 * s, body_top + 6.4 * s), fill=GOLD_HIGHLIGHT)
+        draw.ellipse((cx + 2.1 * s, body_top + 4.8 * s, cx + 3.7 * s, body_top + 6.4 * s), fill=GOLD_HIGHLIGHT)
+    else:
+        # Space Age sleek glowing jumpsuit stripe
+        draw.line((cx - torso_hw + 2, body_top + torso_h * 0.42, cx + torso_hw - 2, body_top + torso_h * 0.42), fill=(86, 238, 255), width=max(2, int(round(2.4 * s))))
+
+    # 7. Oversized round chibi head (~50% of total height!)
+    head_rx = 8.4 * s * wx_stretch
+    head_ry = 8.0 * s * wy_stretch
+    head_cy = body_top - head_ry * 0.80
+    head_top = head_cy - head_ry
+
+    # Back ponytail / bun silhouette when hair_style == 2 (drawn behind head for natural overlap)
+    h_style = w["hair_style"]
+    h_col = w["hair_color"]
+    if h_style == 2 and cid % 2 == 1:
+        px_b = cx - f * (head_rx + 1.8 * s)
+        py_b = head_cy - 1.2 * s
+        pr = 3.8 * s
+        draw.ellipse((px_b - pr, py_b - pr, px_b + pr, py_b + pr), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+
+    draw.ellipse(
+        (cx - head_rx, head_cy - head_ry, cx + head_rx, head_cy + head_ry),
+        fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow,
+    )
+
+    # Expressive directional eyes (#1A1A1A) + crisp 1px+ white specular highlights
+    eye_shift = f * 2.2 * s
+    eye_y = head_cy + 1.0 * s
+    eye_rx = max(1.2, 1.35 * s)
+    eye_ry = max(1.6, 2.0 * s)
+    for side in (-1.0, 1.0):
+        ex = cx + eye_shift + side * 2.9 * s
+        draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
+        # Tiny white specular highlight dot in each eye
+        hl_r = max(0.85, 0.72 * s)
+        hx_e = ex - 0.35 * s + f * 0.25 * s
+        hy_e = eye_y - 0.75 * s
+        draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 245))
+
+    # Subtle rosy cheek dots on spotlighted citizens
+    if is_spotlighted:
+        crx, cry = 1.65 * s, 1.05 * s
+        cy_ck = eye_y + 2.4 * s
+        for side in (-1.0, 1.0):
+            ckx = cx + eye_shift + side * 4.5 * s
+            draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, 138))
+
+    # Space Age sleek visor stripe across the eyes
+    if era == "Space Age":
+        vx0 = cx + eye_shift - 6.0 * s
+        vx1 = cx + eye_shift + 6.0 * s
+        draw.rounded_rectangle((vx0, eye_y - 2.6 * s, vx1, eye_y + 2.2 * s), radius=max(1, int(2 * s)), fill=(78, 224, 248, 175), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        draw.line((vx0 + 1.6 * s, eye_y - 1.1 * s, vx0 + 4.4 * s, eye_y - 1.1 * s), fill=(255, 255, 255, 210), width=max(1, int(1.2 * s)))
+
+    top_y = head_top
+
+    # Deterministic hair / head styles (4 silhouettes) or Medieval Guard helmet cap
+    if era == "Medieval & Renaissance" and job == "Guard" and rank != 1:
+        draw.pieslice((cx - head_rx * 1.04, head_cy - head_ry * 1.12, cx + head_rx * 1.04, head_cy + head_ry * 0.65), 185, 355, fill=(168, 178, 190), outline=_CHIBI_OUTLINE, width=ow)
+        draw.rectangle((cx + eye_shift - 1.1 * s, head_cy - 2.5 * s, cx + eye_shift + 1.1 * s, head_cy + 1.8 * s), fill=(152, 162, 174), outline=_CHIBI_OUTLINE, width=1)
+        top_y = head_cy - head_ry * 1.12
+    elif h_style == 0:
+        # Short crop cap
+        draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.08, cx + head_rx * 1.02, head_cy + head_ry * 0.55), 188, 352, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+        top_y = head_cy - head_ry * 1.08
+    elif h_style == 1:
+        # Spiky tuft
+        draw.pieslice((cx - head_rx * 1.0, head_cy - head_ry * 1.02, cx + head_rx * 1.0, head_cy + head_ry * 0.45), 192, 348, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+        draw.polygon(
+            [
+                (cx - 5.2 * s, head_top + 2.2 * s),
+                (cx - 4.0 * s, head_top - 4.2 * s),
+                (cx - 1.0 * s, head_top + 0.5 * s),
+                (cx + 0.8 * s, head_top - 5.4 * s),
+                (cx + 3.2 * s, head_top + 0.6 * s),
+                (cx + 5.6 * s, head_top - 3.4 * s),
+                (cx + 5.5 * s, head_top + 2.6 * s),
+            ],
+            fill=h_col, outline=_CHIBI_OUTLINE, width=ow,
+        )
+        top_y = head_top - 5.4 * s
+    elif h_style == 2:
+        # Smooth cap + top bun (or side ponytail already drawn behind head)
+        draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.05, cx + head_rx * 1.02, head_cy + head_ry * 0.48), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+        if cid % 2 == 0:
+            br = 3.7 * s
+            draw.ellipse((cx - br, head_top - br * 1.45, cx + br, head_top + br * 0.55), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            top_y = head_top - br * 1.45
+        else:
+            top_y = head_cy - head_ry * 1.05
+    else:
+        # Headband / bald with subtle dome highlight & trailing headband knot
+        draw.arc((cx - head_rx * 0.52, head_top + 1.5 * s, cx + head_rx * 0.25, head_top + 5.2 * s), 200, 315, fill=(255, 255, 255, 110), width=max(1, int(1.4 * s)))
+        by_h = head_cy - 3.3 * s
+        draw.line((cx - head_rx * 0.94, by_h, cx + head_rx * 0.94, by_h), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
+        draw.line((cx - head_rx * 0.90, by_h, cx + head_rx * 0.90, by_h), fill=w["band_color"], width=max(2, int(round(2.0 * s))))
+        # Tiny trailing headband tail
+        draw.line((cx - f * head_rx * 0.92, by_h, cx - f * (head_rx + 3.6 * s), by_h + 2.8 * s), fill=w["band_color"], width=max(2, int(round(1.8 * s))))
+
+    # 8. #1 Ranked Leader: Golden/feathered Tribal Chief Headdress (Stone Age) or 3-point gold crown!
+    if rank == 1:
+        if era == "Stone Age":
+            band_y = head_top + 2.4 * s
+            # 5 fanned vibrant feathers arching proudly behind/above the gold band
+            feather_cols = ((220, 62, 54), (255, 213, 79), (248, 242, 224), (255, 213, 79), (58, 196, 184))
+            for idx_f, ang_deg in enumerate((-56, -28, 0, 28, 56)):
+                rad = math.radians(ang_deg - 90)
+                flen = (10.8 if ang_deg == 0 else (9.6 if abs(ang_deg) == 28 else 8.2)) * s
+                fx_b = cx + math.sin(math.radians(ang_deg)) * 5.2 * s
+                fy_b = band_y
+                fx_t = fx_b + math.cos(rad) * flen
+                fy_t = fy_b + math.sin(rad) * flen
+                nx, ny = -math.sin(rad) * 2.2 * s, math.cos(rad) * 2.2 * s
+                draw.polygon(
+                    [(fx_b - nx * 0.6, fy_b - ny * 0.6), (fx_t, fy_t), (fx_b + nx * 0.6, fy_b + ny * 0.6)],
+                    fill=feather_cols[idx_f], outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+                )
+            draw.rounded_rectangle(
+                (cx - head_rx * 0.96, band_y - 2.0 * s, cx + head_rx * 0.96, band_y + 2.2 * s),
+                radius=max(1, int(1.5 * s)), fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=ow,
+            )
+            top_y = min(top_y, band_y - 11.2 * s)
+        else:
+            cy_cr = head_top + 1.2 * s
+            draw.polygon(
+                [
+                    (cx - 6.6 * s, cy_cr),
+                    (cx - 7.2 * s, cy_cr - 7.6 * s),
+                    (cx - 2.6 * s, cy_cr - 3.6 * s),
+                    (cx, cy_cr - 9.4 * s),
+                    (cx + 2.6 * s, cy_cr - 3.6 * s),
+                    (cx + 7.2 * s, cy_cr - 7.6 * s),
+                    (cx + 6.6 * s, cy_cr),
+                ],
+                fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=ow,
+            )
+            draw.ellipse((cx - 1.3 * s, cy_cr - 3.4 * s, cx + 1.3 * s, cy_cr - 0.8 * s), fill=(224, 52, 56))
+            top_y = min(top_y, cy_cr - 9.6 * s)
+
+    # 9. Front hand + held era/job prop (drawn over torso edge so prop reads unmistakably!)
+    fhx = cx + f * (torso_hw + 0.5 * s)
+    fhy = body_top + torso_h * 0.56 + sin_p * 1.4 * s
+    _draw_chibi_prop(draw, fhx, fhy, facing, s, ow, era, job, t_s, cid)
+    draw.ellipse((fhx - hand_r, fhy - hand_r, fhx + hand_r, fhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
+
+    # 10. Newly spawned citizen subtle bright 4-point sparkle/star glint near shoulder
+    if show_new_glint:
+        gl = 0.55 + 0.45 * math.sin(t_s * 10.5 + cid * 1.3)
+        gx = cx - f * (head_rx + 3.0 * s)
+        gy = body_top - 1.5 * s
+        gr = (5.4 * gl) * s
+        ga = int(175 + 75 * gl)
+        draw.polygon(
+            [(gx, gy - gr), (gx + gr * 0.34, gy - gr * 0.34), (gx + gr, gy), (gx + gr * 0.34, gy + gr * 0.34),
+             (gx, gy + gr), (gx - gr * 0.34, gy + gr * 0.34), (gx - gr, gy), (gx - gr * 0.34, gy - gr * 0.34)],
+            fill=(255, 246, 152, ga), outline=(30, 27, 24, int(ga * 0.8)), width=1,
+        )
+
+    return top_y
+
+
+def _draw_micro_speech_bubble(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    head_top_y: float,
+    icon: str,
+    pop_scale: float,
+    zoom: float,
+    placed_boxes: list[tuple[float, float, float, float]],
+) -> bool:
+    """Draws a crisp 1-second comic micro speech bubble with procedural vector icon (no emojis)."""
+    sc = max(0.75, min(1.35, zoom * 0.82)) * pop_scale
+    bw = 38.0 * sc
+    bh = 30.0 * sc
+    tail_h = 7.0 * sc
+    if bw < 16.0 or bh < 14.0:
+        return False
+
+    # Try straight above head first, then slight up-right / up-left offset if colliding with own name tag.
+    chosen = None
+    for ox, oy in ((0.0, -4.0), (28.0 * sc, -8.0), (-28.0 * sc, -8.0), (0.0, -38.0)):
+        bx0 = _clamp(sx + ox - bw * 0.5, 26.0, OUT_W - 26.0 - bw)
+        by1 = head_top_y + oy - tail_h
+        by0 = by1 - bh
+        bx1 = bx0 + bw
+        if by0 < 354.0 or by1 + tail_h > 1235.0:
+            continue
+        if any(not (bx1 + 6.0 < rx0 or bx0 - 6.0 > rx1 or by1 + tail_h + 4.0 < ry0 or by0 - 4.0 > ry1) for rx0, ry0, rx1, ry1 in placed_boxes):
+            continue
+        chosen = (bx0, by0, bx1, by1, _clamp(sx, bx0 + 8.0, bx1 - 8.0))
+        break
+    if chosen is None:
+        return False
+
+    bx0, by0, bx1, by1, tx = chosen
+    placed_boxes.append((bx0, by0, bx1, by1 + tail_h))
+    ow = 2
+    rad = max(5, int(round(9.0 * sc)))
+    # Rounded comic bubble + small pointer tail
+    draw.rounded_rectangle((bx0, by0, bx1, by1), radius=rad, fill=(255, 255, 255, 248), outline=_CHIBI_OUTLINE, width=ow)
+    draw.polygon(
+        [(tx - 4.5 * sc, by1 - 1.5), (tx + 4.5 * sc, by1 - 1.5), (tx, by1 + tail_h)],
+        fill=(255, 255, 255, 248), outline=_CHIBI_OUTLINE, width=ow,
+    )
+    # Cover internal seam line where tail meets bubble bottom
+    draw.line((tx - 3.2 * sc, by1 - 1.0, tx + 3.2 * sc, by1 - 1.0), fill=(255, 255, 255, 255), width=3)
+
+    icx = (bx0 + bx1) * 0.5
+    icy = (by0 + by1) * 0.5
+    r = 9.0 * sc
+    if icon == "flame":
+        draw.polygon(
+            [(icx, icy - r * 1.05), (icx + r * 0.72, icy + r * 0.12), (icx + r * 0.42, icy + r * 0.92),
+             (icx - r * 0.42, icy + r * 0.92), (icx - r * 0.72, icy + r * 0.12)],
+            fill=(238, 76, 36), outline=_CHIBI_OUTLINE, width=1,
+        )
+        draw.polygon(
+            [(icx, icy - r * 0.35), (icx + r * 0.36, icy + r * 0.42), (icx, icy + r * 0.85), (icx - r * 0.36, icy + r * 0.42)],
+            fill=(255, 224, 76),
+        )
+    elif icon == "coin":
+        draw.ellipse((icx - r * 0.88, icy - r * 0.88, icx + r * 0.88, icy + r * 0.88), fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=2)
+        draw.ellipse((icx - r * 0.48, icy - r * 0.48, icx + r * 0.48, icy + r * 0.48), outline=(188, 128, 18), width=max(1, int(1.5 * sc)))
+        draw.line((icx, icy - r * 0.36, icx, icy + r * 0.36), fill=(188, 128, 18), width=max(1, int(1.6 * sc)))
+        draw.ellipse((icx - r * 0.46, icy - r * 0.52, icx - r * 0.16, icy - r * 0.22), fill=(255, 252, 220))
+    elif icon == "hammer":
+        draw.line((icx - r * 0.65, icy + r * 0.72, icx + r * 0.38, icy - r * 0.32), fill=(128, 82, 40), width=max(2, int(2.6 * sc)))
+        draw.polygon(
+            [(icx - r * 0.08, icy - r * 0.82), (icx + r * 0.78, icy + r * 0.02),
+             (icx + r * 0.42, icy + r * 0.38), (icx - r * 0.44, icy - r * 0.46)],
+            fill=(136, 146, 158), outline=_CHIBI_OUTLINE, width=1,
+        )
+        # Tiny golden build spark dot
+        draw.ellipse((icx - r * 0.82, icy - r * 0.62, icx - r * 0.42, icy - r * 0.22), fill=GOLD_HIGHLIGHT)
+    else:  # crown / star
+        draw.polygon(
+            [(icx - r * 0.82, icy + r * 0.56), (icx - r * 0.86, icy - r * 0.48), (icx - r * 0.30, icy + r * 0.04),
+             (icx, icy - r * 0.78), (icx + r * 0.30, icy + r * 0.04), (icx + r * 0.86, icy - r * 0.48), (icx + r * 0.82, icy + r * 0.56)],
+            fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=1,
+        )
+        draw.ellipse((icx - r * 0.16, icy + r * 0.12, icx + r * 0.16, icy + r * 0.42), fill=(224, 52, 56))
+    return True
+
+
 def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path, out_mp4: Path) -> Path:
     t0 = time.time()
     ffmpeg = shutil.which("ffmpeg")
@@ -1614,6 +2195,7 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
         if c.get("status") == "ruined":
             continue
         cid = int(c["id"])
+        crng = random.Random(cid * 7919 + 13)
         hx, hy = float(c["x"]), float(c["y"]) + 16.0
         if districts and cid % 3 == 0:
             dist = districts[cid % len(districts)]
@@ -1621,11 +2203,30 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
         else:
             ang = (cid * 1.17) % (2.0 * math.pi)
             tx, ty = PLAZA_X + 108.0 * math.cos(ang), PLAZA_Y + 108.0 * math.sin(ang)
+        job = str(c.get("job") or "Forager")
+        rank = top3_ids.get(cid, 0)
+        streak = int(c.get("streak", 1))
+        b_lvl = int(c.get("building_level", 1))
+        is_veteran = (rank in (1, 2, 3)) or (streak >= 3) or (b_lvl >= 3)
+        if rank == 1:
+            cape_col = (232, 178, 42)     # gold
+        elif rank == 2:
+            cape_col = (52, 112, 218)     # royal blue
+        elif rank == 3:
+            cape_col = (204, 52, 58)      # crimson
+        else:
+            cape_col = _CHIBI_CAPE_COLORS[crng.randrange(len(_CHIBI_CAPE_COLORS))]
         walkers.append({
             "id": cid,
             "name": str(c.get("display_name") or f"C{cid}"),
             "gen": int(c.get("dynasty_gen", 1)),
-            "color": JOB_COLORS.get(str(c.get("job") or ""), (242, 186, 56)),
+            "job": job,
+            "color": JOB_COLORS.get(job, (242, 186, 56)),
+            "skin": _CHIBI_SKIN_TONES[crng.randrange(len(_CHIBI_SKIN_TONES))],
+            "hair_color": _CHIBI_HAIR_COLORS[crng.randrange(len(_CHIBI_HAIR_COLORS))],
+            "hair_style": crng.randrange(4),   # 0=short crop, 1=spiky tuft, 2=bun/ponytail, 3=headband/bald
+            "band_color": _CHIBI_BAND_COLORS[crng.randrange(len(_CHIBI_BAND_COLORS))],
+            "outfit_idx": crng.randrange(4),
             "hx": hx,
             "hy": hy,
             "tx": tx,
@@ -1633,7 +2234,14 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
             "speed": 0.14 + (cid % 5) * 0.024,
             "phase": (cid * 0.73) % (2.0 * math.pi),
             "hero": int(c.get("hero_badges", 0)) > 0,
-            "rank": top3_ids.get(cid, 0),
+            "rank": rank,
+            "streak": streak,
+            "building_level": b_lvl,
+            "gold": int(c.get("gold", 0)),
+            "is_veteran": is_veteran,
+            "cape_color": cape_col,
+            "is_new": cid in new_ids,
+            "is_up": cid in up_ids,
         })
 
     # Rotating windmills ONLY in Medieval & Renaissance / later eras (never Stone/Bronze Age!).
@@ -1842,51 +2450,69 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
                     by_l = sy - (58 + draw_lvl * 18) * zoom + bob
                     draw.text((sx, by_l), f"LVL {draw_lvl} ▲", fill=GOLD_HIGHLIGHT, font=fonts["pop"], anchor="mm", stroke_width=4, stroke_fill=(18, 14, 10))
 
-            # 5. Living walking citizens (`sin(frame * 0.4) * 2px` vertical bob + colored overhead role dot!).
-            tag_candidates: list[tuple[float, float, float, str, bool, int]] = []
+            # 5. Chunky Chibi walking citizens (RimWorld-meets-WorldBox), Y-sorted for crisp depth!
+            visible_walkers: list[tuple[float, dict[str, Any], float, float, int]] = []
             for w in walkers:
-                u = 0.5 - 0.5 * math.cos(t_s * w["speed"] * math.pi + w["phase"])
+                arg = t_s * w["speed"] * math.pi + w["phase"]
+                u = 0.5 - 0.5 * math.cos(arg)
                 wx = w["hx"] + (w["tx"] - w["hx"]) * u
                 wy = w["hy"] + (w["ty"] - w["hy"]) * u
-                if not (x0 - 40 <= wx <= x1 + 40 and y0 - 40 <= wy <= y1 + 40):
+                if not (x0 - 55 <= wx <= x1 + 55 and y0 - 55 <= wy <= y1 + 55):
                     continue
+                du_dt = math.sin(arg)
+                dx = (w["tx"] - w["hx"]) * du_dt
+                facing = 1 if dx >= 0.0 else -1
+                visible_walkers.append((wy, w, wx, wy, facing))
+            visible_walkers.sort(key=lambda item: item[0])
+
+            tag_candidates: list[tuple[float, float, float, str, bool, int]] = []
+            bubble_candidates: list[tuple[float, float, float, str, float, float]] = []
+            in_spawn_glint = (t_spawn_beat - 0.35) <= t_s <= (t_spawn_beat + 4.4)
+            active_beat = str(wp.get("beat") or "")
+
+            for _, w, wx, wy, facing in visible_walkers:
                 sx, sy = to_screen(wx, wy)
-                s = max(0.7, zoom)
-                bob = math.sin(fidx * 0.4 + w["phase"]) * 2.0 * s
-                # Ground shadow
-                draw.ellipse((sx - 7 * s, sy - 2 * s, sx + 7 * s, sy + 5 * s), fill=(12, 16, 12, 115))
-                # Body tunic
-                draw.rounded_rectangle(
-                    (sx - 6 * s, sy - 16 * s - bob, sx + 6 * s, sy - 2 * s - bob),
-                    radius=max(2, int(3 * s)), fill=w["color"], outline=(24, 20, 16, 215), width=max(1, int(1.4 * s)),
+                cid = w["id"]
+                is_spot = (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id)
+                show_glint = w["is_new"] and in_spawn_glint
+                top_y = _draw_chibi_citizen(
+                    draw, sx, sy, zoom, w, era, fidx, t_s, facing,
+                    is_spotlighted=is_spot,
+                    show_new_glint=show_glint,
                 )
-                # Head
-                draw.ellipse(
-                    (sx - 5.2 * s, sy - 26 * s - bob, sx + 5.2 * s, sy - 15.5 * s - bob),
-                    fill=(248, 214, 178), outline=(28, 22, 16, 215), width=max(1, int(1.2 * s)),
-                )
-                # Colored role badge dot above head (plus crown for Top 3)
-                if w["rank"] in (1, 2, 3):
-                    cr_col = GOLD_HIGHLIGHT if w["rank"] == 1 else ((220, 228, 238) if w["rank"] == 2 else (228, 152, 82))
-                    cy_c = sy - 27 * s - bob
-                    draw.polygon(
-                        [(sx - 5 * s, cy_c), (sx - 5 * s, cy_c - 6 * s), (sx - 1.5 * s, cy_c - 3 * s),
-                         (sx, cy_c - 7.5 * s), (sx + 1.5 * s, cy_c - 3 * s), (sx + 5 * s, cy_c - 6 * s), (sx + 5 * s, cy_c)],
-                        fill=cr_col,
-                    )
-                    dot_y = cy_c - 12 * s
-                else:
-                    dot_y = sy - 31.5 * s - bob
-                dr = max(2.6, 3.2 * s)
-                draw.ellipse((sx - dr, dot_y - dr, sx + dr, dot_y + dr), fill=w["color"], outline=(16, 18, 22, 230), width=max(1, int(1.2 * s)))
 
                 if 365 < sy < 1235 and 55 < sx < OUT_W - 55:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
-                    is_vip = (w["id"] == active_focus_id) or (w["id"] in spot_ids) or (w["rank"] > 0) or w["hero"]
+                    is_vip = (cid == active_focus_id) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
                     if is_vip or (zoom >= 1.35 and dist_center < 420):
-                        prio = -1000.0 if w["id"] == active_focus_id else (dist_center - (260.0 if is_vip else 0.0))
-                        lbl = f"#{w['id']} {w['name']} • Gen {w['gen']}"
-                        tag_candidates.append((prio, sx, dot_y - dr - 6.0, lbl, is_vip, w["id"]))
+                        prio = -1000.0 if cid == active_focus_id else (dist_center - (260.0 if is_vip else 0.0))
+                        lbl = f"#{cid} {w['name']} • Gen {w['gen']}"
+                        tag_candidates.append((prio, sx, top_y - 6.0, lbl, is_vip, cid))
+
+                    # Deterministic staggered 1-second (30-frame) comic micro speech bubbles.
+                    cycle_len = 135  # 4.5s per citizen slot, staggered cleanly
+                    slot_frame = (fidx + cid * 37) % cycle_len
+                    if slot_frame < 30 and 410 < top_y < 1205:
+                        if slot_frame < 4:
+                            b_pop = pop_in_scale(slot_frame / 4.0 * 0.40, 0.40)
+                        elif slot_frame >= 27:
+                            b_pop = max(0.35, (30 - slot_frame) / 3.0)
+                        else:
+                            b_pop = 1.0
+                        if active_beat == "great_work" and (cid == gw_id or w["rank"] == 1):
+                            b_icon = "flame"
+                        elif w["rank"] == 1 or w["hero"]:
+                            b_icon = "crown" if (fidx // 90) % 2 == 0 else "flame"
+                        elif w["is_up"] or w["gold"] >= 30:
+                            b_icon = "coin" if (active_beat == "upgrade" or cid % 2 == 0) else "hammer"
+                        elif w["job"] == "Builder":
+                            b_icon = "hammer"
+                        elif w["job"] == "Scholar" or cid == gw_id:
+                            b_icon = "flame"
+                        else:
+                            b_icon = ("coin", "hammer", "flame", "crown")[cid % 4]
+                        b_prio = dist_center - (220.0 if is_vip else 0.0)
+                        bubble_candidates.append((b_prio, sx, top_y, b_icon, b_pop, zoom))
 
             # 6. Unified dynamic screen-space labels (textbbox + 14px padding) with STRICT collision avoidance!
             #    Priority order: (a) currently spotlighted citizen, (b) monuments & districts, (c) other citizen tags.
@@ -1936,6 +2562,15 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
                 )
                 if ok:
                     drawn_citizens += 1
+
+            # 6b. Comic micro speech bubbles (max 2 visible at once; never overlap labels or monuments).
+            bubble_candidates.sort(key=lambda item: item[0])
+            bubbles_drawn = 0
+            for _, bsx, btop_y, b_icon, b_pop, bzoom in bubble_candidates:
+                if bubbles_drawn >= 2:
+                    break
+                if _draw_micro_speech_bubble(draw, bsx, btop_y, b_icon, b_pop, bzoom, placed_boxes):
+                    bubbles_drawn += 1
 
             # 7. Disaster weather overlay (opening 6s on every 7th day).
             if has_disaster and t_s < 6.5:
