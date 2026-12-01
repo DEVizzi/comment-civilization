@@ -606,6 +606,12 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         (12, "great_wonder"),
         (13, "flood_warning"),
         (14, "classical_evolution"),
+        (15, "marble_pillars"),
+        (16, "aqueduct"),
+        (17, "colosseum"),
+        (18, "high_academy"),
+        (19, "stone_roads"),
+        (20, "volcano_warning"),
     ]
     for req_day, tech_name in daily_unlock_order:
         if day >= req_day and _unlock_tech(unlocked, tech_name) and req_day == day:
@@ -870,6 +876,12 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         12: "First Great Wonder",
         13: "Great Flood Warning",
         14: "Classical Age Evolution",
+        15: "Classical Age & Marble Pillars",
+        16: "Grand Marble Aqueduct",
+        17: "Marble Colosseum",
+        18: "High Academy & Scholars",
+        19: "Imperial Stone Roads",
+        20: "Volcanic Crisis Warning",
     }
     unlock_label = unlock_labels.get(day, (newly_unlocked_tech.replace("_", " ").title() if newly_unlocked_tech else era))
 
@@ -1122,6 +1134,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         gw_xy = (CAVE_X, CAVE_Y) if day in (7, 8) else ((int(top3_summary[0]["x"]), int(top3_summary[0]["y"])) if top3_summary else (CAVE_X, CAVE_Y))
         if day in (8, 10, 13):
             mon_xy = (PLAZA_X, 1860)  # Showcase Bronze Age river docks / sailing boats / swelling flood river!
+        elif day == 16:
+            mon_xy = (PLAZA_X, 560)   # Showcase Classical Age elevated white marble Aqueduct!
+        elif day == 17:
+            mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
         else:
             mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 215, PLAZA_Y + 15)
         waypoints = [

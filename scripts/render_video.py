@@ -1623,6 +1623,27 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
     _draw_biome_environment(draw, season_name, era_index, pal, has_huts)
 
     citizens = list((state.get("citizens") or {}).values())
+    if len(citizens) <= 850:
+        baked_citizens = citizens
+    else:
+        core_c = citizens[:450]
+        outer_c = citizens[450:]
+        stride = max(1, len(outer_c) // 400)
+        sampled = outer_c[::stride][:400]
+        seen_ids = {int(c["id"]) for c in core_c}
+        baked_citizens = list(core_c)
+        for c in sampled:
+            if int(c["id"]) not in seen_ids:
+                baked_citizens.append(c)
+                seen_ids.add(int(c["id"]))
+        for c in citizens:
+            if int(c["id"]) in dynamic_citizen_ids and int(c["id"]) not in seen_ids:
+                baked_citizens.append(c)
+                seen_ids.add(int(c["id"]))
+
+    has_aqueduct = (day >= 16) or ("aqueduct" in unlocked)
+    has_colosseum = (day >= 17) or ("colosseum" in unlocked)
+
     all_monuments = list(state.get("monuments") or [])
     monuments = all_monuments if has_huts else [m for m in all_monuments if str(m.get("kind")) in ("original_cave", "landing_pad")]
     districts = list(state.get("districts") or []) if has_huts else []
@@ -1640,7 +1661,6 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
                     for py in range(int(dy_shore + 22), int(dy_shore + 74), 10):
                         draw.line((px - 9, py, px + 9, py), fill=(92, 58, 28), width=2)
                     draw.ellipse((px - 6, dy_shore + 70, px + 6, dy_shore + 80), fill=(92, 60, 32), outline=(42, 26, 14), width=2)
-                # Stacked trade crates / terracotta amphorae on dock promenade
                 draw.rectangle((dx - 48, dy_shore - 10, dx - 32, dy_shore + 4), fill=(196, 148, 72), outline=(66, 44, 22), width=2)
                 draw.ellipse((dx + 28, dy_shore - 9, dx + 42, dy_shore + 5), fill=(194, 98, 58), outline=(66, 34, 18), width=2)
                 draw.ellipse((dx + 44, dy_shore - 6, dx + 56, dy_shore + 6), fill=(210, 114, 72), outline=(66, 34, 18), width=2)
@@ -1658,7 +1678,18 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
                 for gx, gy in (pts[0], pts[-1]):
                     draw.ellipse((gx - 18, gy - 18, gx + 18, gy + 18), fill=(186, 166, 132), outline=(66, 54, 40), width=3)
                     draw.ellipse((gx - 8, gy - 8, gx + 8, gy + 8), fill=(226, 178, 66))
-        for c in citizens:
+        if has_aqueduct and season_name == "Earth":
+            # Classical Age elevated white marble Aqueduct spanning the northern valley!
+            aq_y = 485
+            draw.rectangle((140, aq_y + 18, WORLD_SIZE - 140, aq_y + 38), fill=(22, 26, 20, 68))
+            draw.rectangle((140, aq_y - 42, WORLD_SIZE - 140, aq_y + 16), fill=(232, 226, 212), outline=(104, 98, 86), width=3)
+            for ax in range(172, WORLD_SIZE - 172, 68):
+                draw.pieslice((ax - 22, aq_y - 24, ax + 22, aq_y + 22), 180, 360, fill=(84, 92, 78))
+                draw.rectangle((ax - 22, aq_y - 1, ax + 22, aq_y + 16), fill=(84, 92, 78))
+            # Flowing turquoise water channel along top of aqueduct
+            draw.rectangle((140, aq_y - 48, WORLD_SIZE - 140, aq_y - 36), fill=(244, 240, 228), outline=(112, 106, 94), width=2)
+            draw.rectangle((144, aq_y - 45, WORLD_SIZE - 144, aq_y - 39), fill=(58, 188, 216))
+        for c in baked_citizens[:380]:
             cx, cy = float(c["x"]), float(c["y"])
             if abs(cx - PLAZA_X) < abs(cy - PLAZA_Y):
                 draw.line((cx, cy, PLAZA_X, cy), fill=(*pal["road"], 172), width=16)
@@ -1676,8 +1707,10 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
         (CAVE_X, CAVE_Y, 195.0),
         (PLAZA_X, PLAZA_Y - 305.0, 110.0),
     ]
+    if has_colosseum and season_name == "Earth":
+        avoid.append((1585.0, 1345.0, 165.0))
     if has_huts:
-        for c in citizens:
+        for c in baked_citizens[:420]:
             avoid.append((float(c["x"]), float(c["y"]), 88.0))
     for m in monuments:
         avoid.append((float(m["x"]), float(m["y"]), 105.0))
@@ -1688,7 +1721,7 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
         _draw_district(draw, d, pal, c_era)
 
     if has_huts:
-        for c in citizens:
+        for c in baked_citizens:
             _draw_plot_pad(draw, float(c["x"]), float(c["y"]), int(c.get("building_level", 1)), c_era)
 
     rng = random.Random(2026 + season * 17)
@@ -1698,6 +1731,8 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
         tx = rng.uniform(70, WORLD_SIZE - 70)
         ty = rng.uniform(70, WORLD_SIZE - 70)
         if has_huts and (abs(tx - PLAZA_X) < 76 or abs(ty - PLAZA_Y) < 76):
+            continue
+        if has_aqueduct and abs(ty - 485.0) < 75:
             continue
         if season_name in ("Earth", "Frostpunk Ice Age") and abs(ty - river_center_y(tx)) < 126:
             continue
@@ -1720,15 +1755,30 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
         render_queue.append((float(CAVE_Y), "cave", (CAVE_X, CAVE_Y)))
 
     if has_huts:
-        for c in citizens:
+        for idx_bc, c in enumerate(baked_citizens):
+            if has_colosseum and season_name == "Earth" and math.hypot(float(c["x"]) - 1585.0, float(c["y"]) - 1345.0) < 140.0:
+                continue
             if int(c["id"]) not in dynamic_citizen_ids:
                 render_queue.append((float(c["y"]), "building", c))
-            if has_wheel and era_index <= 3 and c.get("status") != "ruined" and int(c["id"]) % 2 == 1:
+            if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") != "ruined" and int(c["id"]) % 3 == 1:
                 cx_w, cy_w = float(c["x"]) + 52.0, float(c["y"]) + 18.0
-                render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 4 == 1 else -1)))
+                render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
         if has_wheel and era_index <= 3:
             render_queue.append((float(PLAZA_Y + 72.0), "cart", (PLAZA_X - 148.0, PLAZA_Y + 72.0, 1)))
             render_queue.append((float(PLAZA_Y + 76.0), "cart", (PLAZA_X + 152.0, PLAZA_Y + 76.0, -1)))
+        if has_colosseum and season_name == "Earth":
+            # Classical Age Marble Colosseum amphitheater (drawn slightly elevated above nearby plots)
+            col_x, col_y = 1585.0, 1345.0
+            draw.ellipse((col_x - 134, col_y - 68, col_x + 152, col_y + 94), fill=(20, 24, 18, 86))
+            draw.ellipse((col_x - 128, col_y - 62, col_x + 128, col_y + 84), fill=(196, 186, 168), outline=(72, 64, 52), width=4)
+            draw.ellipse((col_x - 128, col_y - 98, col_x + 128, col_y + 46), fill=(238, 230, 214), outline=(72, 64, 52), width=4)
+            draw.ellipse((col_x - 98, col_y - 78, col_x + 98, col_y + 28), fill=(208, 198, 178), outline=(104, 96, 82), width=3)
+            draw.ellipse((col_x - 66, col_y - 54, col_x + 66, col_y + 12), fill=(224, 194, 138), outline=(126, 98, 62), width=3)
+            for k_a in range(12):
+                ang = math.radians(15 + k_a * 14)
+                ax = col_x + 114 * math.cos(ang)
+                ay = col_y + 16 + 56 * math.sin(ang)
+                draw.rounded_rectangle((ax - 5, ay - 12, ax + 5, ay + 6), radius=3, fill=(84, 74, 62))
 
     for m in monuments:
         render_queue.append((float(m["y"]), "monument", m))
@@ -3322,7 +3372,8 @@ def render_episode(
         "-i", "pipe:0",
         "-i", str(mixed_wav),
         "-map", "0:v:0", "-map", "1:a:0",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "19",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+        "-maxrate", "10M", "-bufsize", "18M",
         "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-movflags", "+faststart",
         "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",

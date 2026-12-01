@@ -225,14 +225,26 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
     ]
 
     golden_angle = 2.399963229728653
-    for spacing in (MIN_PLOT_SPACING, 108, 86, 64):
-        spacing_sq = spacing * spacing
-        for idx in range(1, 2200):
-            radius = 278.0 + 36.5 * math.sqrt(idx)
+    # Preserve early-day spiral aesthetics first; step down spacing smoothly for 500-4,500+ megacities.
+    n_occ = len(occupied)
+    spacings = (MIN_PLOT_SPACING, 108, 86, 64, 48, 36, 28, 22) if n_occ < 260 else (86, 64, 48, 36, 28, 22, 16)
+    for spacing in spacings:
+        cell = float(spacing)
+        spacing_sq = cell * cell
+        grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
+        for ox, oy in occupied:
+            key = (int(ox // cell), int(oy // cell))
+            grid.setdefault(key, []).append((ox, oy))
+        margin_x = 230 if spacing >= 64 else 95
+        margin_y = 250 if spacing >= 64 else 110
+        max_idx = 2200 if spacing >= 64 else 4800
+        step_r = 36.5 if spacing >= 64 else (22.0 if spacing >= 36 else 15.5)
+        for idx in range(1, max_idx):
+            radius = 278.0 + step_r * math.sqrt(idx)
             angle = idx * golden_angle + 0.42
             x = int(round(PLAZA_X + radius * math.cos(angle)))
             y = int(round(PLAZA_Y + radius * math.sin(angle)))
-            if x < 230 or x > WORLD_SIZE - 230 or y < 250 or y > WORLD_SIZE - 340:
+            if x < margin_x or x > WORLD_SIZE - margin_x or y < margin_y or y > WORLD_SIZE - 260:
                 continue
             # Keep clear of the central plaza and the 4 main avenues.
             if math.hypot(x - PLAZA_X, y - PLAZA_Y) < 270:
@@ -245,10 +257,25 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
             # Keep safely north of the meandering southern river.
             if y > river_center_y(x) - 165:
                 continue
-            if any((x - ox) ** 2 + (y - oy) ** 2 < spacing_sq for ox, oy in occupied):
-                continue
-            return x, y
-    return PLAZA_X + 360, PLAZA_Y - 360
+            gx, gy = int(x // cell), int(y // cell)
+            hit = False
+            for nx in (gx - 1, gx, gx + 1):
+                for ny in (gy - 1, gy, gy + 1):
+                    bucket = grid.get((nx, ny))
+                    if bucket and any((x - ox) ** 2 + (y - oy) ** 2 < spacing_sq for ox, oy in bucket):
+                        hit = True
+                        break
+                if hit:
+                    break
+            if not hit:
+                return x, y
+    # Deterministic spread fallback if map is completely saturated (>5,000 plots).
+    idx_fb = n_occ + 1
+    ang_fb = idx_fb * golden_angle
+    rad_fb = 310.0 + ((idx_fb * 47) % 680)
+    fx = int(max(120, min(WORLD_SIZE - 120, PLAZA_X + rad_fb * math.cos(ang_fb))))
+    fy = int(max(130, min(int(river_center_y(fx) - 175), PLAZA_Y + rad_fb * math.sin(ang_fb))))
+    return fx, fy
 
 
 def _assign_job(citizen_id: int, era: str) -> str:

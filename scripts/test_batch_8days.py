@@ -46,6 +46,18 @@ TARGET_POP_BY_DAY: dict[int, int] = {
     6: 140,
     7: 230,
     8: 350,
+    9: 500,
+    10: 700,
+    11: 950,
+    12: 1250,
+    13: 1600,
+    14: 2000,
+    15: 2350,
+    16: 2700,
+    17: 3050,
+    18: 3400,
+    19: 3750,
+    20: 4100,
 }
 
 BATCH_STATE_PATH = ROOT_DIR / "tmp" / "sim_8days_state.json"
@@ -127,7 +139,10 @@ def _name_for_index(idx: int) -> str:
     tier = idx // len(_FIRST_NAMES)
     if tier == 0:
         return base
-    suf = _SUFFIXES[tier % len(_SUFFIXES)] or str(tier + 1)
+    if tier < len(_SUFFIXES):
+        suf = _SUFFIXES[tier] or str(tier + 1)
+    else:
+        suf = str(tier + 10)
     return f"{base}{suf}"[:14]
 
 
@@ -161,7 +176,7 @@ def build_escalating_comments(state: dict[str, Any], day: int, target_total: int
     if existing_sorted:
         core_returning = existing_sorted[: min(12, len(existing_sorted))]
         rest = existing_sorted[len(core_returning):]
-        extra_ret = rest[: min(len(rest), max(8, len(rest) // 2))]
+        extra_ret = rest[: min(len(rest), 48, max(8, len(rest) // 2))]
         for ckey, c in core_returning + extra_ret:
             plat, uid = _split_key(ckey, c)
             dname = str(c.get("display_name") or f"Citizen{c['id']}")
@@ -288,8 +303,11 @@ def main(argv: list[str] | None = None) -> int:
     rendered_summary: list[dict[str, Any]] = []
     t_all = time.time()
 
-    for day in range(1, max(1, min(8, args.end_day)) + 1):
-        target_pop = TARGET_POP_BY_DAY[day]
+    end_day = max(1, min(49, int(args.end_day)))
+    start_day = max(1, min(end_day, int(args.start_day)))
+
+    for day in range(1, end_day + 1):
+        target_pop = TARGET_POP_BY_DAY.get(day, 4100 + (day - 20) * 350)
         raw_comments = build_escalating_comments(state, day, target_pop)
         events = fetch_comments.process_comments(state, raw_comments) if raw_comments else {
             "new_citizens": [],
@@ -311,15 +329,23 @@ def main(argv: list[str] | None = None) -> int:
         era = str(plan["era"])
         unlock_lbl = str(plan.get("unlock_label") or plan.get("newly_unlocked_tech") or era)
         ms = plan.get("next_milestone") or {}
+
+        if day < start_day:
+            # Capture the authentic empty-cave Day 1 snapshot so Day 4+ Flashback PiP still works!
+            if day == 1 and (not args.dry_sim_only) and render_video is not None and not BATCH_SNAPSHOT_PATH.is_file():
+                w1 = render_video.bake_world_canvas(state, dynamic_citizen_ids=set())
+                pal1 = render_video._resolve_world_palette(era, str(plan.get("season_name") or "Earth"), 0)
+                render_video.save_day1_snapshot(w1, state, plan, pal1, [], BATCH_SNAPSHOT_PATH)
+                print(f"[SNAPSHOT] Pre-captured empty Day 1 360x360 snapshot -> {BATCH_SNAPSHOT_PATH}")
+            print(f"[PRESIM] Day {day}/{end_day} | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}")
+            continue
+
         print(
-            f"\n[BATCH] === Day {day}/8 | Era: {era} | Pop: {pop} (target {target_pop}) "
+            f"\n[BATCH] === Day {day}/{end_day} | Era: {era} | Pop: {pop} (target {target_pop}) "
             f"| Unlock: {unlock_lbl} | HUD Milestone: {ms.get('current')}/{ms.get('target')} -> {ms.get('label')} "
             f"| Words: {plan['word_count']} ==="
         )
         print(f"[BATCH] Script: {plan['script']}")
-
-        if day < args.start_day:
-            continue
 
         out_mp4 = BATCH_OUT_DIR / f"day_{day:02d}.mp4"
         voice_mp3 = BATCH_WORK_DIR / f"voice_day_{day:02d}.mp3"
@@ -343,10 +369,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[BATCH] Rendered {out_mp4.name} ({size_mb:.2f} MB) in {time.time() - t_day:.1f}s.")
         msg_id: int | None = None
         if can_telegram:
-            caption = f"Day {day}/8 | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}"
+            caption = f"Day {day}/{end_day} | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}"
             msg_id = send_video_to_telegram(out_mp4, caption, bot_token, chat_id)
             print(f"[TELEGRAM] Sent {out_mp4.name} -> message_id={msg_id} ({caption})")
-            if day < min(8, args.end_day):
+            if day < end_day:
                 time.sleep(2.0)
 
         rendered_summary.append({
