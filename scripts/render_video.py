@@ -1,20 +1,21 @@
 #!/usr/bin/env python3
-"""Module 4: Golden-Hour 2.5D Procedural World Renderer & Video Assembler for Comment Civilization.
+"""Module 4: Era-Accurate Golden-Hour 2.5D Renderer, Procedural Music & Video Assembler.
 
-1. Generates voiceover (`tmp/voice.mp3`) with `edge-tts` (+12% rate) and captures word-level timestamps.
-2. Pre-bakes a rich golden-hour 2.5D isometric/top-down `2400x2400` tilemap tailored to the current era
-   (terrain elevation shading, meandering river + bridge, radial avenues, town square, trees/props,
-   permanent Top-3 & milestone monuments, special vote districts, and multi-level citizen buildings).
-3. Streams `1080x1920` @ 30 FPS raw RGB24 frames directly into `ffmpeg` stdin with:
-   - Smooth cubic ease-in-out camera interpolated across `tmp/episode_plan.json` waypoints
-   - Walking citizens with job-colored tunics, bobbing stride, shadows, Top-3 crowns & collision-free name tags
-   - Glowing pulse rings, sparkles & floating callouts for newly spawned & upgraded plots
-   - Animated river shimmer, torch flicker, fountain ripples & spinning windmill sails
-   - Disaster weather overlay (ice streaks / embers / micro-shake) on every 7th day
-   - High-contrast top HUD bar (`DAY X | YEAR Y | ERA`, population, vote pill, landmark progress bar)
-   - Bold, word-synced pop-in captions in the lower-middle safe zone
-4. Mixes `tmp/voice.mp3` with procedural SFX from `assets/sfx/` and exports `output/short.mp4`
-   (`1080x1920`, `H.264`, `yuv420p`, `30fps`, `AAC 128k`).
+Features:
+- Strict era-accurate 2.5D sprites for buildings (L1-L4), monuments, plazas, and vote districts
+  (Stone Age -> Bronze & Iron -> Medieval & Renaissance -> Industrial & Modern -> Space Age).
+- Elastic pop-in build animations (0.2 -> 1.15 -> 1.0 over 0.4s) with expanding golden blueprint
+  rings and 8-particle sparkle bursts on newly spawned and upgraded plots.
+- Living walking citizens with sin(frame * 0.4) * 2px vertical bobbing and overhead role dots.
+- Ambient motion: horizontal river shimmer lines, pulsing radial campfire/torch glow, watering
+  hole / fountain ripples, and Medieval+ rotating windmill sails.
+- Zero-clipping dynamic screen-space labels measured with `textbbox` (+14px horizontal padding)
+  and unified bounding-box collision avoidance across spotlighted citizens, monuments & tags.
+- Phrase-aware viral captions aligned to script punctuation (., !, ?, ,), max 2-3 words/chunk,
+  bright gold (#FFD54F) active word highlight, thick black outline, and 0.92 -> 1.0 3-frame pop.
+- Seamless 35-second procedural era-tailored background music bed (NumPy/wave) mixed at -20 dB
+  (`volume=0.10`) with 1s fade-in/fade-out underneath `edge-tts` (+15%, +2Hz) and warm SFX.
+- Top-right `@CommentCiv` watermark at 45% opacity below HUD + dynamic vector-icon event toasts.
 """
 from __future__ import annotations
 
@@ -29,6 +30,7 @@ import shutil
 import subprocess
 import sys
 import time
+import wave
 from pathlib import Path
 from typing import Any
 
@@ -50,32 +52,39 @@ OUT_H = 1920
 FPS = 30
 
 VOICES = ("en-US-AndrewNeural", "en-US-ChristopherNeural", "en-GB-RyanNeural")
-TTS_RATE = "+12%"
+TTS_RATE = "+15%"
+TTS_PITCH = "+2Hz"
+
+GOLD_HIGHLIGHT = (255, 213, 79)  # #FFD54F
+SPRITE_W = 220
+SPRITE_H = 240
+SPRITE_AX = 110
+SPRITE_AY = 166
 
 ERA_PALETTES: dict[str, dict[str, Any]] = {
     "Stone Age": {
-        "grass_lo": (84, 118, 56),
-        "grass_hi": (146, 172, 82),
-        "hill_tint": (168, 152, 92),
-        "road": (176, 146, 102),
-        "road_edge": (132, 106, 70),
-        "plaza_a": (196, 168, 122),
-        "plaza_b": (174, 144, 98),
-        "water_deep": (38, 104, 124),
-        "water_shallow": (78, 156, 166),
-        "sand": (214, 186, 128),
-        "wall_l": (214, 184, 142),
-        "wall_r": (166, 134, 96),
-        "roof_l": (198, 136, 62),
-        "roof_r": (152, 94, 38),
-        "roof_hi": (218, 162, 82),
-        "tree_a": (48, 92, 42),
-        "tree_b": (76, 124, 52),
-        "tree_hi": (122, 156, 68),
-        "accent": (255, 198, 76),
+        "grass_lo": (82, 116, 54),
+        "grass_hi": (146, 170, 80),
+        "hill_tint": (166, 150, 90),
+        "road": (164, 134, 92),
+        "road_edge": (122, 98, 66),
+        "plaza_a": (176, 148, 104),
+        "plaza_b": (152, 126, 86),
+        "water_deep": (36, 102, 120),
+        "water_shallow": (78, 158, 164),
+        "sand": (210, 182, 126),
+        "wall_l": (210, 178, 134),
+        "wall_r": (158, 126, 88),
+        "roof_l": (196, 142, 68),
+        "roof_r": (146, 98, 42),
+        "roof_hi": (214, 166, 86),
+        "tree_a": (44, 88, 40),
+        "tree_b": (72, 122, 50),
+        "tree_hi": (118, 156, 66),
+        "accent": (255, 213, 79),
         "sun_tint": (255, 212, 132),
-        "grid_alpha": 20,
-        "window": (255, 206, 102),
+        "grid_alpha": 14,
+        "window": (255, 198, 92),
     },
     "Bronze & Iron Age": {
         "grass_lo": (92, 122, 58),
@@ -88,17 +97,17 @@ ERA_PALETTES: dict[str, dict[str, Any]] = {
         "water_deep": (28, 98, 134),
         "water_shallow": (64, 162, 182),
         "sand": (226, 198, 138),
-        "wall_l": (236, 214, 176),
-        "wall_r": (186, 160, 120),
-        "roof_l": (198, 92, 58),
-        "roof_r": (146, 58, 36),
-        "roof_hi": (216, 142, 68),
+        "wall_l": (234, 206, 162),
+        "wall_r": (184, 152, 110),
+        "roof_l": (196, 104, 62),
+        "roof_r": (146, 68, 38),
+        "roof_hi": (218, 158, 72),
         "tree_a": (44, 88, 44),
         "tree_b": (68, 118, 54),
         "tree_hi": (116, 152, 72),
-        "accent": (255, 192, 68),
+        "accent": (255, 213, 79),
         "sun_tint": (255, 206, 122),
-        "grid_alpha": 22,
+        "grid_alpha": 20,
         "window": (255, 214, 112),
     },
     "Medieval & Renaissance": {
@@ -120,9 +129,9 @@ ERA_PALETTES: dict[str, dict[str, Any]] = {
         "tree_a": (36, 82, 42),
         "tree_b": (58, 114, 52),
         "tree_hi": (106, 148, 68),
-        "accent": (255, 208, 72),
+        "accent": (255, 213, 79),
         "sun_tint": (255, 216, 140),
-        "grid_alpha": 24,
+        "grid_alpha": 22,
         "window": (255, 222, 124),
     },
     "Industrial & Modern": {
@@ -140,13 +149,13 @@ ERA_PALETTES: dict[str, dict[str, Any]] = {
         "wall_r": (142, 78, 60),
         "roof_l": (88, 98, 112),
         "roof_r": (58, 66, 78),
-        "roof_hi": (194, 158, 86),
+        "roof_hi": (128, 182, 212),
         "tree_a": (42, 78, 46),
         "tree_b": (66, 106, 56),
         "tree_hi": (108, 138, 74),
-        "accent": (255, 198, 64),
+        "accent": (255, 213, 79),
         "sun_tint": (255, 198, 128),
-        "grid_alpha": 26,
+        "grid_alpha": 24,
         "window": (255, 232, 150),
     },
     "Space Age": {
@@ -170,18 +179,18 @@ ERA_PALETTES: dict[str, dict[str, Any]] = {
         "tree_hi": (96, 214, 186),
         "accent": (92, 238, 255),
         "sun_tint": (180, 228, 255),
-        "grid_alpha": 34,
+        "grid_alpha": 30,
         "window": (132, 244, 255),
     },
 }
 
 JOB_COLORS: dict[str, tuple[int, int, int]] = {
-    "Forager": (68, 196, 104),
-    "Farmer": (242, 186, 56),
-    "Builder": (226, 116, 62),
-    "Guard": (222, 68, 72),
-    "Scholar": (78, 142, 242),
-    "Engineer": (64, 216, 236),
+    "Forager": (76, 214, 114),
+    "Farmer": (255, 204, 64),
+    "Builder": (238, 126, 62),
+    "Guard": (236, 72, 78),
+    "Scholar": (84, 156, 255),
+    "Engineer": (68, 228, 246),
 }
 
 _FONT_CANDIDATES = (
@@ -194,6 +203,7 @@ _FONT_CANDIDATES = (
 )
 
 _ALLOWED_SFX = frozenset({"pop.wav", "whoosh.wav", "level_up.wav", "disaster_rumble.wav"})
+_CLAUSE_PUNCT_RE = re.compile(r"[.!?,;:—–]+$")
 
 
 def _safe_path(path: Path) -> Path:
@@ -212,10 +222,15 @@ def _load_font(size: int) -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
     for path in _FONT_CANDIDATES:
         if os.path.isfile(path):
             try:
-                return ImageFont.truetype(path, size)
+                return ImageFont.truetype(path, max(8, int(size)))
             except OSError:
                 continue
     return ImageFont.load_default()
+
+
+def _ascii_safe_ui(text: str) -> str:
+    """Strips non-BMP emojis that render as tofu boxes in DejaVuSans while keeping bullets/arrows."""
+    return "".join(ch for ch in str(text or "") if ord(ch) <= 0x2BFF).strip()
 
 
 def river_center_y(x: float) -> float:
@@ -229,6 +244,22 @@ def _clamp(v: float, lo: float, hi: float) -> float:
 def _ease_in_out_cubic(t: float) -> float:
     u = _clamp(t, 0.0, 1.0)
     return 4.0 * u * u * u if u < 0.5 else 1.0 - ((-2.0 * u + 2.0) ** 3) / 2.0
+
+
+def pop_in_scale(elapsed_s: float, duration_s: float = 0.40) -> float:
+    """Elastic pop-in build curve: 0.20 -> 1.15 -> 1.00 over `duration_s` (0.4s)."""
+    if elapsed_s <= 0.0:
+        return 0.20
+    if elapsed_s >= duration_s:
+        return 1.00
+    u = elapsed_s / duration_s
+    if u < 0.60:
+        p = u / 0.60
+        e = 1.0 - (1.0 - p) ** 3
+        return 0.20 + (1.15 - 0.20) * e
+    p = (u - 0.60) / 0.40
+    e = _ease_in_out_cubic(p)
+    return 1.15 + (1.00 - 1.15) * e
 
 
 def probe_audio_duration(audio_path: Path) -> float:
@@ -247,13 +278,19 @@ def probe_audio_duration(audio_path: Path) -> float:
     return max(1.0, float((res.stdout or "25.0").strip()))
 
 
+# ---------------------------------------------------------------------------
+# Voiceover & Phrase-Aware Caption Alignment
+# ---------------------------------------------------------------------------
 async def _synthesize_edge_tts(script: str, voice: str, out_mp3: Path) -> list[dict[str, Any]]:
     import edge_tts
 
     try:
-        comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE, boundary="WordBoundary")
+        comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE, pitch=TTS_PITCH, boundary="WordBoundary")
     except TypeError:
-        comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE)
+        try:
+            comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE, pitch=TTS_PITCH)
+        except TypeError:
+            comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE)
 
     word_events: list[dict[str, Any]] = []
     out_mp3.parent.mkdir(parents=True, exist_ok=True)
@@ -270,7 +307,7 @@ async def _synthesize_edge_tts(script: str, voice: str, out_mp3: Path) -> list[d
                     word_events.append({
                         "text": txt,
                         "start": start_s,
-                        "end": max(start_s + 0.08, start_s + dur_s),
+                        "end": max(start_s + 0.07, start_s + dur_s),
                     })
     return word_events
 
@@ -281,25 +318,25 @@ def _fallback_word_timings(script: str, duration_s: float) -> list[dict[str, Any
         return []
     weights = []
     for tok in tokens:
-        w = max(2.0, float(len(re.sub(r"[^A-Za-z0-9]", "", tok)))) + 1.8
+        w = max(2.0, float(len(re.sub(r"[^A-Za-z0-9]", "", tok)))) + 1.6
         if tok.endswith((".", "!", "?")):
-            w += 3.2
-        elif tok.endswith((",", ":", ";")):
+            w += 3.0
+        elif tok.endswith((",", ":", ";", "—", "–")):
             w += 1.6
         weights.append(w)
     total_w = sum(weights)
-    usable = max(1.0, duration_s - 0.15)
+    usable = max(1.0, duration_s - 0.12)
     cursor = 0.05
     out: list[dict[str, Any]] = []
     for tok, wt in zip(tokens, weights):
         seg = usable * (wt / total_w)
-        out.append({"text": tok, "start": cursor, "end": cursor + max(0.08, seg * 0.96)})
+        out.append({"text": tok, "start": cursor, "end": cursor + max(0.07, seg * 0.96)})
         cursor += seg
     return out
 
 
 def generate_voiceover(script: str, out_mp3: Path) -> tuple[float, list[dict[str, Any]]]:
-    """Generates `tmp/voice.mp3` via `edge-tts` with retry across energetic voices."""
+    """Generates `tmp/voice.mp3` via `edge-tts` (+15% rate, +2Hz pitch) with voice fallback."""
     safe_mp3 = _safe_path(out_mp3)
     last_err: Exception | None = None
     for voice in VOICES:
@@ -310,7 +347,7 @@ def generate_voiceover(script: str, out_mp3: Path) -> tuple[float, list[dict[str
                     dur = probe_audio_duration(safe_mp3)
                     if len(events) < max(4, len(script.split()) // 3):
                         events = _fallback_word_timings(script, dur)
-                    print(f"[TTS] Generated {safe_mp3.name} ({dur:.2f}s, {len(events)} word timings, voice={voice}).")
+                    print(f"[TTS] Generated {safe_mp3.name} ({dur:.2f}s, {len(events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
                     return dur, events
             except Exception as exc:
                 last_err = exc
@@ -319,38 +356,251 @@ def generate_voiceover(script: str, out_mp3: Path) -> tuple[float, list[dict[str
     raise RuntimeError(f"Failed to synthesize voiceover via edge-tts: {last_err}")
 
 
-def build_caption_chunks(word_events: list[dict[str, Any]], max_words: int = 3, max_chars: int = 19) -> list[dict[str, Any]]:
-    """Groups word-level timestamps into crisp 2–3 word kinetic caption pages."""
-    chunks: list[dict[str, Any]] = []
-    cur: list[dict[str, Any]] = []
-    cur_len = 0
-    for ev in word_events:
-        txt = str(ev["text"]).strip()
+def _norm_tok(s: str) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(s or "").lower())
+
+
+def attach_script_punctuation(word_events: list[dict[str, Any]], raw_script: str = "") -> list[dict[str, Any]]:
+    """Marks `break_after` on word events using punctuation from `raw_script` (since edge-tts strips it)."""
+    enriched = [dict(ev, break_after=bool(_CLAUSE_PUNCT_RE.search(str(ev.get("text") or "").strip()))) for ev in word_events]
+    if not raw_script or not enriched:
+        return enriched
+
+    # Expand em-dashes surrounded by words into trailing pause markers so phrases always split cleanly.
+    prepared = re.sub(r"(\w)[—–]+(\w)", r"\1, \2", raw_script)
+    script_tokens: list[tuple[str, bool]] = []
+    for raw_tok in prepared.split():
+        has_break = bool(_CLAUSE_PUNCT_RE.search(raw_tok))
+        clean = _norm_tok(raw_tok)
+        if clean:
+            script_tokens.append((clean, has_break))
+
+    si = 0
+    n_s = len(script_tokens)
+    for ev in enriched:
+        wn = _norm_tok(ev.get("text", ""))
+        if not wn:
+            continue
+        # Search small lookahead window in raw_script tokens (handles split numbers/contractions like "9,300" or "Rahul's").
+        matched = -1
+        for look in range(si, min(n_s, si + 4)):
+            st_word, st_brk = script_tokens[look]
+            if st_word == wn or (len(wn) >= 2 and st_word.endswith(wn)):
+                matched = look
+                if st_brk:
+                    ev["break_after"] = True
+                break
+        if matched >= 0:
+            si = matched + 1
+        elif si < n_s and script_tokens[si][0].startswith(wn):
+            # Partial first half of a hyphenated/comma-number token (e.g. "9" of "9,300") — don't break mid-token.
+            pass
+    return enriched
+
+
+def build_caption_chunks(
+    word_events: list[dict[str, Any]],
+    raw_script: str = "",
+    max_words: int = 3,
+    max_chars: int = 19,
+) -> list[dict[str, Any]]:
+    """Splits strictly at punctuation boundaries (., !, ?, ,) first, then groups into 2–3 word chunks."""
+    enriched = attach_script_punctuation(word_events, raw_script=raw_script)
+
+    # 1. Partition into isolated phrase segments — never cross a punctuation boundary!
+    phrases: list[list[dict[str, Any]]] = []
+    cur_phrase: list[dict[str, Any]] = []
+    for ev in enriched:
+        txt = str(ev.get("text") or "").strip()
         if not txt:
             continue
-        add_len = len(txt) + (1 if cur else 0)
-        if cur and (len(cur) >= max_words or cur_len + add_len > max_chars):
-            chunks.append({"start": cur[0]["start"], "end": cur[-1]["end"], "words": cur})
-            cur = []
-            cur_len = 0
-        cur.append(ev)
-        cur_len += len(txt) + (1 if len(cur) > 1 else 0)
-        if txt.endswith((".", "!", "?", ":")):
-            chunks.append({"start": cur[0]["start"], "end": cur[-1]["end"], "words": cur})
-            cur = []
-            cur_len = 0
-    if cur:
-        chunks.append({"start": cur[0]["start"], "end": cur[-1]["end"], "words": cur})
-    # Smooth tiny gaps between consecutive chunks so captions stay punchy and readable.
+        cur_phrase.append(ev)
+        if ev.get("break_after"):
+            phrases.append(cur_phrase)
+            cur_phrase = []
+    if cur_phrase:
+        phrases.append(cur_phrase)
+
+    # 2. Split each phrase into balanced 2–3 word chunks (avoids 3+1 orphans when length is 4).
+    chunks: list[dict[str, Any]] = []
+    for phrase in phrases:
+        n = len(phrase)
+        idx = 0
+        while idx < n:
+            rem = n - idx
+            take = min(max_words, rem)
+            if rem == 4 and max_words >= 3:
+                take = 2
+            # Shrink if characters would overflow the caption safe width.
+            while take > 1:
+                piece = " ".join(str(w["text"]).strip() for w in phrase[idx:idx + take])
+                if len(piece) <= max_chars:
+                    break
+                take -= 1
+            seg = phrase[idx:idx + take]
+            chunks.append({
+                "start": float(seg[0]["start"]),
+                "end": float(seg[-1]["end"]),
+                "words": seg,
+                "phrase_end": (idx + take >= n),
+            })
+            idx += take
+
+    # Smooth only tiny intra-phrase gaps so words flow; keep brief crisp break between sentences.
     for i in range(len(chunks) - 1):
         gap = chunks[i + 1]["start"] - chunks[i]["end"]
-        if 0.0 < gap < 0.35:
+        max_fill = 0.06 if chunks[i].get("phrase_end") else 0.28
+        if 0.0 < gap < max_fill:
             chunks[i]["end"] = chunks[i + 1]["start"]
     return chunks
 
 
 # ---------------------------------------------------------------------------
-# Pre-Baked 2.5D Golden-Hour World Canvas (2400 x 2400)
+# Procedural Seamless 35-Second Era Background Music Bed (NumPy + wave)
+# ---------------------------------------------------------------------------
+def _smooth_lowpass_np(x: np.ndarray, kernel_size: int) -> np.ndarray:
+    if kernel_size <= 1:
+        return x
+    k = np.hanning(kernel_size + 2)[1:-1].astype(np.float32)
+    k /= np.sum(k)
+    return np.convolve(x, k, mode="same").astype(np.float32)
+
+
+def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sample_rate: int = 44100) -> Path:
+    """Synthesizes a seamless 35-second warm, rhythmic era-tailored background loop in <0.25s."""
+    safe_wav = _safe_path(out_wav)
+    safe_wav.parent.mkdir(parents=True, exist_ok=True)
+    n_samples = int(round(duration_s * sample_rate))
+    t = np.arange(n_samples, dtype=np.float32) / float(sample_rate)
+    mix = np.zeros(n_samples, dtype=np.float32)
+    rng = np.random.default_rng(104729)
+
+    def add_tone(start_s: float, dur_s: float, freq: float, amp: float, decay: float, overtone: float = 0.22, attack: float = 0.012) -> None:
+        si = int(round(start_s * sample_rate))
+        ln = int(round(dur_s * sample_rate))
+        if ln <= 0 or si >= n_samples:
+            return
+        ei = min(n_samples, si + ln)
+        lt = np.arange(ei - si, dtype=np.float32) / float(sample_rate)
+        env = np.minimum(1.0, lt / max(0.002, attack)) * np.exp(-lt * decay)
+        sig = (1.0 - overtone) * np.sin(2.0 * np.pi * freq * lt) + overtone * np.sin(4.0 * np.pi * freq * lt)
+        mix[si:ei] += (sig * env * amp).astype(np.float32)
+
+    def add_drum(start_s: float, f_hi: float, f_lo: float, dur_s: float, amp: float) -> None:
+        si = int(round(start_s * sample_rate))
+        ln = int(round(dur_s * sample_rate))
+        if ln <= 0 or si >= n_samples:
+            return
+        ei = min(n_samples, si + ln)
+        lt = np.arange(ei - si, dtype=np.float32) / float(sample_rate)
+        freq = f_lo + (f_hi - f_lo) * np.exp(-lt * 22.0)
+        phase = 2.0 * np.pi * np.cumsum(freq) / float(sample_rate)
+        env = np.minimum(1.0, lt / 0.006) * np.exp(-lt * 11.5)
+        mix[si:ei] += (np.sin(phase) * env * amp).astype(np.float32)
+
+    if era == "Stone Age":
+        # Soft low tribal hand-drum pulse + gentle D-minor pentatonic wooden marimba pluck + warm drone.
+        bpm = 96.0
+        beat = 60.0 / bpm
+        mix += 0.14 * np.sin(2.0 * np.pi * 73.42 * t) * (0.82 + 0.18 * np.sin(2.0 * np.pi * t / (beat * 8.0)))
+        mix += 0.06 * np.sin(2.0 * np.pi * 110.0 * t)
+        penta = [146.83, 174.61, 196.00, 220.00, 261.63, 293.66, 349.23]
+        pattern = [0, 2, 3, 2, 5, 3, 4, 2, 0, 3, 4, 5, 6, 4, 3, 1]
+        total_beats = int(duration_s / beat)
+        for b in range(total_beats):
+            bt = b * beat
+            step = b % 4
+            if step == 0:
+                add_drum(bt, 98.0, 52.0, 0.28, 0.44)
+            elif step == 2:
+                add_drum(bt, 118.0, 62.0, 0.22, 0.28)
+            if step in (1, 3):
+                add_drum(bt + beat * 0.5, 146.0, 78.0, 0.16, 0.16)
+            # Gentle wooden marimba plucks on musical pulses
+            note_f = penta[pattern[b % len(pattern)]]
+            add_tone(bt, 0.48, note_f, 0.22, decay=6.8, overtone=0.14, attack=0.008)
+            if b % 2 == 0:
+                add_tone(bt + beat * 0.5, 0.36, penta[pattern[(b + 3) % len(pattern)]] * 2.0, 0.09, decay=9.5, overtone=0.08)
+        # Soft brushed gourd shaker
+        shaker = _smooth_lowpass_np(rng.uniform(-1.0, 1.0, n_samples).astype(np.float32), 25)
+        sh_env = np.maximum(0.0, np.sin(np.pi * t / (beat * 0.5))) ** 8
+        mix += shaker * sh_env * 0.07
+        mix = _smooth_lowpass_np(mix, 13)
+    elif era == "Bronze & Iron Age":
+        # Warm desert lyre/harp pluck + steady frame drum + A-E fifth drone.
+        beat = 60.0 / 100.0
+        mix += 0.13 * np.sin(2.0 * np.pi * 110.0 * t) + 0.08 * np.sin(2.0 * np.pi * 164.81 * t)
+        scale = [220.0, 246.94, 261.63, 293.66, 329.63, 369.99, 440.0]
+        pat = [0, 4, 2, 4, 5, 4, 3, 1, 0, 2, 4, 6, 4, 3, 2, 0]
+        for b in range(int(duration_s / beat)):
+            bt = b * beat
+            if b % 4 == 0:
+                add_drum(bt, 106.0, 56.0, 0.26, 0.36)
+            elif b % 4 in (2, 3):
+                add_drum(bt, 148.0, 76.0, 0.18, 0.20)
+            add_tone(bt, 0.65, scale[pat[b % len(pat)]], 0.22, decay=4.6, overtone=0.26)
+        mix = _smooth_lowpass_np(mix, 11)
+    elif era == "Medieval & Renaissance":
+        # Warm mellow string pad chords (G - Em - C - D) + gentle lute arpeggio.
+        chords = [
+            (196.00, 246.94, 293.66, 392.00),
+            (164.81, 196.00, 246.94, 329.63),
+            (130.81, 196.00, 261.63, 329.63),
+            (146.83, 220.00, 293.66, 369.99),
+        ]
+        bar_s = 2.5
+        for bar in range(int(math.ceil(duration_s / bar_s))):
+            ch = chords[bar % len(chords)]
+            bs = bar * bar_s
+            for f in ch[:3]:
+                add_tone(bs, bar_s + 0.25, f, 0.14, decay=0.65, overtone=0.18, attack=0.22)
+            for k in range(4):
+                add_tone(bs + k * (bar_s / 4.0), 0.72, ch[k % 4] * 1.0, 0.15, decay=4.2, overtone=0.24, attack=0.01)
+        mix = _smooth_lowpass_np(mix, 15)
+    elif era == "Industrial & Modern":
+        # Warm rhythmic cello ostinato + hopeful major-7th Rhodes swells.
+        beat = 60.0 / 108.0
+        chords = [(130.81, 196.00, 246.94, 329.63), (110.00, 164.81, 220.00, 261.63), (174.61, 220.00, 261.63, 329.63), (196.00, 246.94, 293.66, 392.00)]
+        for b in range(int(duration_s / beat)):
+            bt = b * beat
+            ch = chords[(b // 4) % len(chords)]
+            if b % 4 == 0:
+                add_drum(bt, 88.0, 44.0, 0.22, 0.34)
+                for f in ch:
+                    add_tone(bt, beat * 4.1, f, 0.11, decay=0.95, overtone=0.12, attack=0.08)
+            add_tone(bt, 0.36, ch[0], 0.18, decay=5.8, overtone=0.20)
+        mix = _smooth_lowpass_np(mix, 11)
+    else:
+        # Space Age: lush atmospheric warm synth pad + shimmering arpeggiated bell pulse.
+        beat = 60.0 / 104.0
+        chords = [(110.0, 164.81, 246.94, 329.63), (87.31, 130.81, 196.00, 261.63), (130.81, 196.00, 293.66, 392.00), (98.00, 146.83, 220.00, 293.66)]
+        for b in range(int(duration_s / beat)):
+            bt = b * beat
+            ch = chords[(b // 4) % len(chords)]
+            if b % 4 == 0:
+                for f in ch[:3]:
+                    add_tone(bt, beat * 4.2, f, 0.13, decay=0.55, overtone=0.16, attack=0.28)
+            add_tone(bt, 0.42, ch[b % 4] * 2.0, 0.11, decay=5.2, overtone=0.10, attack=0.015)
+            add_drum(bt, 68.0, 38.0, 0.20, 0.18 if b % 2 == 0 else 0.08)
+        mix = _smooth_lowpass_np(mix, 9)
+
+    # Seamless loop edge crossfade (0.5s).
+    xf = min(int(0.5 * sample_rate), n_samples // 10)
+    ramp = np.linspace(0.0, 1.0, xf, dtype=np.float32)
+    mix[:xf] = mix[:xf] * ramp + mix[-xf:] * (1.0 - ramp)
+
+    peak = float(np.max(np.abs(mix))) or 1.0
+    pcm = np.clip(mix * (0.82 / peak) * 32767.0, -32767.0, 32767.0).astype("<i2")
+    with wave.open(str(safe_wav), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(pcm.tobytes())
+    return safe_wav
+
+
+# ---------------------------------------------------------------------------
+# Strict Era-Accurate 2.5D Isometric Sprites & World Baking
 # ---------------------------------------------------------------------------
 def _smooth_noise_2d(size: int, grid: int, seed: int) -> np.ndarray:
     rng = np.random.default_rng(seed)
@@ -361,13 +611,11 @@ def _smooth_noise_2d(size: int, grid: int, seed: int) -> np.ndarray:
 
 
 def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
-    """Fast vectorized golden-hour sunlit terrain with elevation shading, river, sandbars & soft grid."""
     n1 = _smooth_noise_2d(WORLD_SIZE, 10, seed)
     n2 = _smooth_noise_2d(WORLD_SIZE, 28, seed + 17)
     n3 = _smooth_noise_2d(WORLD_SIZE, 72, seed + 53)
     elev = 0.58 * n1 + 0.30 * n2 + 0.12 * n3
 
-    # Directional golden-hour slope shading (low sun from top-left).
     dx = np.roll(elev, -3, axis=1) - np.roll(elev, 3, axis=1)
     dy = np.roll(elev, -3, axis=0) - np.roll(elev, 3, axis=0)
     shade = np.clip(1.0 - (dx + dy) * 2.8, 0.80, 1.18)
@@ -378,13 +626,10 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
 
     t = np.clip((elev - 0.18) / 0.68, 0.0, 1.0)[..., None]
     rgb = g_lo * (1.0 - t) + g_hi * t
-
-    # Sunlit ridge highlights & subtle meadow patches.
     hill_w = np.clip((elev - 0.62) / 0.28, 0.0, 1.0)[..., None] * 0.42
     rgb = rgb * (1.0 - hill_w) + h_tint * hill_w
     rgb *= shade[..., None]
 
-    # Subtle isometric diamond tile grid for crisp strategy-game texture.
     yy, xx = np.indices((WORLD_SIZE, WORLD_SIZE), dtype=np.int32)
     iso_a = (xx + 2 * yy) % 128
     iso_b = (xx - 2 * yy) % 128
@@ -392,7 +637,6 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
     ga = float(pal["grid_alpha"]) / 255.0
     rgb[grid_mask] = rgb[grid_mask] * (1.0 - ga) + np.array([255.0, 248.0, 224.0], dtype=np.float32) * ga
 
-    # Meandering golden-hour river across the southern valley.
     xs = np.arange(WORLD_SIZE, dtype=np.float32)
     rcy = 1965.0 - 0.095 * (xs - PLAZA_X) + 88.0 * np.sin(xs / 340.0)
     dist_r = np.abs(yy.astype(np.float32) - rcy[None, :])
@@ -409,17 +653,14 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
     w_deep = np.array(pal["water_deep"], dtype=np.float32)
     w_shal = np.array(pal["water_shallow"], dtype=np.float32)
     w_col = w_shal * (1.0 - w_depth * 0.78) + w_deep * (w_depth * 0.78)
-    # Soft sunlit water ripple bands.
-    ripple = (np.sin(xx * 0.055 + yy * 0.14 + n2 * 6.0) * 0.5 + 0.5)
-    foam = ((dist_norm > 0.85) & (dist_norm < 0.96)).astype(np.float32) * 0.45
-    w_col += (ripple[..., None] * 18.0) + foam[..., None] * np.array([210.0, 235.0, 238.0], dtype=np.float32)
+    ripple = (np.sin(xx * 0.045 + yy * 0.16 + n2 * 5.0) * 0.5 + 0.5)
+    foam = ((dist_norm > 0.85) & (dist_norm < 0.96)).astype(np.float32) * 0.42
+    w_col += (ripple[..., None] * 14.0) + foam[..., None] * np.array([210.0, 235.0, 238.0], dtype=np.float32)
     rgb = np.where(water_mask[..., None], w_col, rgb)
 
-    # Gentle warm upper-left sunlight gradient across the entire map.
     sun_g = np.clip(1.0 - (xx + yy) / (WORLD_SIZE * 1.95), 0.0, 1.0)[..., None] * 0.11
     sun_rgb = np.array(pal["sun_tint"], dtype=np.float32)
     rgb = rgb * (1.0 - sun_g) + sun_rgb * sun_g
-
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
 
 
@@ -436,7 +677,6 @@ def _draw_iso_box(
     outline: tuple[int, int, int, int] = (28, 22, 16, 175),
     shadow: bool = True,
 ) -> None:
-    """Draws a crisp 2.5D isometric extruded block with diagonal golden-hour cast shadow."""
     if shadow:
         sh_dx = height * 0.52 + 8
         sh_dy = height * 0.24 + 4
@@ -448,23 +688,11 @@ def _draw_iso_box(
                 (cx + sh_dx, cy + hd + sh_dy),
                 (cx - hw * 0.55 + sh_dx * 0.5, cy + hd * 0.7 + sh_dy * 0.5),
             ],
-            fill=(18, 22, 16, 76),
+            fill=(18, 22, 16, 72),
         )
-    # Left sunlit wall
-    draw.polygon(
-        [(cx - hw, cy), (cx, cy + hd), (cx, cy + hd - height), (cx - hw, cy - height)],
-        fill=col_left, outline=outline,
-    )
-    # Right shaded wall
-    draw.polygon(
-        [(cx, cy + hd), (cx + hw, cy), (cx + hw, cy - height), (cx, cy + hd - height)],
-        fill=col_right, outline=outline,
-    )
-    # Top face
-    draw.polygon(
-        [(cx, cy - hd - height), (cx + hw, cy - height), (cx, cy + hd - height), (cx - hw, cy - height)],
-        fill=col_top, outline=outline,
-    )
+    draw.polygon([(cx - hw, cy), (cx, cy + hd), (cx, cy + hd - height), (cx - hw, cy - height)], fill=col_left, outline=outline)
+    draw.polygon([(cx, cy + hd), (cx + hw, cy), (cx + hw, cy - height), (cx, cy + hd - height)], fill=col_right, outline=outline)
+    draw.polygon([(cx, cy - hd - height), (cx + hw, cy - height), (cx, cy + hd - height), (cx - hw, cy - height)], fill=col_top, outline=outline)
 
 
 def _draw_pitched_roof(
@@ -491,24 +719,13 @@ def _draw_pitched_roof(
 
 def _draw_tree(draw: ImageDraw.ImageDraw, x: float, y: float, scale: float, pal: dict[str, Any], variant: int) -> None:
     r = 16 * scale
-    # Elongated golden-hour shadow
     draw.ellipse((x - r * 0.2, y - r * 0.2, x + r * 2.1, y + r * 0.9), fill=(18, 28, 16, 62))
-    # Trunk
     draw.rectangle((x - 3 * scale, y - 10 * scale, x + 3 * scale, y + 3 * scale), fill=(88, 58, 36))
     if variant % 2 == 0:
-        # Layered 2.5D pine
-        for tier, (ty, tw, th, col) in enumerate((
-            (-8, 1.15, 1.35, pal["tree_a"]),
-            (-18, 0.92, 1.25, pal["tree_b"]),
-            (-27, 0.65, 1.10, pal["tree_hi"]),
-        )):
+        for ty, tw, th, col in ((-8, 1.15, 1.35, pal["tree_a"]), (-18, 0.92, 1.25, pal["tree_b"]), (-27, 0.65, 1.10, pal["tree_hi"])):
             by = y + ty * scale
-            draw.polygon(
-                [(x - r * tw, by), (x + r * tw, by), (x, by - r * th)],
-                fill=col, outline=(22, 42, 22, 110),
-            )
+            draw.polygon([(x - r * tw, by), (x + r * tw, by), (x, by - r * th)], fill=col, outline=(22, 42, 22, 110))
     else:
-        # Sunlit round canopy oak
         draw.ellipse((x - r * 1.05, y - r * 2.0, x + r * 1.05, y - r * 0.15), fill=pal["tree_a"])
         draw.ellipse((x - r * 0.95, y - r * 2.25, x + r * 0.72, y - r * 0.55), fill=pal["tree_b"])
         draw.ellipse((x - r * 0.70, y - r * 2.15, x + r * 0.22, y - r * 1.22), fill=pal["tree_hi"])
@@ -517,35 +734,53 @@ def _draw_tree(draw: ImageDraw.ImageDraw, x: float, y: float, scale: float, pal:
 def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: str) -> None:
     road = pal["road"]
     edge = pal["road_edge"]
-    # Cardinal avenues radiating N/S/E/W from the town square.
-    draw.rectangle((PLAZA_X - 50, 120, PLAZA_X + 50, WORLD_SIZE - 120), fill=edge)
-    draw.rectangle((PLAZA_X - 42, 120, PLAZA_X + 42, WORLD_SIZE - 120), fill=road)
-    draw.rectangle((120, PLAZA_Y - 50, WORLD_SIZE - 120, PLAZA_Y + 50), fill=edge)
-    draw.rectangle((120, PLAZA_Y - 42, WORLD_SIZE - 120, PLAZA_Y + 42), fill=road)
+    draw.rectangle((PLAZA_X - 48, 120, PLAZA_X + 48, WORLD_SIZE - 120), fill=edge)
+    draw.rectangle((PLAZA_X - 40, 120, PLAZA_X + 40, WORLD_SIZE - 120), fill=road)
+    draw.rectangle((120, PLAZA_Y - 48, WORLD_SIZE - 120, PLAZA_Y + 48), fill=edge)
+    draw.rectangle((120, PLAZA_Y - 40, WORLD_SIZE - 120, PLAZA_Y + 40), fill=road)
 
-    # Ring boulevard framing the inner plaza & monument promenade.
     draw.ellipse((PLAZA_X - 246, PLAZA_Y - 246, PLAZA_X + 246, PLAZA_Y + 246), fill=edge)
     draw.ellipse((PLAZA_X - 234, PLAZA_Y - 234, PLAZA_X + 234, PLAZA_Y + 234), fill=pal["plaza_b"])
-    draw.ellipse((PLAZA_X - 148, PLAZA_Y - 148, PLAZA_X + 148, PLAZA_Y + 148), fill=pal["plaza_a"])
+    draw.ellipse((PLAZA_X - 144, PLAZA_Y - 144, PLAZA_X + 144, PLAZA_Y + 144), fill=pal["plaza_a"])
 
-    # Ornate compass mosaic inside central plaza.
-    for angle_deg in range(0, 360, 45):
-        rad = math.radians(angle_deg)
-        rad_l = math.radians(angle_deg - 12)
-        rad_r = math.radians(angle_deg + 12)
-        col = pal["accent"] if angle_deg % 90 == 0 else pal["road_edge"]
-        draw.polygon(
-            [
-                (PLAZA_X, PLAZA_Y),
-                (PLAZA_X + 28 * math.cos(rad_l), PLAZA_Y + 28 * math.sin(rad_l)),
-                (PLAZA_X + 86 * math.cos(rad), PLAZA_Y + 86 * math.sin(rad)),
-                (PLAZA_X + 28 * math.cos(rad_r), PLAZA_Y + 28 * math.sin(rad_r)),
-            ],
-            fill=col,
-        )
-    draw.ellipse((PLAZA_X - 26, PLAZA_Y - 26, PLAZA_X + 26, PLAZA_Y + 26), fill=(76, 56, 40), outline=pal["accent"], width=4)
+    if era == "Stone Age":
+        # Natural earthen tribal circle lined with river stones + split logs around the central bonfire!
+        for k in range(16):
+            ang = k * (2.0 * math.pi / 16.0)
+            sx = PLAZA_X + 128 * math.cos(ang)
+            sy = PLAZA_Y + 128 * math.sin(ang)
+            draw.ellipse((sx - 12, sy - 9, sx + 12, sy + 9), fill=(124, 116, 104), outline=(66, 60, 52), width=2)
+        for k in range(10):
+            ang = k * (2.0 * math.pi / 10.0)
+            sx = PLAZA_X + 34 * math.cos(ang)
+            sy = PLAZA_Y + 34 * math.sin(ang)
+            draw.ellipse((sx - 9, sy - 7, sx + 9, sy + 7), fill=(112, 104, 94), outline=(56, 50, 44), width=2)
+        # Crossed firewood logs in center hearth
+        draw.line((PLAZA_X - 18, PLAZA_Y - 10, PLAZA_X + 18, PLAZA_Y + 10), fill=(92, 54, 28), width=8)
+        draw.line((PLAZA_X + 18, PLAZA_Y - 10, PLAZA_X - 18, PLAZA_Y + 10), fill=(76, 44, 22), width=8)
+        # Log seating benches around the fire
+        for ang_d in (35, 145, 215, 325):
+            r = math.radians(ang_d)
+            lx, ly = PLAZA_X + 76 * math.cos(r), PLAZA_Y + 76 * math.sin(r)
+            px, py = -math.sin(r) * 18, math.cos(r) * 18
+            draw.line((lx - px, ly - py, lx + px, ly + py), fill=(116, 76, 42), width=11)
+    else:
+        for angle_deg in range(0, 360, 45):
+            rad = math.radians(angle_deg)
+            rad_l = math.radians(angle_deg - 12)
+            rad_r = math.radians(angle_deg + 12)
+            col = pal["accent"] if angle_deg % 90 == 0 else pal["road_edge"]
+            draw.polygon(
+                [
+                    (PLAZA_X, PLAZA_Y),
+                    (PLAZA_X + 28 * math.cos(rad_l), PLAZA_Y + 28 * math.sin(rad_l)),
+                    (PLAZA_X + 86 * math.cos(rad), PLAZA_Y + 86 * math.sin(rad)),
+                    (PLAZA_X + 28 * math.cos(rad_r), PLAZA_Y + 28 * math.sin(rad_r)),
+                ],
+                fill=col,
+            )
+        draw.ellipse((PLAZA_X - 26, PLAZA_Y - 26, PLAZA_X + 26, PLAZA_Y + 26), fill=(76, 56, 40), outline=pal["accent"], width=4)
 
-    # Space/Industrial center lane dashes.
     if era in ("Industrial & Modern", "Space Age"):
         dash_col = (246, 214, 110) if era == "Industrial & Modern" else (112, 242, 255)
         for p in range(180, WORLD_SIZE - 180, 62):
@@ -554,31 +789,36 @@ def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: s
             if abs(p - PLAZA_X) > 250:
                 draw.rectangle((p, PLAZA_Y - 3, p + 28, PLAZA_Y + 3), fill=dash_col)
 
-    # Wooden/Stone arch bridge where the southern avenue crosses the river.
+    # Era-appropriate river crossing (rough timber log bridge in Stone Age, stone/steel later).
     by = river_center_y(PLAZA_X)
-    draw.rectangle((PLAZA_X - 60, by - 118, PLAZA_X + 60, by + 118), fill=(98, 72, 48), outline=(48, 34, 22), width=4)
-    draw.rectangle((PLAZA_X - 48, by - 112, PLAZA_X + 48, by + 112), fill=pal["plaza_a"])
-    for py in range(int(by - 104), int(by + 106), 18):
-        draw.line((PLAZA_X - 46, py, PLAZA_X + 46, py), fill=(116, 92, 66, 120), width=2)
+    if era == "Stone Age":
+        draw.rectangle((PLAZA_X - 54, by - 118, PLAZA_X + 54, by + 118), fill=(86, 54, 30), outline=(44, 28, 16), width=4)
+        for py in range(int(by - 110), int(by + 112), 14):
+            draw.rounded_rectangle((PLAZA_X - 48, py, PLAZA_X + 48, py + 11), radius=4, fill=(138, 94, 54), outline=(74, 48, 26), width=2)
+    else:
+        draw.rectangle((PLAZA_X - 60, by - 118, PLAZA_X + 60, by + 118), fill=(98, 72, 48), outline=(48, 34, 22), width=4)
+        draw.rectangle((PLAZA_X - 48, by - 112, PLAZA_X + 48, by + 112), fill=pal["plaza_a"])
+        for py in range(int(by - 104), int(by + 106), 18):
+            draw.line((PLAZA_X - 46, py, PLAZA_X + 46, py), fill=(116, 92, 66, 120), width=2)
 
 
-def _draw_citizen_building(draw: ImageDraw.ImageDraw, c: dict[str, Any], pal: dict[str, Any], era: str) -> None:
-    x = float(c["x"])
-    y = float(c["y"])
-    level = max(1, min(4, int(c.get("building_level", 1))))
-    status = str(c.get("status") or "active")
+def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str) -> None:
+    pad_w = 48 + level * 5
+    pad_d = 28 + level * 4
+    if era == "Stone Age":
+        draw.ellipse((x - pad_w, y - pad_d, x + pad_w, y + pad_d), fill=(142, 124, 82, 125), outline=(198, 178, 130, 95), width=2)
+    else:
+        draw.polygon(
+            [(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)],
+            fill=(152, 134, 92, 135) if era != "Space Age" else (52, 82, 108, 175),
+            outline=(232, 214, 168, 115),
+        )
 
-    # Warm plot yard / foundation pad.
-    pad_w = 50 + level * 6
-    pad_d = 30 + level * 4
-    draw.polygon(
-        [(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)],
-        fill=(152, 134, 92, 135) if era != "Space Age" else (52, 82, 108, 175),
-        outline=(232, 214, 168, 120),
-    )
 
+def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, status: str, pal: dict[str, Any], era: str) -> None:
+    """Draws strict era-accurate building geometry centered at anchor `(x, y)` (without yard pad)."""
+    level = max(1, min(4, int(level)))
     if status == "ruined":
-        # Cracked collapsed ruins.
         _draw_iso_box(draw, x - 6, y + 2, 24, 14, 14, (96, 88, 82), (68, 62, 58), (82, 76, 70))
         _draw_iso_box(draw, x + 14, y - 4, 14, 9, 9, (84, 78, 72), (58, 52, 48), (72, 66, 62))
         for rx, ry in ((-22, 10), (18, 14), (-8, 18), (24, 2)):
@@ -588,6 +828,77 @@ def _draw_citizen_building(draw: ImageDraw.ImageDraw, c: dict[str, Any], pal: di
     wl, wr = pal["wall_l"], pal["wall_r"]
     rl, rr, rhi = pal["roof_l"], pal["roof_r"], pal["roof_hi"]
     win = pal["window"]
+
+    if era == "Stone Age":
+        if level == 1:
+            # Hide teepee tent with crossed wooden poles & ochre trim
+            draw.polygon([(x - 24, y + 5), (x + 42, y + 14), (x + 26, y - 6)], fill=(18, 22, 16, 72))
+            draw.polygon([(x - 28, y + 6), (x, y + 16), (x, y - 38)], fill=(216, 184, 136), outline=(66, 44, 24, 195))
+            draw.polygon([(x, y + 16), (x + 28, y + 6), (x, y - 38)], fill=(172, 136, 92), outline=(66, 44, 24, 195))
+            draw.line((x - 16, y - 10, x, y - 4), fill=(174, 82, 42), width=3)
+            draw.line((x, y - 4, x + 16, y - 10), fill=(134, 62, 32), width=3)
+            draw.line((x - 7, y - 47, x + 4, y - 30), fill=(96, 64, 34), width=3)
+            draw.line((x + 7, y - 47, x - 4, y - 30), fill=(96, 64, 34), width=3)
+            draw.polygon([(x - 7, y + 13), (x + 3, y + 15), (x - 2, y - 3)], fill=(58, 34, 20))
+        elif level == 2:
+            # Rounded mud-brick & thatched-straw dome hut
+            draw.ellipse((x - 26, y - 4, x + 48, y + 22), fill=(18, 22, 16, 74))
+            draw.pieslice((x - 32, y - 28, x + 32, y + 22), 0, 180, fill=(168, 130, 88), outline=(68, 46, 26), width=2)
+            draw.rectangle((x - 32, y - 14, x + 32, y + 6), fill=(186, 148, 104), outline=(68, 46, 26), width=2)
+            draw.rectangle((x, y - 14, x + 32, y + 6), fill=(156, 120, 80))
+            # Layered golden straw thatched conical roof
+            draw.polygon([(x - 39, y - 12), (x, y - 48), (x + 39, y - 12)], fill=(208, 158, 66), outline=(88, 60, 22), width=2)
+            draw.polygon([(x, y - 48), (x + 39, y - 12), (x, y - 6)], fill=(168, 122, 44))
+            draw.ellipse((x - 8, y - 6, x + 6, y + 14), fill=(62, 36, 18))
+            draw.ellipse((x - 5, y + 2, x + 3, y + 10), fill=(255, 164, 52, 180))
+        elif level == 3:
+            # Tribal timber & thatch longhouse with hide awning & bone totems
+            draw.polygon([(x - 34, y + 8), (x + 56, y + 20), (x + 38, y - 12)], fill=(18, 22, 16, 74))
+            _draw_iso_box(draw, x, y + 6, 40, 22, 24, (162, 118, 72), (124, 86, 50), (146, 102, 60), shadow=False)
+            _draw_pitched_roof(draw, x, y + 6, 42, 23, 24, 28, (206, 152, 58), (156, 110, 38))
+            # Ridge poles & small smoke vent
+            draw.line((x - 20, y - 34, x + 20, y - 34), fill=(104, 68, 34), width=5)
+            draw.ellipse((x - 7, y - 55, x + 7, y - 44), fill=(76, 52, 30))
+            draw.rectangle((x - 22, y - 8, x - 12, y + 2), fill=(255, 186, 72))
+            draw.rectangle((x + 10, y - 10, x + 20, y + 2), fill=(58, 36, 20))
+        else:
+            # Level 4 Stone Age: Stacked megalith stone watch-totem tower with blazing fire brazier!
+            draw.polygon([(x - 28, y + 8), (x + 68, y + 22), (x + 48, y - 10)], fill=(18, 22, 16, 82))
+            # Wide rough boulder base
+            _draw_iso_box(draw, x, y + 8, 38, 22, 24, (148, 138, 122), (108, 100, 88), (168, 158, 140), shadow=False)
+            # Mid rough-hewn stone tier with carved ochre/gold tribal bands
+            _draw_iso_box(draw, x, y - 12, 28, 16, 36, (162, 152, 136), (118, 110, 96), (178, 168, 150), shadow=False)
+            draw.line((x - 26, y - 24, x, y - 10), fill=(214, 152, 46), width=4)
+            draw.line((x, y - 10, x + 26, y - 24), fill=(168, 112, 28), width=4)
+            # Upper timber & megalith lookout platform
+            _draw_iso_box(draw, x, y - 46, 24, 14, 24, (138, 98, 58), (102, 70, 40), (166, 124, 76), shadow=False)
+            # Stone fire bowl + glowing embers on crown (live flame flicker drawn in frame loop!)
+            draw.ellipse((x - 16, y - 82, x + 16, y - 66), fill=(72, 64, 56), outline=(44, 38, 32), width=2)
+            draw.ellipse((x - 11, y - 79, x + 11, y - 69), fill=(255, 142, 32))
+            draw.polygon([(x - 8, y - 74), (x, y - 96), (x + 8, y - 74)], fill=(255, 222, 86))
+        return
+
+    if era == "Bronze & Iron Age":
+        # Flat-roofed sun-baked clay brick houses, courtyard villas, bronze-capped obelisk tower
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 26, 15, 24, wl, wr, (218, 192, 148))
+            draw.rectangle((x - 14, y - 12, x - 6, y - 3), fill=win)
+            draw.rectangle((x + 8, y - 10, x + 16, y + 1), fill=(86, 54, 30))
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 34, 20, 30, wl, wr, (224, 198, 154))
+            _draw_iso_box(draw, x - 6, y - 22, 18, 11, 14, wl, wr, rl, shadow=False)
+            draw.rectangle((x - 22, y - 14, x - 12, y - 4), fill=win)
+            draw.rectangle((x - 8, y - 8, x, y + 2), fill=win)
+        elif level == 3:
+            _draw_iso_box(draw, x, y + 6, 42, 24, 32, wl, wr, (226, 202, 160))
+            _draw_iso_box(draw, x, y - 22, 28, 16, 26, wl, wr, rl, shadow=False)
+            draw.rectangle((x - 28, y - 12, x - 18, y - 2), fill=win)
+            draw.rectangle((x - 12, y - 36, x - 4, y - 26), fill=win)
+        else:
+            _draw_iso_box(draw, x, y + 6, 38, 22, 28, wl, wr, (224, 198, 154))
+            _draw_iso_box(draw, x, y - 18, 26, 15, 56, wl, wr, rhi, shadow=False)
+            draw.polygon([(x - 22, y - 74), (x, y - 116), (x + 22, y - 74)], fill=(238, 188, 56), outline=(124, 86, 18), width=2)
+        return
 
     if era == "Space Age":
         if level == 1:
@@ -607,66 +918,140 @@ def _draw_citizen_building(draw: ImageDraw.ImageDraw, c: dict[str, Any], pal: di
             draw.polygon([(x, y - 122), (x - 14, y - 76), (x + 14, y - 76)], fill=rhi)
         return
 
+    # Medieval & Renaissance / Industrial & Modern
     if level == 1:
-        # Level 1: Hut / Starter Teepee (Stone Age gets iconic warm hide teepee!).
-        if era == "Stone Age":
-            draw.polygon([(x - 26, y + 4), (x + 42, y + 14), (x + 28, y - 6)], fill=(18, 22, 16, 72))
-            draw.polygon([(x - 28, y + 6), (x, y + 16), (x, y - 38)], fill=wl, outline=(52, 34, 20, 180))
-            draw.polygon([(x, y + 16), (x + 28, y + 6), (x, y - 38)], fill=wr, outline=(52, 34, 20, 180))
-            # Crossed wooden poles at apex & doorway
-            draw.line((x - 6, y - 46, x + 4, y - 30), fill=(98, 66, 38), width=3)
-            draw.line((x + 6, y - 46, x - 4, y - 30), fill=(98, 66, 38), width=3)
-            draw.polygon([(x - 8, y + 13), (x + 3, y + 15), (x - 2, y - 4)], fill=(58, 36, 22))
-        else:
-            _draw_iso_box(draw, x, y + 2, 26, 15, 22, wl, wr, rl)
-            _draw_pitched_roof(draw, x, y + 2, 26, 15, 22, 18, rl, rr)
-            draw.rectangle((x - 15, y - 12, x - 7, y - 4), fill=win)
+        _draw_iso_box(draw, x, y + 2, 26, 15, 22, wl, wr, rl)
+        _draw_pitched_roof(draw, x, y + 2, 26, 15, 22, 18, rl, rr)
+        draw.rectangle((x - 15, y - 12, x - 7, y - 4), fill=win)
     elif level == 2:
-        # Level 2: House (expanded gable home with glowing windows + chimney)
         _draw_iso_box(draw, x, y + 4, 34, 20, 30, wl, wr, rl)
         _draw_pitched_roof(draw, x, y + 4, 34, 20, 30, 24, rl, rr)
         draw.rectangle((x + 12, y - 48, x + 20, y - 28), fill=(116, 86, 68), outline=(42, 30, 22))
         draw.rectangle((x - 22, y - 16, x - 12, y - 6), fill=win)
         draw.rectangle((x - 9, y - 9, x - 1, y + 1), fill=win)
-        draw.rectangle((x + 8, y - 12, x + 18, y - 2), fill=(86, 52, 28))
     elif level == 3:
-        # Level 3: Manor (multi-wing compound with golden banner)
         _draw_iso_box(draw, x - 10, y + 4, 34, 20, 42, wl, wr, rhi)
         _draw_pitched_roof(draw, x - 10, y + 4, 34, 20, 42, 24, rhi, rr)
         _draw_iso_box(draw, x + 18, y + 8, 22, 14, 32, wl, wr, rl)
         _draw_pitched_roof(draw, x + 18, y + 8, 22, 14, 32, 18, rl, rr)
         for wx, wy in ((-28, -26), (-16, -20), (-28, -10), (-16, -4), (10, -14)):
             draw.rectangle((x + wx, y + wy, x + wx + 7, y + wy + 8), fill=win)
-        draw.line((x - 10, y - 82, x - 10, y - 62), fill=(72, 52, 34), width=3)
-        draw.polygon([(x - 10, y - 82), (x + 10, y - 76), (x - 10, y - 70)], fill=pal["accent"])
     else:
-        # Level 4: Tower / Castle Keep / Skyscraper Spire
-        _draw_iso_box(draw, x, y + 6, 38, 22, 34, wl, wr, rhi)
-        _draw_iso_box(draw, x, y - 2, 24, 14, 74, wl, wr, rhi)
-        _draw_pitched_roof(draw, x, y - 2, 26, 15, 74, 30, rhi, rr)
-        for wy in (-62, -46, -30, -14):
-            draw.rectangle((x - 14, y + wy, x - 6, y + wy + 9), fill=win)
-            draw.rectangle((x + 6, y + wy, x + 14, y + wy + 9), fill=win)
-        draw.line((x, y - 122, x, y - 100), fill=(255, 228, 128), width=3)
-        draw.polygon([(x, y - 122), (x + 22, y - 115), (x, y - 108)], fill=(238, 68, 62))
+        if era == "Industrial & Modern":
+            _draw_iso_box(draw, x, y + 6, 36, 21, 90, wl, wr, rhi)
+            for wy in (-74, -58, -42, -26, -10):
+                for wx in (-24, -12, 8, 20):
+                    draw.rectangle((x + wx, y + wy, x + wx + 6, y + wy + 9), fill=rhi if wy % 32 == 0 else win)
+            draw.line((x, y - 118, x, y - 88), fill=(214, 226, 238), width=3)
+        else:
+            _draw_iso_box(draw, x, y + 6, 38, 22, 34, wl, wr, rhi)
+            _draw_iso_box(draw, x, y - 2, 24, 14, 74, wl, wr, rhi)
+            _draw_pitched_roof(draw, x, y - 2, 26, 15, 74, 30, rhi, rr)
+            for wy in (-62, -46, -30, -14):
+                draw.rectangle((x - 14, y + wy, x - 6, y + wy + 9), fill=win)
+                draw.rectangle((x + 6, y + wy, x + 14, y + wy + 9), fill=win)
+            draw.line((x, y - 122, x, y - 100), fill=(255, 228, 128), width=3)
+            draw.polygon([(x, y - 122), (x + 22, y - 115), (x, y - 108)], fill=(238, 68, 62))
 
 
-def _draw_monument(draw: ImageDraw.ImageDraw, m: dict[str, Any], pal: dict[str, Any], font_tiny: ImageFont.ImageFont) -> None:
+def _make_building_sprite(level: int, status: str, pal: dict[str, Any], era: str) -> Image.Image:
+    """Renders a building body onto a reusable transparent RGBA sprite for smooth pop-in scaling."""
+    img = Image.new("RGBA", (SPRITE_W, SPRITE_H), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img, "RGBA")
+    _draw_building_body(d, SPRITE_AX, SPRITE_AY, level, status, pal, era)
+    return img
+
+
+def _draw_monument(draw: ImageDraw.ImageDraw, m: dict[str, Any], pal: dict[str, Any], era: str) -> None:
+    """Draws strict era-accurate hero monuments (nameplates rendered dynamically in screen space!)."""
     x = float(m["x"])
     y = float(m["y"])
     kind = str(m.get("kind") or "statue")
-    # Marble terrace dais
-    draw.ellipse((x - 62, y - 38, x + 62, y + 38), fill=(214, 204, 182), outline=pal["accent"], width=4)
+
+    if era == "Stone Age":
+        # Mossy earthen mound (no modern marble pad!)
+        draw.ellipse((x - 60, y - 36, x + 60, y + 36), fill=(134, 126, 86), outline=(88, 82, 56), width=3)
+        if kind == "statue":
+            # Towering carved Stone Monolith + flanking standing stones (trilithon vibe)
+            draw.polygon([(x - 20, y + 10), (x + 56, y + 22), (x + 36, y - 10)], fill=(18, 22, 16, 78))
+            draw.polygon([(x - 42, y + 10), (x - 26, y + 12), (x - 30, y - 40), (x - 40, y - 36)], fill=(128, 122, 112), outline=(58, 54, 48), width=2)
+            draw.polygon([(x + 26, y + 12), (x + 42, y + 10), (x + 38, y - 38), (x + 28, y - 42)], fill=(116, 110, 100), outline=(58, 54, 48), width=2)
+            draw.polygon([(x - 20, y + 12), (x + 18, y + 12), (x + 13, y - 82), (x - 2, y - 96), (x - 16, y - 80)], fill=(154, 148, 136), outline=(54, 50, 44), width=3)
+            draw.polygon([(x, y + 12), (x + 18, y + 12), (x + 13, y - 82), (x - 2, y - 96)], fill=(120, 114, 104))
+            # Carved glowing gold sun glyph etched onto the monolith
+            draw.ellipse((x - 11, y - 64, x + 9, y - 44), outline=(255, 213, 79), width=3)
+            draw.ellipse((x - 4, y - 57, x + 2, y - 51), fill=(255, 213, 79))
+            draw.line((x - 1, y - 38, x - 1, y - 16), fill=(255, 213, 79), width=3)
+        elif kind == "hospital":
+            # Shaman Healing Tent — warm painted hide pavilion with turquoise/amber stripes & herb rack!
+            draw.polygon([(x - 40, y + 10), (x + 58, y + 20), (x + 40, y - 12)], fill=(18, 22, 16, 74))
+            draw.polygon([(x - 46, y + 10), (x, y + 24), (x, y - 62)], fill=(228, 198, 152), outline=(74, 48, 26), width=3)
+            draw.polygon([(x, y + 24), (x + 46, y + 10), (x, y - 62)], fill=(186, 148, 104), outline=(74, 48, 26), width=3)
+            # Painted tribal healing bands (turquoise & terracotta — NO Red Cross!)
+            draw.line((x - 32, y - 10, x, y + 2), fill=(52, 178, 168), width=5)
+            draw.line((x, y + 2, x + 32, y - 10), fill=(38, 138, 130), width=5)
+            draw.line((x - 20, y - 32, x, y - 24), fill=(208, 92, 46), width=4)
+            draw.line((x, y - 24, x + 20, y - 32), fill=(162, 68, 32), width=4)
+            # Crossed wooden poles + herbal feather charms
+            draw.line((x - 10, y - 76, x + 6, y - 52), fill=(98, 64, 34), width=4)
+            draw.line((x + 10, y - 76, x - 6, y - 52), fill=(98, 64, 34), width=4)
+            draw.polygon([(x - 11, y + 19), (x + 7, y + 21), (x - 2, y - 6)], fill=(64, 36, 20))
+            draw.ellipse((x - 6, y + 6, x + 3, y + 15), fill=(255, 172, 56))
+        elif kind == "fountain":
+            # Natural Watering Hole / Oasis Spring lined with mossy boulders & green reeds!
+            draw.ellipse((x - 54, y - 32, x + 54, y + 32), fill=(184, 158, 112))
+            draw.ellipse((x - 45, y - 26, x + 45, y + 26), fill=(42, 148, 164), outline=(88, 178, 186), width=3)
+            draw.ellipse((x - 30, y - 17, x + 26, y + 15), fill=(30, 112, 136))
+            # Natural mossy boulders around spring edge
+            for bx, by, br in ((-44, -8, 11), (-30, -24, 10), (14, -26, 12), (42, -10, 11), (36, 16, 9), (-28, 22, 10)):
+                draw.ellipse((x + bx - br, y + by - br * 0.75, x + bx + br, y + by + br * 0.75), fill=(122, 118, 106), outline=(62, 60, 52), width=2)
+            # Reeds / grass tufts
+            for rx, ry in ((-40, 12), (44, 6), (26, -24)):
+                draw.line((x + rx, y + ry, x + rx - 4, y + ry - 18), fill=(58, 126, 48), width=3)
+                draw.line((x + rx, y + ry, x + rx + 5, y + ry - 15), fill=(76, 146, 56), width=3)
+        else:
+            # Ancient Stone Circle (milestone monument)
+            for k in range(7):
+                ang = k * (2.0 * math.pi / 7.0) - 0.3
+                sx = x + 38 * math.cos(ang)
+                sy = y + 22 * math.sin(ang)
+                draw.rectangle((sx - 7, sy - 30, sx + 7, sy + 4), fill=(144, 138, 126), outline=(58, 54, 48), width=2)
+            draw.ellipse((x - 16, y - 10, x + 16, y + 10), fill=(108, 98, 86), outline=(255, 198, 76), width=2)
+        return
+
+    if era == "Bronze & Iron Age":
+        draw.ellipse((x - 62, y - 38, x + 62, y + 38), fill=(214, 194, 154), outline=pal["accent"], width=3)
+        if kind == "statue":
+            _draw_iso_box(draw, x, y + 6, 28, 16, 22, (226, 202, 160), (176, 152, 112), (236, 214, 174))
+            draw.polygon([(x - 14, y - 14), (x + 14, y - 14), (x + 8, y - 84), (x - 8, y - 84)], fill=(236, 212, 172), outline=(116, 92, 58), width=2)
+            draw.polygon([(x - 10, y - 84), (x, y - 106), (x + 10, y - 84)], fill=(246, 196, 58), outline=(128, 88, 16), width=2)
+        elif kind == "fountain":
+            # Cut-stone well with timber roof pulley
+            draw.ellipse((x - 34, y - 18, x + 34, y + 20), fill=(176, 164, 144), outline=(88, 78, 66), width=3)
+            draw.ellipse((x - 24, y - 12, x + 24, y + 12), fill=(44, 154, 182))
+            draw.line((x - 26, y - 4, x - 26, y - 46), fill=(118, 76, 42), width=6)
+            draw.line((x + 26, y - 4, x + 26, y - 46), fill=(118, 76, 42), width=6)
+            draw.polygon([(x - 36, y - 44), (x, y - 68), (x + 36, y - 44)], fill=(192, 92, 54), outline=(92, 42, 24), width=2)
+        elif kind == "hospital":
+            _draw_iso_box(draw, x, y + 6, 44, 24, 34, (236, 212, 172), (186, 160, 120), (196, 96, 56))
+            _draw_pitched_roof(draw, x, y + 6, 44, 24, 34, 22, (196, 96, 56), (144, 64, 36))
+        else:
+            # Grand Granary
+            _draw_iso_box(draw, x, y + 6, 44, 24, 30, (226, 198, 152), (176, 148, 108), (214, 186, 142))
+            draw.pieslice((x - 28, y - 58, x + 4, y - 18), 180, 360, fill=(214, 164, 72), outline=(116, 82, 28), width=2)
+            draw.pieslice((x - 2, y - 58, x + 30, y - 18), 180, 360, fill=(198, 148, 62), outline=(116, 82, 28), width=2)
+        return
+
+    # Medieval, Industrial & Space Age
+    draw.ellipse((x - 62, y - 38, x + 62, y + 38), fill=(214, 204, 182) if era != "Space Age" else (62, 86, 114), outline=pal["accent"], width=4)
     if kind == "statue":
         _draw_iso_box(draw, x, y + 4, 30, 18, 28, (238, 232, 218), (192, 184, 168), (248, 244, 232))
-        # Golden hero monolith figure
-        draw.polygon([(x - 14, y - 24), (x + 14, y - 24), (x + 9, y - 72), (x - 9, y - 72)], fill=(242, 194, 62), outline=(146, 102, 18), width=2)
-        draw.ellipse((x - 12, y - 96, x + 12, y - 72), fill=(255, 218, 92), outline=(146, 102, 18), width=2)
-        draw.ellipse((x - 20, y - 102, x + 20, y - 64), outline=(255, 236, 148, 175), width=3)
+        col_g = (96, 238, 255) if era == "Space Age" else (242, 194, 62)
+        draw.polygon([(x - 14, y - 24), (x + 14, y - 24), (x + 9, y - 72), (x - 9, y - 72)], fill=col_g, outline=(72, 62, 34), width=2)
+        draw.ellipse((x - 12, y - 96, x + 12, y - 72), fill=col_g, outline=(72, 62, 34), width=2)
     elif kind == "hospital":
         _draw_iso_box(draw, x, y + 6, 44, 25, 38, (246, 244, 238), (206, 204, 198), (222, 226, 234))
-        draw.pieslice((x - 26, y - 64, x + 26, y - 24), 180, 360, fill=(216, 72, 68), outline=(138, 36, 34), width=2)
-        # Crimson cross badge
+        draw.pieslice((x - 26, y - 64, x + 26, y - 24), 180, 360, fill=(64, 196, 224) if era == "Space Age" else (216, 72, 68), outline=(92, 36, 34), width=2)
         draw.rectangle((x - 26, y - 22, x - 18, y - 4), fill=(220, 48, 48))
         draw.rectangle((x - 31, y - 17, x - 13, y - 9), fill=(220, 48, 48))
     elif kind == "fountain":
@@ -676,62 +1061,92 @@ def _draw_monument(draw: ImageDraw.ImageDraw, m: dict[str, Any], pal: dict[str, 
         draw.ellipse((x - 14, y - 14, x + 14, y + 2), fill=(116, 224, 246))
         draw.rectangle((x - 5, y - 34, x + 5, y - 8), fill=(246, 242, 232))
     else:
-        # Grand Library / Forum / Observatory / Citadel
         _draw_iso_box(draw, x, y + 6, 48, 28, 44, (236, 226, 202), (186, 174, 148), pal["accent"])
         _draw_pitched_roof(draw, x, y + 6, 48, 28, 44, 28, (76, 108, 168), (48, 72, 122))
         for px in (-34, -22, -10):
             draw.line((x + px, y - 32, x + px, y + 6), fill=(252, 248, 236), width=4)
 
-    # Subtle bronze nameplate beneath the monument.
-    label = str(m.get("name") or "")[:22].upper()
-    if label:
-        tw = draw.textlength(label, font=font_tiny)
-        bx0 = x - tw / 2 - 8
-        by0 = y + 40
-        draw.rounded_rectangle((bx0, by0, x + tw / 2 + 8, by0 + 22), radius=7, fill=(24, 20, 16, 205), outline=pal["accent"], width=2)
-        draw.text((x, by0 + 11), label, fill=(255, 236, 172), font=font_tiny, anchor="mm")
 
-
-def _draw_district(draw: ImageDraw.ImageDraw, d: dict[str, Any], pal: dict[str, Any], font_tiny: ImageFont.ImageFont) -> None:
+def _draw_district(draw: ImageDraw.ImageDraw, d: dict[str, Any], pal: dict[str, Any], era: str) -> None:
+    """Draws strict era-accurate special vote districts (labels rendered dynamically in screen space!)."""
     x = float(d["x"])
     y = float(d["y"])
     tag = str(d.get("tag") or "").upper()
-    if any(k in tag for k in ("FARM", "MILL", "HUNT")):
-        # Golden furrowed wheat fields + red timber barn + windmill tower base.
+    is_farm = any(k in tag for k in ("FARM", "MILL", "HUNT"))
+    is_fort = any(k in tag for k in ("FORT", "WALL", "CASTLE"))
+
+    if era == "Stone Age":
+        if is_farm:
+            # Berry bushes & wild golden grain patch with split-log fence & harvest baskets (NO windmill!)
+            draw.ellipse((x - 110, y - 78, x + 110, y + 78), fill=(116, 132, 64, 185), outline=(104, 72, 40), width=5)
+            # Two wild golden grain patches
+            for gx, gy in ((-78, -36), (12, -32)):
+                draw.rounded_rectangle((x + gx, y + gy, x + gx + 68, y + gy + 44), radius=10, fill=(138, 102, 58), outline=(88, 62, 32), width=2)
+                for row in range(6, 40, 8):
+                    draw.line((x + gx + 6, y + gy + row, x + gx + 62, y + gy + row), fill=(224, 186, 72), width=4)
+            # Lush berry bushes dotted with bright crimson & indigo berries
+            for bx, by, br in ((-56, 30, 18), (-22, 38, 16), (22, 34, 19), (58, 24, 17), (-10, 8, 15)):
+                draw.ellipse((x + bx - br, y + by - br * 0.85, x + bx + br, y + by + br * 0.85), fill=(42, 98, 44), outline=(24, 58, 24), width=2)
+                draw.ellipse((x + bx - br * 0.7, y + by - br * 0.8, x + bx + br * 0.4, y + by + br * 0.2), fill=(68, 134, 54))
+                b_col = (224, 58, 68) if int(bx) % 2 == 0 else (98, 92, 212)
+                for dx, dy in ((-6, -4), (4, -2), (-2, 5), (7, 4)):
+                    draw.ellipse((x + bx + dx - 3, y + by + dy - 3, x + bx + dx + 3, y + by + dy + 3), fill=b_col)
+            # Wooden drying rack & woven grain baskets
+            draw.line((x - 18, y - 2, x - 18, y - 28), fill=(104, 66, 34), width=4)
+            draw.line((x + 14, y - 2, x + 14, y - 28), fill=(104, 66, 34), width=4)
+            draw.line((x - 22, y - 24, x + 18, y - 24), fill=(128, 86, 46), width=4)
+            draw.ellipse((x + 42, y - 6, x + 56, y + 6), fill=(198, 152, 74), outline=(98, 68, 28), width=2)
+            draw.ellipse((x + 56, y + 2, x + 70, y + 14), fill=(214, 168, 84), outline=(98, 68, 28), width=2)
+        elif is_fort:
+            # Wooden sharpened-log palisade stockade
+            draw.rounded_rectangle((x - 90, y - 62, x + 90, y + 62), radius=14, fill=(142, 118, 82), outline=(94, 58, 30), width=10)
+            for px in range(int(x - 84), int(x + 86), 14):
+                draw.rectangle((px - 4, y - 76, px + 4, y - 54), fill=(128, 84, 46), outline=(64, 40, 20))
+                draw.rectangle((px - 4, y + 48, px + 4, y + 68), fill=(116, 74, 38), outline=(64, 40, 20))
+            _draw_iso_box(draw, x, y + 6, 26, 15, 34, (136, 94, 54), (98, 66, 36), (168, 126, 78))
+        else:
+            draw.ellipse((x - 86, y - 58, x + 86, y + 58), fill=(146, 128, 92), outline=(92, 76, 52), width=4)
+            draw.polygon([(x - 42, y + 10), (x - 16, y + 14), (x - 28, y - 34)], fill=(210, 178, 134), outline=(66, 44, 24), width=2)
+            draw.polygon([(x + 14, y + 14), (x + 42, y + 10), (x + 28, y - 34)], fill=(196, 164, 120), outline=(66, 44, 24), width=2)
+        return
+
+    if era == "Bronze & Iron Age" and is_farm:
+        for fx, fy in ((-85, -35), (15, -35), (-85, 25), (15, 25)):
+            draw.rounded_rectangle((x + fx, y + fy, x + fx + 74, y + fy + 48), radius=8, fill=(214, 176, 68), outline=(146, 112, 34), width=3)
+            for row in range(8, 44, 9):
+                draw.line((x + fx + 6, y + fy + row, x + fx + 68, y + fy + row), fill=(176, 136, 42), width=3)
+        # Mud-brick domed granary
+        _draw_iso_box(draw, x, y + 12, 32, 18, 24, (226, 198, 152), (176, 148, 108), (214, 186, 142))
+        draw.pieslice((x - 26, y - 38, x + 26, y - 4), 180, 360, fill=(214, 164, 72), outline=(116, 82, 28), width=2)
+        return
+
+    if is_farm:
         for fx, fy in ((-85, -35), (15, -35), (-85, 25), (15, 25)):
             draw.rounded_rectangle((x + fx, y + fy, x + fx + 74, y + fy + 48), radius=8, fill=(214, 176, 68), outline=(146, 112, 34), width=3)
             for row in range(8, 44, 9):
                 draw.line((x + fx + 6, y + fy + row, x + fx + 68, y + fy + row), fill=(176, 136, 42), width=3)
         _draw_iso_box(draw, x - 35, y + 8, 28, 16, 26, (186, 64, 52), (138, 42, 34), (156, 52, 42))
         _draw_pitched_roof(draw, x - 35, y + 8, 28, 16, 26, 20, (124, 48, 38), (92, 32, 26))
-        # Windmill tower (animated blades drawn per frame!).
         draw.polygon([(x + 36, y + 18), (x + 62, y + 18), (x + 54, y - 54), (x + 44, y - 54)], fill=(238, 228, 208), outline=(72, 54, 38), width=2)
         draw.pieslice((x + 41, y - 66, x + 57, y - 46), 180, 360, fill=(176, 64, 52))
-    elif any(k in tag for k in ("FORT", "WALL", "CASTLE")):
+    elif is_fort:
         draw.rounded_rectangle((x - 90, y - 64, x + 90, y + 64), radius=10, fill=(142, 136, 128), outline=(78, 74, 68), width=6)
         draw.rounded_rectangle((x - 74, y - 48, x + 74, y + 48), radius=6, fill=pal["plaza_b"])
         for cx, cy in ((-82, -56), (82, -56), (-82, 56), (82, 56)):
             _draw_iso_box(draw, x + cx, y + cy, 18, 12, 46, (186, 180, 172), (136, 130, 124), (206, 200, 192))
         _draw_iso_box(draw, x, y + 8, 32, 18, 52, (198, 192, 184), (146, 140, 134), (168, 62, 54))
     else:
-        # Guild/Forge/Orbital monumental district square.
         draw.rounded_rectangle((x - 86, y - 58, x + 86, y + 58), radius=14, fill=pal["plaza_b"], outline=pal["accent"], width=4)
         _draw_iso_box(draw, x - 34, y + 8, 26, 16, 36, pal["wall_l"], pal["wall_r"], pal["roof_hi"])
         _draw_iso_box(draw, x + 32, y + 8, 26, 16, 44, pal["wall_l"], pal["wall_r"], pal["roof_l"])
 
-    label = str(d.get("name") or tag).upper()[:24]
-    tw = draw.textlength(label, font=font_tiny)
-    draw.rounded_rectangle((x - tw / 2 - 10, y + 72, x + tw / 2 + 10, y + 96), radius=8, fill=(20, 32, 24, 195), outline=(124, 234, 152), width=2)
-    draw.text((x, y + 84), label, fill=(224, 255, 228), font=font_tiny, anchor="mm")
 
-
-def bake_world_canvas(state: dict[str, Any]) -> Image.Image:
-    """Pre-bakes the full 2400x2400 golden-hour 2.5D city tilemap once (~1.2s)."""
+def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> Image.Image:
+    """Pre-bakes the 2400x2400 era-accurate world canvas (leaving animated buildings as pads only)."""
     era = str(state.get("era") or "Stone Age")
     pal = ERA_PALETTES.get(era) or ERA_PALETTES["Stone Age"]
-    world = _build_terrain_base(pal, seed=42 + int(state.get("day", 1)) * 0)
+    world = _build_terrain_base(pal, seed=42)
     draw = ImageDraw.Draw(world, "RGBA")
-    font_tiny = _load_font(15)
 
     _draw_roads_and_plaza(draw, pal, era)
 
@@ -739,28 +1154,28 @@ def bake_world_canvas(state: dict[str, Any]) -> Image.Image:
     monuments = list(state.get("monuments") or [])
     districts = list(state.get("districts") or [])
 
-    # Soft gravel footpaths connecting every citizen plot toward the town square / nearest avenue.
     for c in citizens:
         cx, cy = float(c["x"]), float(c["y"])
         if abs(cx - PLAZA_X) < abs(cy - PLAZA_Y):
-            draw.line((cx, cy, PLAZA_X, cy), fill=(*pal["road"], 175), width=16)
+            draw.line((cx, cy, PLAZA_X, cy), fill=(*pal["road"], 172), width=16)
         else:
-            draw.line((cx, cy, cx, PLAZA_Y), fill=(*pal["road"], 175), width=16)
+            draw.line((cx, cy, cx, PLAZA_Y), fill=(*pal["road"], 172), width=16)
 
-    # Collect occupied zones so decorative trees & boulders never overlap buildings/roads/river.
     avoid: list[tuple[float, float, float]] = [(PLAZA_X, PLAZA_Y, 275.0)]
     for c in citizens:
         avoid.append((float(c["x"]), float(c["y"]), 88.0))
     for m in monuments:
         avoid.append((float(m["x"]), float(m["y"]), 105.0))
     for d in districts:
-        avoid.append((float(d["x"]), float(d["y"]), 145.0))
+        avoid.append((float(d["x"]), float(d["y"]), 155.0))
 
-    # Draw districts first (flat fields + structures).
     for d in districts:
-        _draw_district(draw, d, pal, font_tiny)
+        _draw_district(draw, d, pal, era)
 
-    # Generate deterministic decorative forest groves & boulders, depth-sorted with buildings & monuments!
+    # Always bake yard pads underneath citizen plots first.
+    for c in citizens:
+        _draw_plot_pad(draw, float(c["x"]), float(c["y"]), int(c.get("building_level", 1)), era)
+
     rng = random.Random(2026)
     render_queue: list[tuple[float, str, Any]] = []
     for i in range(440):
@@ -772,28 +1187,25 @@ def bake_world_canvas(state: dict[str, Any]) -> Image.Image:
             continue
         if any((tx - ax) ** 2 + (ty - ay) ** 2 < ar * ar for ax, ay, ar in avoid):
             continue
-        # Favor lush clusters around outer perimeter & hills.
         if math.hypot(tx - PLAZA_X, ty - PLAZA_Y) < 520 and rng.random() < 0.52:
             continue
-        scale = rng.uniform(0.78, 1.42)
-        render_queue.append((ty, "tree", (tx, ty, scale, i)))
+        render_queue.append((ty, "tree", (tx, ty, rng.uniform(0.78, 1.42), i)))
 
     for c in citizens:
-        render_queue.append((float(c["y"]), "building", c))
+        if int(c["id"]) not in dynamic_citizen_ids:
+            render_queue.append((float(c["y"]), "building", c))
     for m in monuments:
         render_queue.append((float(m["y"]), "monument", m))
 
-    # Painter's algorithm (north-to-south Y sort) gives authentic 2.5D overlap depth!
     render_queue.sort(key=lambda item: item[0])
     for _, kind, obj in render_queue:
         if kind == "tree":
             _draw_tree(draw, obj[0], obj[1], obj[2], pal, obj[3])
         elif kind == "building":
-            _draw_citizen_building(draw, obj, pal, era)
+            _draw_building_body(draw, float(obj["x"]), float(obj["y"]), int(obj.get("building_level", 1)), str(obj.get("status") or "active"), pal, era)
         elif kind == "monument":
-            _draw_monument(draw, obj, pal, font_tiny)
+            _draw_monument(draw, obj, pal, era)
 
-    # Subtle decorative golden wildflowers / rocks near meadow edges.
     for _ in range(180):
         wx = rng.uniform(120, WORLD_SIZE - 120)
         wy = rng.uniform(120, WORLD_SIZE - 120)
@@ -806,15 +1218,13 @@ def bake_world_canvas(state: dict[str, Any]) -> Image.Image:
 
 
 def _build_vignette_overlay() -> Image.Image:
-    """Pre-computes a warm cinematic vignette + subtle upper-left sun glow (1080x1920 RGBA)."""
     yy, xx = np.mgrid[0:OUT_H, 0:OUT_W].astype(np.float32)
     nx = (xx / OUT_W - 0.5) * 2.0
     ny = (yy / OUT_H - 0.5) * 2.0
     rad = np.sqrt(nx * nx * 0.9 + ny * ny * 0.85)
-    dark_a = np.clip((rad - 0.56) / 0.72, 0.0, 1.0) ** 1.75 * 112.0
-    # Slight darkening near bottom safe zone so bold captions pop even over sunlit wheat.
-    cap_band = np.exp(-((yy - 1355.0) / 210.0) ** 2) * 52.0
-    alpha = np.clip(dark_a + cap_band, 0.0, 150.0).astype(np.uint8)
+    dark_a = np.clip((rad - 0.56) / 0.72, 0.0, 1.0) ** 1.75 * 108.0
+    cap_band = np.exp(-((yy - 1350.0) / 200.0) ** 2) * 56.0
+    alpha = np.clip(dark_a + cap_band, 0.0, 148.0).astype(np.uint8)
     arr = np.zeros((OUT_H, OUT_W, 4), dtype=np.uint8)
     arr[..., 0] = 16
     arr[..., 1] = 14
@@ -823,10 +1233,9 @@ def _build_vignette_overlay() -> Image.Image:
     return Image.fromarray(arr, mode="RGBA")
 
 
-def _sample_camera(t_s: float, waypoints: list[dict[str, Any]], total_dur: float) -> tuple[float, float, float, str]:
-    """Smooth cubic ease-in-out camera position `(x, y, zoom)` & active callout text at time `t_s`."""
+def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, float, float, dict[str, Any]]:
     if not waypoints:
-        return PLAZA_X, PLAZA_Y, 1.15, ""
+        return PLAZA_X, PLAZA_Y, 1.15, {}
     n = len(waypoints)
     for idx, wp in enumerate(waypoints):
         ts = float(wp["t_start"])
@@ -834,7 +1243,7 @@ def _sample_camera(t_s: float, waypoints: list[dict[str, Any]], total_dur: float
         if t_s <= te or idx == n - 1:
             span = max(0.001, te - ts)
             local = _clamp((t_s - ts) / span, 0.0, 1.0)
-            trans_frac = 0.36
+            trans_frac = 0.34
             if idx > 0 and local < trans_frac:
                 prev = waypoints[idx - 1]
                 e = _ease_in_out_cubic(local / trans_frac)
@@ -844,118 +1253,192 @@ def _sample_camera(t_s: float, waypoints: list[dict[str, Any]], total_dur: float
             else:
                 cx = float(wp["target_x"])
                 cy = float(wp["target_y"])
-                # Gentle breathing zoom drift so every shot feels alive and cinematic.
-                zm = float(wp["zoom"]) + 0.055 * (local - 0.5)
-            # Subtle slow floating drift
-            cx += 10.0 * math.sin(t_s * 0.7 + idx)
-            cy += 7.0 * math.cos(t_s * 0.55 + idx)
-            zm = _clamp(zm, 0.86, 2.35)
-            return cx, cy, zm, str(wp.get("callout") or "")
+                zm = float(wp["zoom"]) + 0.05 * (local - 0.5)
+            cx += 8.0 * math.sin(t_s * 0.65 + idx)
+            cy += 6.0 * math.cos(t_s * 0.52 + idx)
+            return cx, cy, _clamp(zm, 0.86, 2.35), wp
     last = waypoints[-1]
-    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]), 0.86, 2.35), str(last.get("callout") or "")
+    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]), 0.86, 2.35), last
+
+
+def _draw_toast_icon(draw: ImageDraw.ImageDraw, icon: str, cx: float, cy: float) -> None:
+    """Draws crisp vector mini-icons inside the event toast pill (zero emoji tofu boxes!)."""
+    if icon == "flame":
+        draw.polygon([(cx, cy - 13), (cx + 9, cy + 1), (cx + 5, cy + 11), (cx - 5, cy + 11), (cx - 9, cy + 1)], fill=(255, 118, 36))
+        draw.polygon([(cx, cy - 5), (cx + 4, cy + 4), (cx, cy + 10), (cx - 4, cy + 4)], fill=(255, 224, 92))
+    elif icon == "up":
+        draw.polygon([(cx, cy - 12), (cx + 10, cy + 1), (cx + 4, cy + 1), (cx + 4, cy + 11), (cx - 4, cy + 11), (cx - 4, cy + 1), (cx - 10, cy + 1)], fill=(84, 232, 128))
+    elif icon == "down":
+        draw.polygon([(cx, cy + 12), (cx + 10, cy - 1), (cx + 4, cy - 1), (cx + 4, cy - 11), (cx - 4, cy - 11), (cx - 4, cy - 1), (cx - 10, cy - 1)], fill=GOLD_HIGHLIGHT)
+    elif icon == "crown":
+        draw.polygon([(cx - 11, cy + 8), (cx - 11, cy - 5), (cx - 4, cy + 1), (cx, cy - 10), (cx + 4, cy + 1), (cx + 11, cy - 5), (cx + 11, cy + 8)], fill=GOLD_HIGHLIGHT)
+    elif icon == "vote":
+        draw.rounded_rectangle((cx - 10, cy - 9, cx + 10, cy + 10), radius=3, fill=(88, 196, 255))
+        draw.line((cx - 5, cy + 1, cx - 1, cy + 5, cx + 6, cy - 4), fill=(14, 22, 32), width=3)
+    elif icon == "bolt":
+        draw.polygon([(cx + 2, cy - 12), (cx - 8, cy + 1), (cx - 1, cy + 1), (cx - 3, cy + 12), (cx + 8, cy - 1), (cx + 1, cy - 1)], fill=(255, 222, 74))
+    else:  # spark / star
+        draw.polygon([(cx, cy - 12), (cx + 4, cy - 4), (cx + 12, cy), (cx + 4, cy + 4), (cx, cy + 12), (cx - 4, cy + 4), (cx - 12, cy), (cx - 4, cy - 4)], fill=(96, 236, 255))
+
+
+def _measure_text(draw: ImageDraw.ImageDraw, text: str, font: Any) -> tuple[float, float]:
+    bb = draw.textbbox((0, 0), text, font=font)
+    return float(bb[2] - bb[0]), float(bb[3] - bb[1])
+
+
+def _draw_pill_label(
+    draw: ImageDraw.ImageDraw,
+    cx: float,
+    bottom_y: float,
+    label: str,
+    font: Any,
+    fill_bg: tuple[int, int, int, int],
+    border_col: tuple[int, int, int, int],
+    text_col: tuple[int, int, int],
+    placed_boxes: list[tuple[float, float, float, float]],
+    pad_x: float = 14.0,
+    pad_y: float = 6.0,
+    min_y: float = 354.0,
+    max_y: float = 1235.0,
+) -> bool:
+    """Measures exact textbbox (+14px horizontal padding), clamps inside screen, skips on overlap."""
+    clean = _ascii_safe_ui(label)
+    if not clean:
+        return False
+    tw, th = _measure_text(draw, clean, font)
+    bw = tw + pad_x * 2.0
+    bh = max(28.0, th + pad_y * 2.0)
+    bx0 = _clamp(cx - bw * 0.5, 22.0, OUT_W - 22.0 - bw)
+    by0 = _clamp(bottom_y - bh, min_y, max_y - bh)
+    bx1 = bx0 + bw
+    by1 = by0 + bh
+    # Strict collision avoidance with breathing margin.
+    for ox0, oy0, ox1, oy1 in placed_boxes:
+        if not (bx1 + 8.0 < ox0 or bx0 - 8.0 > ox1 or by1 + 6.0 < oy0 or by0 - 6.0 > oy1):
+            return False
+    placed_boxes.append((bx0, by0, bx1, by1))
+    draw.rounded_rectangle((bx0, by0, bx1, by1), radius=10, fill=fill_bg, outline=border_col, width=2)
+    draw.text(((bx0 + bx1) * 0.5, (by0 + by1) * 0.5), clean, fill=text_col, font=font, anchor="mm")
+    return True
 
 
 def _draw_hud(
     draw: ImageDraw.ImageDraw,
     plan: dict[str, Any],
     pal: dict[str, Any],
-    callout: str,
+    wp: dict[str, Any],
     t_s: float,
     fonts: dict[str, Any],
 ) -> None:
-    """Draws high-contrast top HUD bar + milestone progress bar + contextual beat banner."""
+    """High-contrast top HUD bar + 45% opacity top-right `@CommentCiv` watermark + event toast."""
     accent = pal["accent"]
     day = int(plan.get("day", 1))
     year_lbl = str(plan.get("year_label") or "9,300 BC")
     era = str(plan.get("era") or "Stone Age").upper()
     pop = int(plan.get("total_population", 0))
-    ms = plan.get("next_milestone") or {"current": pop, "target": 10, "label": "Grand Library"}
+    ms = plan.get("next_milestone") or {"current": pop, "target": 10, "label": "Stone Circle"}
     ms_cur = int(ms.get("current", pop))
     ms_tgt = max(1, int(ms.get("target", 10)))
     ms_lbl = str(ms.get("label") or "Landmark").upper()
 
-    # Main top glass panel (kept clear of phone status bar y=0..82)
-    draw.rounded_rectangle((42, 86, OUT_W - 42, 246), radius=28, fill=(14, 18, 24, 212), outline=(*accent, 215), width=3)
+    # Main top glass HUD panel
+    draw.rounded_rectangle((42, 86, OUT_W - 42, 244), radius=28, fill=(14, 18, 24, 214), outline=(*accent, 218), width=3)
     header = f"DAY {day}  •  {year_lbl}  •  {era}"
-    draw.text((OUT_W // 2, 126), header, fill=(255, 250, 236), font=fonts["hud_title"], anchor="mm")
+    draw.text((OUT_W // 2, 124), header, fill=(255, 250, 236), font=fonts["hud_title"], anchor="mm")
 
-    # Population & active vote mini-row
     vote = plan.get("active_vote") or {}
     vote_str = f"VOTE: {vote.get('option_a', '#FARM')} vs {vote.get('option_b', '#FORT')}"
-    draw.text((78, 168), f"POP: {pop}", fill=accent, font=fonts["hud_sub"], anchor="lm")
-    draw.text((OUT_W - 78, 168), vote_str, fill=(224, 238, 255), font=fonts["hud_sub"], anchor="rm")
+    draw.text((76, 166), f"POP: {pop}", fill=accent, font=fonts["hud_sub"], anchor="lm")
+    draw.text((OUT_W - 76, 166), vote_str, fill=(224, 238, 255), font=fonts["hud_sub"], anchor="rm")
 
-    # Milestone progress bar
-    bx0, by0, bx1, by1 = 76, 194, OUT_W - 76, 226
+    bx0, by0, bx1, by1 = 74, 192, OUT_W - 74, 224
     draw.rounded_rectangle((bx0, by0, bx1, by1), radius=14, fill=(38, 46, 58, 235), outline=(92, 106, 126, 180), width=2)
     frac = _clamp(ms_cur / float(ms_tgt), 0.0, 1.0)
-    fill_w = max(24, int((bx1 - bx0) * frac))
     if frac > 0:
+        fill_w = max(24, int((bx1 - bx0) * frac))
         draw.rounded_rectangle((bx0 + 2, by0 + 2, bx0 + fill_w - 2, by1 - 2), radius=12, fill=accent)
     bar_text = f"{ms_cur} / {ms_tgt}  →  {ms_lbl}"
     draw.text((OUT_W // 2, (by0 + by1) // 2), bar_text, fill=(255, 255, 255), font=fonts["hud_bar"], anchor="mm", stroke_width=3, stroke_fill=(14, 18, 24))
 
-    # Contextual beat callout pill below HUD
-    if callout:
-        pulse = 1.0 + 0.025 * math.sin(t_s * 6.0)
-        is_disaster = "DISASTER" in callout
-        bg = (146, 28, 28, 224) if is_disaster else (20, 26, 36, 208)
-        border = (255, 112, 92, 235) if is_disaster else (*accent, 225)
-        tw = draw.textlength(callout, font=fonts["banner"])
-        pw = min(OUT_W - 96, int((tw + 56) * pulse))
-        px0 = (OUT_W - pw) // 2
-        draw.rounded_rectangle((px0, 266, px0 + pw, 326), radius=22, fill=bg, outline=border, width=3)
-        draw.text((OUT_W // 2, 296), callout, fill=(255, 246, 212), font=fonts["banner"], anchor="mm")
+    # Top-right `@CommentCiv` watermark just below HUD bar at 45% opacity (alpha=115) — safe from YT/IG bottom chrome!
+    wm_text = "@CommentCiv"
+    draw.text(
+        (OUT_W - 48, 262),
+        wm_text,
+        fill=(255, 255, 255, 115),
+        font=fonts["watermark"],
+        anchor="rm",
+        stroke_width=2,
+        stroke_fill=(0, 0, 0, 95),
+    )
 
-    # Subtle bottom-left channel badge (safely above YouTube/IG title block)
-    draw.rounded_rectangle((42, 1510, 272, 1554), radius=16, fill=(14, 18, 24, 165), outline=(255, 255, 255, 70), width=2)
-    draw.text((157, 1532), "@CommentCiv", fill=(244, 244, 240, 220), font=fonts["hud_bar"], anchor="mm")
+    # Dynamic event toast banner (exclusive punchy event callouts — never repeats date/era).
+    callout = _ascii_safe_ui(str(wp.get("callout") or ""))
+    if callout:
+        icon = str(wp.get("icon") or "spark")
+        is_disaster = icon == "bolt" or "STRIKES" in callout
+        bg = (146, 28, 28, 226) if is_disaster else (18, 24, 34, 214)
+        border = (255, 112, 92, 238) if is_disaster else (*accent, 228)
+        tw, _ = _measure_text(draw, callout, fonts["banner"])
+        icon_slot = 34.0
+        pw = min(OUT_W - 88, int(tw + icon_slot + 52))
+        px0 = (OUT_W - pw) // 2
+        ty0, ty1 = 286, 342
+        draw.rounded_rectangle((px0, ty0, px0 + pw, ty1), radius=22, fill=bg, outline=border, width=3)
+        content_w = icon_slot + tw
+        start_x = (OUT_W - content_w) * 0.5
+        _draw_toast_icon(draw, icon, start_x + 12.0, (ty0 + ty1) * 0.5)
+        draw.text((start_x + icon_slot, (ty0 + ty1) * 0.5), callout, fill=(255, 248, 220), font=fonts["banner"], anchor="lm")
 
 
 def _draw_captions(draw: ImageDraw.ImageDraw, t_s: float, chunks: list[dict[str, Any]], fonts: dict[str, Any]) -> None:
-    """Draws bold, centered, pop-in word-synced captions in the lower-middle safe zone."""
+    """Phrase-aware pop-in captions (0.92 -> 1.00 over 3 frames) with #FFD54F gold active highlight."""
     active_chunk = None
     for ch in chunks:
-        if ch["start"] - 0.04 <= t_s <= ch["end"] + 0.08:
+        if ch["start"] - 0.03 <= t_s <= ch["end"] + 0.06:
             active_chunk = ch
             break
     if active_chunk is None:
         return
 
     words = active_chunk["words"]
-    cy = 1350
-    # Slight vertical pop-in ease on chunk entry
-    age = max(0.0, t_s - active_chunk["start"])
-    if age < 0.09:
-        cy += int((1.0 - age / 0.09) * 14)
+    # Subtle 3-frame pop-in scale: frame 0 -> 0.92, frame 1 -> 0.96, frame 2+ -> 1.00.
+    age_frames = max(0, int(round((t_s - active_chunk["start"]) * FPS)))
+    scale_idx = min(2, age_frames)
+    font_norm = fonts["cap_norm_steps"][scale_idx]
+    font_hi = fonts["cap_hi_steps"][scale_idx]
+    cy = 1350 + (6 - scale_idx * 3)
 
-    font_norm = fonts["cap_norm"]
-    font_hi = fonts["cap_hi"]
-    space_w = 22.0
+    space_w = 22.0 * (0.92 + 0.04 * scale_idx)
     rendered: list[tuple[str, Any, float, bool]] = []
     total_w = 0.0
     for idx, w in enumerate(words):
-        txt = str(w["text"]).upper()
+        txt = _ascii_safe_ui(str(w["text"]).upper())
         is_active = w["start"] - 0.02 <= t_s <= w["end"] + 0.04
         fnt = font_hi if is_active else font_norm
-        ww = float(draw.textlength(txt, font=fnt))
+        ww, _ = _measure_text(draw, txt, fnt)
         rendered.append((txt, fnt, ww, is_active))
         total_w += ww + (space_w if idx > 0 else 0.0)
 
-    # Keep safely away from right-side YouTube/IG icon column (max x ~ 910).
+    # Stay safely clear of right-side YT/IG action icons (~920px max x).
     center_x = OUT_W * 0.48
-    cursor_x = max(56.0, min(center_x - total_w / 2.0, 920.0 - total_w))
+    cursor_x = max(48.0, min(center_x - total_w * 0.5, 932.0 - total_w))
     for txt, fnt, ww, is_active in rendered:
         wy = cy - (5 if is_active else 0)
-        # Soft ground shadow
-        draw.text((cursor_x + 4, wy + 7), txt, fill=(0, 0, 0, 175), font=fnt, anchor="lm")
-        fill_col = (255, 216, 72) if is_active else (255, 255, 255)
-        draw.text((cursor_x, wy), txt, fill=fill_col, font=fnt, anchor="lm", stroke_width=8, stroke_fill=(12, 14, 18))
+        draw.text((cursor_x + 4, wy + 7), txt, fill=(0, 0, 0, 185), font=fnt, anchor="lm")
+        fill_col = GOLD_HIGHLIGHT if is_active else (255, 255, 255)
+        draw.text((cursor_x, wy), txt, fill=fill_col, font=fnt, anchor="lm", stroke_width=8, stroke_fill=(10, 12, 16))
         cursor_x += ww + space_w
 
 
-def _mix_audio_with_sfx(voice_mp3: Path, total_dur: float, sfx_cues: list[dict[str, Any]], out_wav: Path) -> Path:
-    """Mixes `tmp/voice.mp3` with timed procedural SFX WAV cues into a broadcast-clean audio track."""
+def _mix_audio_with_music_and_sfx(
+    voice_mp3: Path,
+    music_wav: Path,
+    total_dur: float,
+    sfx_cues: list[dict[str, Any]],
+    out_wav: Path,
+) -> Path:
+    """Mixes voiceover + procedural era music bed (-20 dB, 1s fade in/out) + warm timed SFX."""
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError("ffmpeg not found on PATH.")
@@ -968,16 +1451,27 @@ def _mix_audio_with_sfx(voice_mp3: Path, total_dur: float, sfx_cues: list[dict[s
         if not p.is_file():
             continue
         delay_ms = max(0, int(round(float(cue.get("t_norm", 0.0)) * total_dur * 1000.0)))
-        vol = _clamp(float(cue.get("volume", 0.30)), 0.05, 0.80)
+        vol = _clamp(float(cue.get("volume", 0.24)), 0.05, 0.60)
         valid_cues.append((p, delay_ms, vol))
 
-    cmd = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", "-i", str(voice_mp3)]
+    cmd = [
+        ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+        "-i", str(voice_mp3),
+        "-stream_loop", "-1", "-i", str(music_wav),
+    ]
     for p, _, _ in valid_cues:
         cmd.extend(["-i", str(p)])
 
-    filters = [f"[0:a]apad=whole_dur={total_dur:.3f},volume=1.12[v0]"]
-    mix_labels = ["[v0]"]
-    for idx, (_, delay_ms, vol) in enumerate(valid_cues, start=1):
+    fade_out_st = max(0.0, total_dur - 1.0)
+    filters = [
+        f"[0:a]aformat=sample_rates=44100:channel_layouts=stereo,apad=whole_dur={total_dur:.3f},volume=1.14[v0]",
+        (
+            f"[1:a]aformat=sample_rates=44100:channel_layouts=stereo,atrim=0:{total_dur:.3f},"
+            f"volume=0.10,afade=t=in:st=0:d=1.0,afade=t=out:st={fade_out_st:.3f}:d=1.0[m0]"
+        ),
+    ]
+    mix_labels = ["[v0]", "[m0]"]
+    for idx, (_, delay_ms, vol) in enumerate(valid_cues, start=2):
         lbl = f"[s{idx}]"
         filters.append(f"[{idx}:a]aformat=sample_rates=44100:channel_layouts=stereo,volume={vol:.2f},adelay={delay_ms}|{delay_ms}{lbl}")
         mix_labels.append(lbl)
@@ -996,6 +1490,14 @@ def _mix_audio_with_sfx(voice_mp3: Path, total_dur: float, sfx_cues: list[dict[s
     return out_wav
 
 
+def _draw_radial_glow(draw: ImageDraw.ImageDraw, sx: float, sy: float, radius: float, rgb: tuple[int, int, int], max_alpha: int) -> None:
+    """Soft concentric pulsing radial glow for campfires, torches, and Stone Age signal braziers."""
+    for frac, a_mult in ((1.0, 0.22), (0.68, 0.38), (0.40, 0.65)):
+        rx = radius * frac
+        ry = rx * 0.74
+        draw.ellipse((sx - rx, sy - ry, sx + rx, sy + ry), fill=(*rgb, int(max_alpha * a_mult)))
+
+
 def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path, out_mp4: Path) -> Path:
     t0 = time.time()
     ffmpeg = shutil.which("ffmpeg")
@@ -1006,14 +1508,16 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
     if not script:
         raise ValueError("episode_plan.json is missing `script`.")
 
+    era = str(plan.get("era") or "Stone Age")
+    pal = ERA_PALETTES.get(era) or ERA_PALETTES["Stone Age"]
+
     voice_dur, word_events = generate_voiceover(script, voice_mp3)
-    # Add brief breathing tail so the final CTA lands cleanly (keep inside 20–32s).
-    total_dur = max(voice_dur + 0.55, 20.5)
+    # Keep natural breathing tail safely inside the 22–30s target window.
+    total_dur = max(voice_dur + 0.55, 22.2)
     total_frames = int(round(total_dur * FPS))
 
-    # Proportionally rescale camera waypoints from plan duration to exact voiceover duration.
     raw_wps = list(plan.get("waypoints") or [])
-    orig_end = max((float(w.get("t_end", 0.0)) for w in raw_wps), default=27.5) or 27.5
+    orig_end = max((float(w.get("t_end", 0.0)) for w in raw_wps), default=26.5) or 26.5
     scale_t = total_dur / orig_end
     waypoints = [
         {
@@ -1023,36 +1527,22 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
         }
         for w in raw_wps
     ]
-    chunks = build_caption_chunks(word_events)
+    chunks = build_caption_chunks(word_events, raw_script=script, max_words=3, max_chars=19)
 
-    # Mix voiceover + procedural SFX into a clean stereo track first.
+    # Generate seamless 35-second procedural era music bed & mix with voice + warm SFX.
+    t_mus = time.time()
+    music_wav = _safe_path(voice_mp3.parent / "music_bed.wav")
+    generate_era_music_bed(era, music_wav, duration_s=35.0)
     mixed_wav = _safe_path(voice_mp3.parent / "mixed_audio.wav")
-    _mix_audio_with_sfx(voice_mp3, total_dur, list(plan.get("sfx_cues") or []), mixed_wav)
-
-    print(f"[RENDER] Baking 2400x2400 golden-hour 2.5D world ({plan.get('era')})...")
-    t_bake = time.time()
-    world = bake_world_canvas(state)
-    vignette = _build_vignette_overlay()
-    print(f"[RENDER] World baked in {time.time() - t_bake:.2f}s. Streaming {total_frames} frames ({total_dur:.2f}s @ {FPS}fps)...")
-
-    era = str(plan.get("era") or "Stone Age")
-    pal = ERA_PALETTES.get(era) or ERA_PALETTES["Stone Age"]
-    fonts = {
-        "hud_title": _load_font(31),
-        "hud_sub": _load_font(22),
-        "hud_bar": _load_font(19),
-        "banner": _load_font(26),
-        "tag": _load_font(18),
-        "pop": _load_font(22),
-        "cap_norm": _load_font(62),
-        "cap_hi": _load_font(68),
-    }
+    _mix_audio_with_music_and_sfx(voice_mp3, music_wav, total_dur, list(plan.get("sfx_cues") or []), mixed_wav)
+    print(f"[AUDIO] Synthesized 35s '{era}' music bed (-20 dB) + mixed voice/SFX in {time.time() - t_mus:.2f}s.")
 
     citizens = list((state.get("citizens") or {}).values())
     districts = list(state.get("districts") or [])
     monuments = list(state.get("monuments") or [])
     new_ids = set(int(x) for x in (plan.get("new_citizen_ids") or []))
     up_ids = set(int(x) for x in (plan.get("upgraded_citizen_ids") or []))
+    up_levels = dict(plan.get("upgraded_levels") or {})
     spot_ids = set(int(x) for x in (plan.get("spotlight_citizen_ids") or []))
     top3_ids = {int(t["id"]): int(t["rank"]) for t in (plan.get("top3") or []) if isinstance(t, dict)}
     gw = plan.get("great_work")
@@ -1060,7 +1550,65 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
     has_disaster = bool(plan.get("disaster"))
     disaster_name = str((plan.get("disaster") or {}).get("name") or "")
 
-    # Pre-build deterministic walking citizen loops (home <-> plaza or workplace).
+    # Pre-render reusable sprites for animated newly spawned / upgraded buildings.
+    dynamic_ids = new_ids | up_ids
+    sprite_cache: dict[tuple[int, str], Image.Image] = {}
+    for lvl in (1, 2, 3, 4):
+        sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, era)
+    sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, era)
+
+    beat_starts = {str(w.get("beat")): float(w["t_start"]) for w in waypoints}
+    t_spawn_beat = beat_starts.get("spawn", total_dur * 0.16)
+    t_up_beat = beat_starts.get("upgrade", total_dur * 0.33)
+    spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
+    up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
+
+    dynamic_buildings: list[dict[str, Any]] = []
+    for c in sorted(citizens, key=lambda item: float(item["y"])):
+        cid = int(c["id"])
+        if cid not in dynamic_ids:
+            continue
+        cur_lvl = max(1, min(4, int(c.get("building_level", 1))))
+        info_u = up_levels.get(str(cid))
+        from_lvl = int(info_u.get("from", 1)) if isinstance(info_u, dict) else 1
+        is_up = cid in up_ids
+        is_new = cid in new_ids
+        # Focused plot triggers shortly after the camera lands so viewer catches the entire 0.4s pop!
+        spawn_t = t_spawn_beat + (0.28 if cid == spawn_focus_id else 0.18 + (cid % 5) * 0.08)
+        up_t = t_up_beat + (0.30 if cid == up_focus_id else 0.20 + (cid % 4) * 0.09)
+        dynamic_buildings.append({
+            "id": cid,
+            "x": float(c["x"]),
+            "y": float(c["y"]),
+            "status": str(c.get("status") or "active"),
+            "from_lvl": from_lvl,
+            "to_lvl": cur_lvl,
+            "is_new": is_new,
+            "is_up": is_up,
+            "spawn_t": spawn_t,
+            "up_t": up_t,
+        })
+
+    print(f"[RENDER] Baking 2400x2400 era-accurate world ({era})...")
+    t_bake = time.time()
+    world = bake_world_canvas(state, dynamic_citizen_ids=dynamic_ids)
+    vignette = _build_vignette_overlay()
+    print(f"[RENDER] World baked in {time.time() - t_bake:.2f}s. Streaming {total_frames} frames ({total_dur:.2f}s @ {FPS}fps)...")
+
+    fonts = {
+        "hud_title": _load_font(30),
+        "hud_sub": _load_font(22),
+        "hud_bar": _load_font(19),
+        "watermark": _load_font(20),
+        "banner": _load_font(25),
+        "mon_label": _load_font(17),
+        "tag": _load_font(18),
+        "pop": _load_font(22),
+        # 3-frame pop-in caption font steps: 0.92 -> 0.96 -> 1.00
+        "cap_norm_steps": (_load_font(57), _load_font(60), _load_font(62)),
+        "cap_hi_steps": (_load_font(63), _load_font(66), _load_font(68)),
+    }
+
     walkers: list[dict[str, Any]] = []
     for c in citizens[:120]:
         if c.get("status") == "ruined":
@@ -1072,7 +1620,7 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
             tx, ty = float(dist["x"]) + ((cid * 29) % 70 - 35), float(dist["y"]) + ((cid * 17) % 44 - 22)
         else:
             ang = (cid * 1.17) % (2.0 * math.pi)
-            tx, ty = PLAZA_X + 112.0 * math.cos(ang), PLAZA_Y + 112.0 * math.sin(ang)
+            tx, ty = PLAZA_X + 108.0 * math.cos(ang), PLAZA_Y + 108.0 * math.sin(ang)
         walkers.append({
             "id": cid,
             "name": str(c.get("display_name") or f"C{cid}"),
@@ -1082,23 +1630,41 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
             "hy": hy,
             "tx": tx,
             "ty": ty,
-            "speed": 0.14 + (cid % 5) * 0.025,
+            "speed": 0.14 + (cid % 5) * 0.024,
             "phase": (cid * 0.73) % (2.0 * math.pi),
             "hero": int(c.get("hero_badges", 0)) > 0,
             "rank": top3_ids.get(cid, 0),
         })
 
-    # Pre-build farm windmills & fountains for cheap animated overlays.
+    # Rotating windmills ONLY in Medieval & Renaissance / later eras (never Stone/Bronze Age!).
     windmills = [
         (float(d["x"]) + 49.0, float(d["y"]) - 50.0)
         for d in districts
-        if any(k in str(d.get("tag") or "").upper() for k in ("FARM", "MILL", "HUNT"))
+        if era not in ("Stone Age", "Bronze & Iron Age")
+        and any(k in str(d.get("tag") or "").upper() for k in ("FARM", "MILL", "HUNT"))
     ]
-    fountains = [(float(m["x"]), float(m["y"])) for m in monuments if str(m.get("kind")) == "fountain"]
+    water_pools = [(float(m["x"]), float(m["y"])) for m in monuments if str(m.get("kind")) == "fountain"]
 
-    # Pre-seed sparkle particles around newly spawned & upgraded plots.
-    sparkle_hosts = [c for c in citizens if int(c["id"]) in new_ids or int(c["id"]) in up_ids or int(c["id"]) == gw_id]
-    river_glints = [(110 + i * 76, river_center_y(110 + i * 76) + ((i * 31) % 76 - 38), i * 0.6) for i in range(30)]
+    # Torches & braziers with pulsing radial glow.
+    torch_spots = [
+        (PLAZA_X - 112.0, PLAZA_Y - 112.0, 26.0),
+        (PLAZA_X + 112.0, PLAZA_Y - 112.0, 26.0),
+        (PLAZA_X - 112.0, PLAZA_Y + 112.0, 26.0),
+        (PLAZA_X + 112.0, PLAZA_Y + 112.0, 26.0),
+    ]
+    if era == "Stone Age":
+        for c in citizens:
+            if int(c.get("building_level", 1)) >= 4 and c.get("status") != "ruined":
+                torch_spots.append((float(c["x"]), float(c["y"]) - 78.0, 24.0))
+
+    # Horizontal river shimmer ripple streaks.
+    river_streaks = [
+        (float(80 + i * 74), river_center_y(80 + i * 74) + ((i * 29) % 108 - 54), 34.0 + (i % 4) * 14.0, 18.0 + (i % 3) * 8.0, i * 0.71)
+        for i in range(32)
+    ]
+
+    # Pre-baked radial directions for 8-particle sparkle burst.
+    burst_angles = [k * (2.0 * math.pi / 8.0) + 0.25 for k in range(8)]
 
     safe_out = _safe_path(out_mp4)
     safe_out.parent.mkdir(parents=True, exist_ok=True)
@@ -1128,11 +1694,11 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
     try:
         for fidx in range(total_frames):
             t_s = fidx / float(FPS)
-            cam_x, cam_y, zoom, callout = _sample_camera(t_s, waypoints, total_dur)
+            cam_x, cam_y, zoom, wp = _sample_camera(t_s, waypoints)
+            active_focus_id = int(wp.get("focus_id", -1))
 
-            # Subtle dramatic camera micro-shake during the opening disaster beat.
             if has_disaster and t_s < 4.4:
-                amp = 10.0 * (1.0 - t_s / 4.4)
+                amp = 9.0 * (1.0 - t_s / 4.4)
                 cam_x += amp * math.sin(t_s * 43.0)
                 cam_y += amp * math.cos(t_s * 37.0)
 
@@ -1154,33 +1720,49 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
 
             draw = ImageDraw.Draw(frame, "RGBA")
 
-            # 1. Animated river sunlit sparkles.
-            for gx, gy, gph in river_glints:
-                if x0 - 30 <= gx <= x1 + 30 and y0 - 30 <= gy <= y1 + 30:
-                    shimmer = 0.5 + 0.5 * math.sin(t_s * 3.8 + gph)
-                    if shimmer > 0.35:
-                        sx, sy = to_screen(gx + math.sin(t_s + gph) * 6.0, gy)
-                        rw = (10 + 14 * shimmer) * zoom * 0.5
-                        draw.ellipse((sx - rw, sy - 2.5, sx + rw, sy + 2.5), fill=(255, 250, 224, int(155 * shimmer)))
+            # 1. Subtle horizontal animated shimmer/ripple lines on the river.
+            for rx0, ry0, rlen, rspd, rph in river_streaks:
+                gx = ((rx0 + t_s * rspd) % (WORLD_SIZE - 120)) + 60.0
+                gy = river_center_y(gx) + (ry0 - river_center_y(rx0))
+                if x0 - 90 <= gx <= x1 + 90 and y0 - 40 <= gy <= y1 + 40:
+                    shimmer = 0.45 + 0.55 * math.sin(t_s * 3.4 + rph)
+                    sx, sy = to_screen(gx, gy)
+                    half_l = rlen * 0.5 * zoom
+                    alpha = int(125 * shimmer)
+                    draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
+                    draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
 
-            # 2. Central plaza roaring campfire / energy beacon flicker.
-            if x0 - 80 <= PLAZA_X <= x1 + 80 and y0 - 80 <= PLAZA_Y <= y1 + 80:
+            # 2. Pulsing radial glow on central campfire / beacon & plaza torches.
+            if x0 - 110 <= PLAZA_X <= x1 + 110 and y0 - 110 <= PLAZA_Y <= y1 + 110:
                 px, py = to_screen(PLAZA_X, PLAZA_Y)
-                flk = 1.0 + 0.18 * math.sin(t_s * 14.0)
-                r_glow = 34.0 * zoom * flk
-                glow_col = (92, 238, 255, 86) if era == "Space Age" else (255, 166, 48, 92)
-                core_col = (210, 252, 255, 235) if era == "Space Age" else (255, 234, 124, 240)
-                draw.ellipse((px - r_glow, py - r_glow * 0.72, px + r_glow, py + r_glow * 0.72), fill=glow_col)
-                r_in = 13.0 * zoom * flk
-                draw.ellipse((px - r_in, py - r_in * 1.15, px + r_in, py + r_in * 0.7), fill=core_col)
+                flk = 1.0 + 0.16 * math.sin(t_s * 11.5) + 0.06 * math.sin(t_s * 23.0)
+                g_rgb = (92, 238, 255) if era == "Space Age" else (255, 152, 42)
+                _draw_radial_glow(draw, px, py, 64.0 * zoom * flk, g_rgb, 118)
+                if era == "Stone Age":
+                    # Flickering campfire flames
+                    fh = 22.0 * zoom * flk
+                    fw = 12.0 * zoom
+                    draw.polygon([(px - fw, py + 4 * zoom), (px, py - fh), (px + fw, py + 4 * zoom)], fill=(255, 124, 28, 235))
+                    draw.polygon([(px - fw * 0.55, py + 3 * zoom), (px + 2 * math.sin(t_s * 18.0), py - fh * 0.7), (px + fw * 0.55, py + 3 * zoom)], fill=(255, 234, 118, 245))
+                else:
+                    r_in = 12.0 * zoom * flk
+                    draw.ellipse((px - r_in, py - r_in, px + r_in, py + r_in), fill=(224, 252, 255, 238) if era == "Space Age" else (255, 234, 124, 238))
 
-            # 3. Animated fountain ripples & spinning farm windmill blades.
-            for fx, fy in fountains:
+            for tidx, (tx_w, ty_w, tr_base) in enumerate(torch_spots):
+                if x0 - 60 <= tx_w <= x1 + 60 and y0 - 60 <= ty_w <= y1 + 60:
+                    sx, sy = to_screen(tx_w, ty_w)
+                    flk = 1.0 + 0.15 * math.sin(t_s * 10.2 + tidx * 1.9)
+                    _draw_radial_glow(draw, sx, sy, tr_base * zoom * flk, (92, 238, 255) if era == "Space Age" else (255, 168, 52), 95)
+                    cr = 4.2 * zoom * flk
+                    draw.ellipse((sx - cr, sy - cr, sx + cr, sy + cr), fill=(255, 236, 136, 235))
+
+            # 3. Animated watering hole / fountain ripples & Medieval+ windmill sails.
+            for fx, fy in water_pools:
                 if x0 - 80 <= fx <= x1 + 80 and y0 - 80 <= fy <= y1 + 80:
-                    sx, sy = to_screen(fx, fy - 4)
-                    cyc = (t_s * 0.9) % 1.0
-                    rr = (10 + cyc * 32) * zoom
-                    draw.ellipse((sx - rr, sy - rr * 0.56, sx + rr, sy + rr * 0.56), outline=(218, 250, 255, int(190 * (1.0 - cyc))), width=3)
+                    sx, sy = to_screen(fx, fy - 2)
+                    cyc = (t_s * 0.85) % 1.0
+                    rr = (10 + cyc * 30) * zoom
+                    draw.ellipse((sx - rr, sy - rr * 0.56, sx + rr, sy + rr * 0.56), outline=(218, 250, 255, int(175 * (1.0 - cyc))), width=max(2, int(2.5 * zoom)))
 
             for wmx, wmy in windmills:
                 if x0 - 120 <= wmx <= x1 + 120 and y0 - 120 <= wmy <= y1 + 120:
@@ -1188,101 +1770,174 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
                     blen = 36.0 * zoom
                     for k in range(4):
                         ang = t_s * 1.9 + k * (math.pi * 0.5)
-                        ex = sx + blen * math.cos(ang)
-                        ey = sy + blen * math.sin(ang)
-                        draw.line((sx, sy, ex, ey), fill=(252, 244, 224, 240), width=max(3, int(5 * zoom)))
+                        draw.line((sx, sy, sx + blen * math.cos(ang), sy + blen * math.sin(ang)), fill=(252, 244, 224, 240), width=max(3, int(5 * zoom)))
                     draw.ellipse((sx - 5 * zoom, sy - 5 * zoom, sx + 5 * zoom, sy + 5 * zoom), fill=(116, 62, 34))
 
-            # 4. Glowing blueprint / upgrade pulse rings + rising golden sparkles!
-            for c in sparkle_hosts:
-                cx_w, cy_w = float(c["x"]), float(c["y"])
-                if not (x0 - 140 <= cx_w <= x1 + 140 and y0 - 140 <= cy_w <= y1 + 140):
+            # 4. Dynamic newly spawned & upgraded buildings with elastic 0.2 -> 1.15 -> 1.0 (0.4s) pop-in!
+            for db in dynamic_buildings:
+                bx, by = db["x"], db["y"]
+                if not (x0 - 160 <= bx <= x1 + 160 and y0 - 180 <= by <= y1 + 160):
                     continue
-                cid = int(c["id"])
-                sx, sy = to_screen(cx_w, cy_w)
-                is_up = cid in up_ids or cid == gw_id
-                ring_rgb = (255, 214, 64) if is_up else (96, 236, 255)
-                cyc = (t_s * 0.85 + cid * 0.21) % 1.0
-                rx = (34.0 + cyc * 48.0) * zoom
-                ry = rx * 0.58
-                draw.ellipse((sx - rx, sy - ry, sx + rx, sy + ry), outline=(*ring_rgb, int(225 * (1.0 - cyc))), width=max(3, int(4 * zoom)))
-                # Subtle rising sparkle dots
-                for p in range(4):
-                    pc = (t_s * 1.15 + cid * 0.37 + p * 0.25) % 1.0
-                    px = sx + math.sin(pc * 6.0 + p * 1.8) * 28.0 * zoom
-                    py = sy - (18.0 + pc * 76.0) * zoom
-                    pr = max(2.5, (5.5 * (1.0 - pc)) * zoom)
-                    draw.ellipse((px - pr, py - pr, px + pr, py + pr), fill=(*ring_rgb, int(235 * (1.0 - pc))))
-                # Floating badge pop on upgraded buildings when close to camera
-                if is_up and zoom > 1.35:
-                    lvl = int(c.get("building_level", 1))
-                    bob = math.sin(t_s * 4.5 + cid) * 5.0
-                    badge = f"LVL {lvl} ▲" if cid in up_ids else "★ HERO"
-                    by = sy - (64 + lvl * 18) * zoom + bob
-                    draw.text((sx, by), badge, fill=(255, 224, 88), font=fonts["pop"], anchor="mm", stroke_width=4, stroke_fill=(18, 14, 10))
+                sx, sy = to_screen(bx, by)
+                draw_lvl = db["to_lvl"]
+                b_scale = 1.0
+                burst_u = -1.0  # 0..1 while expanding blueprint ring + 8 sparkles fire
 
-            # 5. Living citizens walking smoothly along paths + floating name tags!
-            tag_candidates: list[tuple[float, float, float, str, bool]] = []
+                if db["is_up"]:
+                    if t_s < db["up_t"]:
+                        draw_lvl = db["from_lvl"]
+                        if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 0.40:
+                            b_scale = pop_in_scale(t_s - db["spawn_t"], 0.40)
+                        if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 1.05:
+                            burst_u = (t_s - db["spawn_t"]) / 1.05
+                    else:
+                        draw_lvl = db["to_lvl"]
+                        dt_u = t_s - db["up_t"]
+                        if dt_u <= 0.40:
+                            b_scale = pop_in_scale(dt_u, 0.40)
+                        if dt_u <= 1.25:
+                            burst_u = dt_u / 1.25
+                elif db["is_new"]:
+                    dt_s = t_s - db["spawn_t"]
+                    if 0.0 <= dt_s <= 0.40:
+                        b_scale = pop_in_scale(dt_s, 0.40)
+                    if 0.0 <= dt_s <= 1.10:
+                        burst_u = dt_s / 1.10
+
+                # Subtle continuous blueprint pulse ring on focused spawn/upgrade beat.
+                if burst_u >= 0.0:
+                    ring_rx = (28.0 + burst_u * 66.0) * zoom
+                    ring_ry = ring_rx * 0.58
+                    ra = int(245 * (1.0 - burst_u))
+                    draw.ellipse((sx - ring_rx, sy - ring_ry, sx + ring_rx, sy + ring_ry), outline=(*GOLD_HIGHLIGHT, ra), width=max(3, int(4.5 * zoom)))
+                    inner_rx = ring_rx * 0.68
+                    inner_ry = ring_ry * 0.68
+                    draw.ellipse((sx - inner_rx, sy - inner_ry, sx + inner_rx, sy + inner_ry), outline=(255, 248, 198, int(ra * 0.7)), width=max(2, int(2.5 * zoom)))
+
+                # Paste pre-rendered building sprite scaled around ground anchor (SPRITE_AX, SPRITE_AY).
+                sp_key = (1, "ruined") if db["status"] == "ruined" else (draw_lvl, "active")
+                sp = sprite_cache[sp_key]
+                eff_scale = zoom * b_scale
+                sw = max(8, int(round(SPRITE_W * eff_scale)))
+                sh = max(8, int(round(SPRITE_H * eff_scale)))
+                scaled_sp = sp.resize((sw, sh), Image.Resampling.BILINEAR)
+                paste_x = int(round(sx - SPRITE_AX * eff_scale))
+                paste_y = int(round(sy - SPRITE_AY * eff_scale))
+                frame.paste(scaled_sp, (paste_x, paste_y), scaled_sp)
+
+                # 8 tiny golden sparkle burst particles radiating outward during pop-in!
+                if 0.0 <= burst_u <= 0.95:
+                    pa = int(250 * (1.0 - burst_u))
+                    for k, ang in enumerate(burst_angles):
+                        dist_p = (18.0 + burst_u * (68.0 + (k % 2) * 18.0)) * zoom
+                        px_p = sx + math.cos(ang) * dist_p
+                        py_p = sy - 26.0 * zoom + math.sin(ang) * dist_p * 0.62 - burst_u * 38.0 * zoom
+                        pr = max(2.5, (6.0 * (1.0 - burst_u * 0.7)) * zoom)
+                        pcol = GOLD_HIGHLIGHT if k % 2 == 0 else (255, 250, 214)
+                        draw.ellipse((px_p - pr, py_p - pr, px_p + pr, py_p + pr), fill=(*pcol, pa))
+
+                # Compact LVL badge pop over upgraded buildings once upgraded.
+                if db["is_up"] and t_s >= db["up_t"] + 0.12 and zoom > 1.35:
+                    bob = math.sin(t_s * 4.2 + db["id"]) * 4.0
+                    by_l = sy - (58 + draw_lvl * 18) * zoom + bob
+                    draw.text((sx, by_l), f"LVL {draw_lvl} ▲", fill=GOLD_HIGHLIGHT, font=fonts["pop"], anchor="mm", stroke_width=4, stroke_fill=(18, 14, 10))
+
+            # 5. Living walking citizens (`sin(frame * 0.4) * 2px` vertical bob + colored overhead role dot!).
+            tag_candidates: list[tuple[float, float, float, str, bool, int]] = []
             for w in walkers:
-                # Smooth back-and-forth ping-pong walk between home and town square/district.
                 u = 0.5 - 0.5 * math.cos(t_s * w["speed"] * math.pi + w["phase"])
                 wx = w["hx"] + (w["tx"] - w["hx"]) * u
                 wy = w["hy"] + (w["ty"] - w["hy"]) * u
                 if not (x0 - 40 <= wx <= x1 + 40 and y0 - 40 <= wy <= y1 + 40):
                     continue
                 sx, sy = to_screen(wx, wy)
-                stride = abs(math.sin(t_s * 9.5 + w["phase"])) * 4.0 * zoom
                 s = max(0.7, zoom)
-                # Shadow
+                bob = math.sin(fidx * 0.4 + w["phase"]) * 2.0 * s
+                # Ground shadow
                 draw.ellipse((sx - 7 * s, sy - 2 * s, sx + 7 * s, sy + 5 * s), fill=(12, 16, 12, 115))
                 # Body tunic
                 draw.rounded_rectangle(
-                    (sx - 6 * s, sy - 16 * s - stride, sx + 6 * s, sy - 2 * s - stride),
-                    radius=max(2, int(3 * s)), fill=w["color"], outline=(24, 20, 16, 210), width=max(1, int(1.4 * s)),
+                    (sx - 6 * s, sy - 16 * s - bob, sx + 6 * s, sy - 2 * s - bob),
+                    radius=max(2, int(3 * s)), fill=w["color"], outline=(24, 20, 16, 215), width=max(1, int(1.4 * s)),
                 )
                 # Head
                 draw.ellipse(
-                    (sx - 5.2 * s, sy - 26 * s - stride, sx + 5.2 * s, sy - 15.5 * s - stride),
-                    fill=(248, 214, 178), outline=(28, 22, 16, 210), width=max(1, int(1.2 * s)),
+                    (sx - 5.2 * s, sy - 26 * s - bob, sx + 5.2 * s, sy - 15.5 * s - bob),
+                    fill=(248, 214, 178), outline=(28, 22, 16, 215), width=max(1, int(1.2 * s)),
                 )
-                # Golden crown for Top 3
+                # Colored role badge dot above head (plus crown for Top 3)
                 if w["rank"] in (1, 2, 3):
-                    cr_col = (255, 216, 56) if w["rank"] == 1 else ((220, 228, 238) if w["rank"] == 2 else (228, 152, 82))
-                    cy_c = sy - 27 * s - stride
+                    cr_col = GOLD_HIGHLIGHT if w["rank"] == 1 else ((220, 228, 238) if w["rank"] == 2 else (228, 152, 82))
+                    cy_c = sy - 27 * s - bob
                     draw.polygon(
                         [(sx - 5 * s, cy_c), (sx - 5 * s, cy_c - 6 * s), (sx - 1.5 * s, cy_c - 3 * s),
                          (sx, cy_c - 7.5 * s), (sx + 1.5 * s, cy_c - 3 * s), (sx + 5 * s, cy_c - 6 * s), (sx + 5 * s, cy_c)],
                         fill=cr_col,
                     )
-                # Queue crisp name tag for spotlighted or camera-centered citizens.
-                if 340 < sy < 1260 and 70 < sx < OUT_W - 70:
+                    dot_y = cy_c - 12 * s
+                else:
+                    dot_y = sy - 31.5 * s - bob
+                dr = max(2.6, 3.2 * s)
+                draw.ellipse((sx - dr, dot_y - dr, sx + dr, dot_y + dr), fill=w["color"], outline=(16, 18, 22, 230), width=max(1, int(1.2 * s)))
+
+                if 365 < sy < 1235 and 55 < sx < OUT_W - 55:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
-                    is_vip = (w["id"] in spot_ids) or (w["rank"] > 0) or w["hero"]
+                    is_vip = (w["id"] == active_focus_id) or (w["id"] in spot_ids) or (w["rank"] > 0) or w["hero"]
                     if is_vip or (zoom >= 1.35 and dist_center < 420):
-                        priority = dist_center - (260.0 if is_vip else 0.0)
+                        prio = -1000.0 if w["id"] == active_focus_id else (dist_center - (260.0 if is_vip else 0.0))
                         lbl = f"#{w['id']} {w['name']} • Gen {w['gen']}"
-                        tag_candidates.append((priority, sx, sy - 34 * s - stride, lbl, is_vip))
+                        tag_candidates.append((prio, sx, dot_y - dr - 6.0, lbl, is_vip, w["id"]))
 
-            # Render up to 7 non-overlapping crisp floating name tags per frame.
-            tag_candidates.sort(key=lambda item: item[0])
+            # 6. Unified dynamic screen-space labels (textbbox + 14px padding) with STRICT collision avoidance!
+            #    Priority order: (a) currently spotlighted citizen, (b) monuments & districts, (c) other citizen tags.
             placed_boxes: list[tuple[float, float, float, float]] = []
-            for _, sx, sy, lbl, is_vip in tag_candidates:
-                if len(placed_boxes) >= 7:
-                    break
-                tw = float(draw.textlength(lbl, font=fonts["tag"]))
-                bw = tw + 18.0
-                bh = 28.0
-                bx0 = _clamp(sx - bw * 0.5, 26.0, OUT_W - 26.0 - bw)
-                by0 = _clamp(sy - bh, 336.0, 1245.0)
-                bx1, by1 = bx0 + bw, by0 + bh
-                if any(not (bx1 + 8 < ox0 or bx0 - 8 > ox1 or by1 + 6 < oy0 or by0 - 6 > oy1) for ox0, oy0, ox1, oy1 in placed_boxes):
-                    continue
-                placed_boxes.append((bx0, by0, bx1, by1))
-                border_col = (255, 214, 72, 235) if is_vip else (225, 232, 240, 165)
-                draw.rounded_rectangle((bx0, by0, bx1, by1), radius=10, fill=(14, 18, 24, 198), outline=border_col, width=2)
-                draw.text(((bx0 + bx1) * 0.5, (by0 + by1) * 0.5), lbl, fill=(255, 248, 224) if is_vip else (240, 244, 248), font=fonts["tag"], anchor="mm")
 
-            # 6. Disaster weather overlay (opening 6s on every 7th day).
+            for prio, sx, sy_top, lbl, is_vip, cid in tag_candidates:
+                if cid == active_focus_id:
+                    _draw_pill_label(
+                        draw, sx, sy_top, lbl, fonts["tag"],
+                        fill_bg=(16, 20, 28, 222), border_col=(*GOLD_HIGHLIGHT, 245),
+                        text_col=(255, 248, 220), placed_boxes=placed_boxes, pad_x=14.0, pad_y=6.0,
+                    )
+
+            for m in monuments:
+                mx, my = float(m["x"]), float(m["y"])
+                if x0 - 40 <= mx <= x1 + 40 and y0 - 40 <= my <= y1 + 40:
+                    sx, sy = to_screen(mx, my + 48.0)
+                    if 360 < sy < 1235:
+                        _draw_pill_label(
+                            draw, sx, sy + 28.0, str(m.get("name") or "").upper(), fonts["mon_label"],
+                            fill_bg=(26, 20, 14, 218), border_col=(*pal["accent"], 235),
+                            text_col=(255, 238, 178), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
+                        )
+
+            for d in districts:
+                dx_w, dy_w = float(d["x"]), float(d["y"])
+                if x0 - 50 <= dx_w <= x1 + 50 and y0 - 50 <= dy_w <= y1 + 50:
+                    sx, sy = to_screen(dx_w, dy_w + 88.0)
+                    if 360 < sy < 1235:
+                        _draw_pill_label(
+                            draw, sx, sy + 28.0, str(d.get("name") or d.get("tag") or "").upper(), fonts["mon_label"],
+                            fill_bg=(18, 34, 22, 218), border_col=(118, 234, 148, 235),
+                            text_col=(224, 255, 228), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
+                        )
+
+            tag_candidates.sort(key=lambda item: item[0])
+            drawn_citizens = 1 if active_focus_id >= 0 and placed_boxes else 0
+            for _, sx, sy_top, lbl, is_vip, cid in tag_candidates:
+                if cid == active_focus_id or drawn_citizens >= 6:
+                    continue
+                ok = _draw_pill_label(
+                    draw, sx, sy_top, lbl, fonts["tag"],
+                    fill_bg=(14, 18, 24, 202),
+                    border_col=(*GOLD_HIGHLIGHT, 235) if is_vip else (225, 232, 240, 165),
+                    text_col=(255, 248, 224) if is_vip else (240, 244, 248),
+                    placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
+                )
+                if ok:
+                    drawn_citizens += 1
+
+            # 7. Disaster weather overlay (opening 6s on every 7th day).
             if has_disaster and t_s < 6.5:
                 fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
                 is_ice = "ice" in disaster_name.lower() or "storm" in disaster_name.lower()
@@ -1294,17 +1949,16 @@ def render_episode(state: dict[str, Any], plan: dict[str, Any], voice_mp3: Path,
                     sy_l = ((s_i * 263 + int(t_s * 1450)) % (OUT_H + 240)) - 120
                     draw.line((sx_l, sy_l, sx_l - 38, sy_l + 68), fill=streak_col, width=3)
 
-            # 7. Warm cinematic vignette + HUD + kinetic word-synced captions.
+            # 8. Warm vignette + HUD + top-right watermark + event toast + phrase-aware captions.
             frame.paste(vignette, (0, 0), vignette)
             draw_ui = ImageDraw.Draw(frame, "RGBA")
-            _draw_hud(draw_ui, plan, pal, callout, t_s, fonts)
+            _draw_hud(draw_ui, plan, pal, wp, t_s, fonts)
             _draw_captions(draw_ui, t_s, chunks, fonts)
 
             proc.stdin.write(frame.tobytes())
 
             if (fidx + 1) % 150 == 0 or fidx == total_frames - 1:
-                elapsed = time.time() - t0
-                print(f"[RENDER] Frame {fidx + 1}/{total_frames} ({(fidx + 1) * 100 // total_frames}%) — {elapsed:.1f}s elapsed")
+                print(f"[RENDER] Frame {fidx + 1}/{total_frames} ({(fidx + 1) * 100 // total_frames}%) — {time.time() - t0:.1f}s elapsed")
 
         proc.stdin.close()
         stderr_bytes = proc.stderr.read()

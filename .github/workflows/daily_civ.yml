@@ -98,7 +98,7 @@ jobs:
           a = [s for s in info["streams"] if s.get("codec_type") == "audio"]
           assert v and a, f"Missing stream: video={len(v)} audio={len(a)}"
           assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"Bad dimensions: {v[0]}"
-          assert 20.0 <= dur <= 32.0, f"Duration {dur:.2f}s outside 20-32s target window"
+          assert 22.0 <= dur <= 30.0, f"Duration {dur:.2f}s outside 22-30s target window"
           print(f"[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0]['codec_name']}+{a[0]['codec_name']}")
           PY
 

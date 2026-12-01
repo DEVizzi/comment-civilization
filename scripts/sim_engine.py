@@ -94,14 +94,14 @@ DISASTERS_BY_ERA: dict[str, str] = {
 
 VOTE_ROTATION_BY_ERA: dict[str, list[tuple[str, str, str, str]]] = {
     "Stone Age": [
-        ("#FARM", "#FORT", "Golden Farmstead", "Stone Bastion"),
-        ("#HUNT", "#FIRE", "Hunter Lodge", "Great Hearth"),
-        ("#MINE", "#DOCK", "Flint Quarry", "River Dock"),
+        ("#FARM", "#FORT", "Berry & Grain Patch", "Timber Palisade"),
+        ("#HUNT", "#FIRE", "Hunter Camp", "Great Hearth"),
+        ("#MINE", "#DOCK", "Flint Quarry", "Log Landing"),
     ],
     "Bronze & Iron Age": [
         ("#FORGE", "#TEMPLE", "Bronze Foundry", "Sun Temple"),
-        ("#MARKET", "#WALL", "Grand Bazaar", "Bronze Rampart"),
-        ("#PORT", "#SCHOOL", "Amber Harbor", "Scroll Academy"),
+        ("#MARKET", "#WALL", "Grand Bazaar", "Mudbrick Rampart"),
+        ("#PORT", "#SCHOOL", "Amber Harbor", "Royal Granary"),
     ],
     "Medieval & Renaissance": [
         ("#CASTLE", "#GUILD", "High Keep", "Artisan Guild"),
@@ -119,6 +119,57 @@ VOTE_ROTATION_BY_ERA: dict[str, list[tuple[str, str, str, str]]] = {
         ("#AI", "#MARS", "Quantum Nexus", "Mars Colony Dock"),
     ],
 }
+
+MONUMENT_TITLES_BY_ERA: dict[str, dict[str, str]] = {
+    "Stone Age": {
+        "statue": "Stone Monolith",
+        "hospital": "Shaman Tent",
+        "fountain": "Watering Hole",
+        "library": "Stone Circle",
+    },
+    "Bronze & Iron Age": {
+        "statue": "Sun Obelisk",
+        "hospital": "Healing Temple",
+        "fountain": "Stone Well",
+        "library": "Grand Granary",
+    },
+    "Medieval & Renaissance": {
+        "statue": "Great Statue",
+        "hospital": "Grand Hospital",
+        "fountain": "Great Fountain",
+        "library": "Grand Library",
+    },
+    "Industrial & Modern": {
+        "statue": "Bronze Statue",
+        "hospital": "Metro Hospital",
+        "fountain": "Civic Fountain",
+        "library": "Grand Library",
+    },
+    "Space Age": {
+        "statue": "Star Obelisk",
+        "hospital": "Bio-Med Dome",
+        "fountain": "Hydro Fountain",
+        "library": "Quantum Archive",
+    },
+}
+
+BUILDING_SPOKEN_BY_ERA: dict[str, dict[int, str]] = {
+    "Stone Age": {1: "hide tent", 2: "mud hut", 3: "longhouse", 4: "stone watchtower"},
+    "Bronze & Iron Age": {1: "clay hut", 2: "clay house", 3: "courtyard manor", 4: "obelisk tower"},
+    "Medieval & Renaissance": {1: "cottage", 2: "timber house", 3: "manor", 4: "stone tower"},
+    "Industrial & Modern": {1: "brick cottage", 2: "townhouse", 3: "manor", 4: "brick tower"},
+    "Space Age": {1: "biodome", 2: "solar villa", 3: "arcology", 4: "glass spire"},
+}
+
+
+def _monument_titles_for_era(era: str) -> dict[str, str]:
+    return MONUMENT_TITLES_BY_ERA.get(era) or MONUMENT_TITLES_BY_ERA["Medieval & Renaissance"]
+
+
+def _building_spoken_label(era: str, level: int) -> str:
+    table = BUILDING_SPOKEN_BY_ERA.get(era) or BUILDING_SPOKEN_BY_ERA["Medieval & Renaissance"]
+    return table.get(max(1, min(4, int(level))), "home")
+
 
 DISTRICT_SPOTS: list[tuple[int, int]] = [
     (660, 920),
@@ -317,13 +368,14 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
                 continue
             c["dynasty_gen"] = int(c.get("dynasty_gen", 1)) + 1
 
-    # Top 3 commentators -> unlock/update permanent plaza landmarks.
+    # Top 3 commentators -> unlock/update permanent era-accurate plaza landmarks.
     ranked = rank_citizens(citizens)
     monuments: list[dict[str, Any]] = state.setdefault("monuments", [])
+    m_titles = _monument_titles_for_era(era)
     top3_slots = [
-        ("top_1", "Great Statue", "statue", PLAZA_X, PLAZA_Y - 195),
-        ("top_2", "Grand Hospital", "hospital", PLAZA_X + 205, PLAZA_Y),
-        ("top_3", "Great Fountain", "fountain", PLAZA_X - 205, PLAZA_Y),
+        ("top_1", m_titles["statue"], "statue", PLAZA_X, PLAZA_Y - 195),
+        ("top_2", m_titles["hospital"], "hospital", PLAZA_X + 205, PLAZA_Y),
+        ("top_3", m_titles["fountain"], "fountain", PLAZA_X - 205, PLAZA_Y),
     ]
     top3_summary: list[dict[str, Any]] = []
     for idx, (slot, base_label, kind, mx, my) in enumerate(top3_slots):
@@ -350,9 +402,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     existing_slots = {str(m.get("slot")) for m in monuments}
     for target, label, kind, mx, my in POP_MILESTONES:
         slot = f"pop_{target}"
+        era_label = m_titles.get(kind, label)
         if pop >= target and slot not in existing_slots:
-            _upsert_monument(monuments, slot, label, f"{pop} Citizens", mx, my, era, kind)
-            unlocked_milestones.append(label)
+            _upsert_monument(monuments, slot, era_label, f"{pop} Citizens", mx, my, era, kind)
+            unlocked_milestones.append(era_label)
 
     # Great Work: pick 1 active high-streak citizen (avoid repeating yesterday's honoree if possible).
     great_works: list[dict[str, Any]] = state.setdefault("great_works", [])
@@ -462,110 +515,132 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     next_id = int(state.get("next_citizen_id", 1))
     milestone = _next_milestone(pop)
 
-    # Build fast-paced 25–28s (~65–75 word) 4-beat voiceover script.
+    # Build high-retention 23–28s (~66–75 word) 4-beat voiceover script (natural TTS phrasing).
     new_list = list(events.get("new_citizens") or [])
     upgrades_list = list(events.get("upgrades") or [])
     referrals_list = list(events.get("referrals") or [])
 
-    year_spoken = format_year_spoken(year)
+    year_spoken = format_year_label(year)
+    mon1_base = _monument_titles_for_era(era)["statue"]
     if disaster is not None:
-        beat1 = f"Day {day}, {year_spoken}: a {disaster['name']} strikes our {era} city!"
+        beat1 = f"A {disaster['name']} just slammed into {pop} commenters, and inactive homes are crumbling!"
     elif era_changed:
-        beat1 = f"Day {day}, {year_spoken}: we entered the {era} with {pop} citizens!"
+        beat1 = f"We just jumped into the {era}, and {pop} commenters unlocked brand new tech!"
+    elif new_list and top3_summary:
+        leader = top3_summary[0]
+        if day == 1:
+            beat1 = f"{len(new_list)} commenters just spawned in {year_spoken}, and {leader['display_name']} already took over the tribe!"
+        else:
+            beat1 = f"{pop} commenters rule {year_spoken}, and {leader['display_name']} is holding the crown!"
     elif top3_summary:
         leader = top3_summary[0]
-        beat1 = f"Day {day}, {year_spoken}: {leader['display_name']} leads {pop} citizens in the {era}!"
+        beat1 = f"{pop} commenters survive {year_spoken}, with {leader['display_name']} leading the entire tribe!"
     else:
-        beat1 = f"Day {day}, {year_spoken}: the {era} begins, awaiting our very first founder!"
+        beat1 = f"This empty valley starts in {year_spoken}, and your comment spawns the very first tribe!"
 
-    # Beat 2: New citizens & upgrades (spotlight 3 specific names + dynasty gens).
-    spot_names: list[str] = []
-    for n in new_list[:3]:
-        ck = n.get("key")
-        cobj = citizens.get(ck, {})
-        gen = int(cobj.get("dynasty_gen", 1))
-        spot_names.append(f"{n['display_name']} Gen {gen}")
+    # Beat 2: New citizens & upgrades (natural spoken names; Gen badges shown visually on tags).
+    spot_names = [str(n["display_name"]) for n in new_list[:3]]
     if new_list and upgrades_list:
         up_top = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0]
+        up_kind = _building_spoken_label(era, int(up_top.get("to_level", 1)))
         beat2 = (
-            f"{len(new_list)} joined today, including {_join_names(spot_names)}. "
-            f"{len(upgrades_list)} homes upgraded, led by {up_top['display_name']}'s level {up_top['to_level']} "
-            f"{up_top['building_name'].split()[-1]}!"
+            f"Welcome {_join_names(spot_names)}! "
+            f"{len(upgrades_list)} homes upgraded fast, led by {up_top['display_name']}'s level {up_top['to_level']} {up_kind}."
         )
     elif new_list:
-        beat2 = f"{len(new_list)} new citizens joined today, welcoming {_join_names(spot_names)} to our village!"
+        beat2 = f"Welcome {_join_names(spot_names)}! {len(new_list)} brand new huts just popped up around the fire."
     elif upgrades_list:
         up_top = upgrades_list[0]
-        beat2 = f"{len(upgrades_list)} homes upgraded today, raising {up_top['building_name']} to level {up_top['to_level']}!"
+        up_kind = _building_spoken_label(era, int(up_top.get("to_level", 1)))
+        beat2 = f"{len(upgrades_list)} homes upgraded fast, led by {up_top['display_name']}'s level {up_top['to_level']} {up_kind}."
     else:
-        beat2 = "The plaza bonfire is lit, with starter huts ready for our very first founding dynasty."
+        beat2 = "The campfire burns bright, with open plots waiting right beside the river."
 
     # Beat 3: Great Work / Top 3 Monument / Winning Vote.
     if great_work and vote_result and top3_summary:
         beat3 = (
-            f"Hero {great_work['display_name']} {great_work['achievement']}! "
-            f"{vote_result['winner'].lstrip('#')} won, building {vote_result['district_name']}, "
-            f"while {top3_summary[0]['display_name']} claimed the Great Statue."
+            f"Hero {great_work['display_name']} {great_work['achievement']}, claiming the {mon1_base}! "
+            f"{vote_result['winner'].lstrip('#').title()} won the vote to build our {vote_result['district_name']}."
         )
     elif great_work and top3_summary:
         beat3 = (
             f"Hero {great_work['display_name']} {great_work['achievement']}, "
-            f"while {top3_summary[0]['display_name']} claims the permanent Great Statue."
+            f"and claimed the permanent {mon1_base} in the plaza!"
         )
     elif vote_result:
         beat3 = (
-            f"{vote_result['winner'].lstrip('#')} won {vote_result['winner_votes']} to "
-            f"{vote_result['loser_votes']}, unlocking {vote_result['district_name']}!"
+            f"{vote_result['winner'].lstrip('#').title()} won {vote_result['winner_votes']} to "
+            f"{vote_result['loser_votes']}, unlocking our {vote_result['district_name']}!"
         )
     else:
-        beat3 = "Top three commentators earn permanent statues, hospitals, and fountains remembered to the Space Age."
+        beat3 = f"Top three commenters earn permanent landmarks like the {mon1_base}, remembered all the way to space!"
 
     # Beat 4: CTA.
-    opt_a_spoken = next_vote["option_a"].lstrip("#")
-    opt_b_spoken = next_vote["option_b"].lstrip("#")
+    opt_a_spoken = next_vote["option_a"].lstrip("#").title()
+    opt_b_spoken = next_vote["option_b"].lstrip("#").title()
     beat4 = (
-        f"Citizen {next_id} is open! Vote {opt_a_spoken} or {opt_b_spoken}, "
-        f"or comment invited by at Name for 50 bonus gold."
+        f"Citizen {next_id} is open right now! "
+        f"Comment {opt_a_spoken} or {opt_b_spoken}, or say invited by at Name for 50 bonus gold."
     )
 
     script = f"{beat1} {beat2} {beat3} {beat4}"
 
-    # Build smooth 6-waypoint cinematic camera choreography targeting distinct city areas.
+    # Build smooth 6-waypoint cinematic camera choreography with punchy dynamic event toasts
+    # (never repeating the top HUD date/era bar).
     upgrade_focus_item = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0] if upgrades_list else None
     up_id = int(upgrade_focus_item["id"]) if upgrade_focus_item else -1
     spawn_pick = next((n for n in new_list if int(n["id"]) != up_id), new_list[0] if new_list else None)
+    spawn_id = int(spawn_pick["id"]) if spawn_pick else -1
     spawn_focus = (int(spawn_pick["x"]), int(spawn_pick["y"]), str(spawn_pick["display_name"])) if spawn_pick else (PLAZA_X + 260, PLAZA_Y - 190, "Starter Plots")
-    upgrade_focus = (int(upgrade_focus_item["x"]), int(upgrade_focus_item["y"]), f"LVL {upgrade_focus_item['to_level']} • {upgrade_focus_item['display_name']}") if upgrade_focus_item else (PLAZA_X - 240, PLAZA_Y + 150, "Village Plots")
-    if great_work and int(great_work["citizen_id"]) != up_id:
-        gw_focus = (int(great_work["x"]), int(great_work["y"]), f"{great_work['display_name']}: {great_work['achievement'].title()}")
-    elif top3_summary:
-        gw_focus = (int(top3_summary[0]["x"]), int(top3_summary[0]["y"]), f"GREAT STATUE • {top3_summary[0]['display_name'].upper()}")
+    upgrade_focus = (int(upgrade_focus_item["x"]), int(upgrade_focus_item["y"])) if upgrade_focus_item else (PLAZA_X - 240, PLAZA_Y + 150)
+
+    if top3_summary:
+        gw_target = (int(top3_summary[0]["x"]), int(top3_summary[0]["y"]))
+    elif great_work:
+        gw_target = (int(great_work["x"]), int(great_work["y"]))
     else:
-        gw_focus = (PLAZA_X, PLAZA_Y - 195, "Great Statue Plot")
-    mon_focus = (
-        (int(vote_result["x"]), int(vote_result["y"]), f"{vote_result['winner']} WON • {vote_result['district_name'].upper()}")
-        if vote_result
-        else (PLAZA_X, PLAZA_Y - 170, f"#1 {top3_summary[0]['display_name'].upper()}" if top3_summary else "PLAZA MONUMENTS")
+        gw_target = (PLAZA_X, PLAZA_Y - 195)
+
+    mon_target = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 205, PLAZA_Y)
+
+    if disaster:
+        hook_toast, hook_icon = f"{disaster['name'].upper()} STRIKES!", "bolt"
+    elif era_changed:
+        hook_toast, hook_icon = f"UNLOCKED: {era.upper()}!", "star"
+    elif top3_summary:
+        hook_toast, hook_icon = f"{top3_summary[0]['display_name'].upper()} LEADS THE TRIBE!", "crown"
+    else:
+        hook_toast, hook_icon = "NEW CIVILIZATION BEGINS!", "flame"
+
+    spawn_toast = f"+{len(new_list)} NEW CITIZENS SPAWNED!" if new_list else "OPEN FOUNDER PLOTS!"
+    upgrade_toast = f"{len(upgrades_list)} HOMES UPGRADED!" if upgrades_list else "GROWING VILLAGE!"
+    gw_toast = (
+        f"{great_work['display_name'].upper()} {great_work['achievement'].upper()}!"
+        if great_work else f"CLAIM THE {mon1_base.upper()}!"
+    )[:34]
+    vote_toast = (
+        f"{vote_result['winner']} WON THE VOTE!"
+        if vote_result else f"VOTE {next_vote['option_a']} OR {next_vote['option_b']}!"
     )
 
-    hook_callout = f"DISASTER: {disaster['name'].upper()}" if disaster else (f"NEW ERA: {era.upper()}" if era_changed else f"DAY {day} • {format_year_label(year)}")
     waypoints = [
-        {"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 30, "zoom": 1.18, "callout": hook_callout, "beat": "hook"},
-        {"t_start": 4.2, "t_end": 9.2, "target_x": spawn_focus[0], "target_y": spawn_focus[1], "zoom": 1.92, "callout": f"+{len(new_list)} NEW CITIZENS" if new_list else "OPEN FOUNDER PLOTS", "beat": "spawn"},
-        {"t_start": 9.2, "t_end": 14.2, "target_x": upgrade_focus[0], "target_y": upgrade_focus[1], "zoom": 2.02, "callout": upgrade_focus[2].upper(), "beat": "upgrade"},
-        {"t_start": 14.2, "t_end": 18.4, "target_x": gw_focus[0], "target_y": gw_focus[1], "zoom": 1.88, "callout": gw_focus[2][:32].upper() if gw_focus[2].startswith("GREAT STATUE") else f"GREAT WORK • {gw_focus[2][:26].upper()}", "beat": "great_work"},
-        {"t_start": 18.4, "t_end": 22.2, "target_x": mon_focus[0], "target_y": mon_focus[1], "zoom": 1.65, "callout": mon_focus[2][:32].upper(), "beat": "monument"},
-        {"t_start": 22.2, "t_end": 27.5, "target_x": PLAZA_X, "target_y": PLAZA_Y + 40, "zoom": 0.96, "callout": f"CITIZEN #{next_id} IS OPEN!", "beat": "cta"},
+        {"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 25, "zoom": 1.15, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
+        {"t_start": 4.2, "t_end": 8.6, "target_x": spawn_focus[0], "target_y": spawn_focus[1], "zoom": 1.90, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id},
+        {"t_start": 8.6, "t_end": 13.4, "target_x": upgrade_focus[0], "target_y": upgrade_focus[1], "zoom": 2.02, "callout": upgrade_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id},
+        {"t_start": 13.4, "t_end": 17.6, "target_x": gw_target[0], "target_y": gw_target[1], "zoom": 1.84, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": int(great_work["citizen_id"]) if great_work else -1},
+        {"t_start": 17.6, "t_end": 21.4, "target_x": mon_target[0], "target_y": mon_target[1], "zoom": 1.66, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
+        {"t_start": 21.4, "t_end": 26.5, "target_x": PLAZA_X, "target_y": PLAZA_Y + 35, "zoom": 0.96, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
     ]
 
     sfx_cues = [
-        {"sfx": "disaster_rumble.wav" if disaster else "whoosh.wav", "t_norm": 0.01, "volume": 0.42 if disaster else 0.28},
-        {"sfx": "pop.wav", "t_norm": 0.16, "volume": 0.36},
-        {"sfx": "whoosh.wav", "t_norm": 0.33, "volume": 0.24},
-        {"sfx": "level_up.wav" if upgrades_list else "pop.wav", "t_norm": 0.37, "volume": 0.36},
-        {"sfx": "level_up.wav", "t_norm": 0.54, "volume": 0.38},
-        {"sfx": "whoosh.wav", "t_norm": 0.69, "volume": 0.24},
-        {"sfx": "pop.wav", "t_norm": 0.83, "volume": 0.34},
+        {"sfx": "disaster_rumble.wav" if disaster else "whoosh.wav", "t_norm": 0.01, "volume": 0.34 if disaster else 0.20},
+        {"sfx": "whoosh.wav", "t_norm": 0.16, "volume": 0.18},
+        {"sfx": "pop.wav", "t_norm": 0.18, "volume": 0.28},
+        {"sfx": "whoosh.wav", "t_norm": 0.32, "volume": 0.18},
+        {"sfx": "level_up.wav" if upgrades_list else "pop.wav", "t_norm": 0.35, "volume": 0.28},
+        {"sfx": "level_up.wav", "t_norm": 0.52, "volume": 0.30},
+        {"sfx": "whoosh.wav", "t_norm": 0.67, "volume": 0.18},
+        {"sfx": "pop.wav", "t_norm": 0.81, "volume": 0.26},
     ]
 
     # Publishing copy (YouTube Shorts + Instagram Reels).
@@ -574,7 +649,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif era_changed:
         title = f"Day {day}: We Reached the {era}! #Shorts"
     elif pop > 0:
-        title = f"Day {day}: {pop} Comments Built This {era} City #Shorts"
+        title = f"Day {day}: {pop} Comments Built This {era} Tribe #Shorts"
     else:
         title = f"Day {day}: Comment to Build a Civilization! #Shorts"
     title = title[:98]
@@ -602,6 +677,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         + [int(t["id"]) for t in top3_summary]
         + ([int(great_work["citizen_id"])] if great_work else [])
     ))
+    upgraded_levels = {
+        str(int(u["id"])): {"from": int(u.get("from_level", 1)), "to": int(u.get("to_level", 2))}
+        for u in upgrades_list
+    }
 
     return {
         "day": day,
@@ -619,6 +698,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "sfx_cues": sfx_cues,
         "new_citizen_ids": [int(n["id"]) for n in new_list],
         "upgraded_citizen_ids": [int(u["id"]) for u in upgrades_list],
+        "upgraded_levels": upgraded_levels,
         "spotlight_citizen_ids": spotlight_ids,
         "top3": top3_summary,
         "great_work": great_work,

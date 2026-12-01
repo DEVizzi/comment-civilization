@@ -182,6 +182,45 @@ class TestCommentCivilization(unittest.TestCase):
         leaked = "https://api.telegram.org/bot123456789:AAFakeSecretTokenValue1234567890/sendVideo"
         self.assertNotIn("AAFakeSecretTokenValue", publish._redact(leaked))
 
+    def test_stone_age_era_names_and_high_retention_hook(self):
+        state = _fresh_day0_state()
+        events = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        plan = sim_engine.simulate_day(state, events)
+        # Hook opens with curiosity/stakes, not a dry "Day 1, ..." lecture; no clunky "Gen 2" in spoken script.
+        self.assertFalse(plan["script"].startswith("Day 1"))
+        self.assertNotIn("Gen 2", plan["script"])
+        self.assertIn("Rahul, Maya, and Kaito", plan["script"])
+        # Stone Age monuments & vote districts use era-accurate names (no modern hospital/fountain/windmill).
+        mon_names = " | ".join(m["name"] for m in state["monuments"])
+        self.assertIn("Stone Monolith of Rahul", mon_names)
+        self.assertIn("Shaman Tent of Kaito", mon_names)
+        self.assertIn("Watering Hole of Maya", mon_names)
+        self.assertIn("Stone Circle", mon_names)
+        self.assertEqual(plan["vote_result"]["district_name"], "Berry & Grain Patch")
+        # Event toast banner does not repeat the date/era bar.
+        self.assertNotIn("9,300 BC", plan["waypoints"][0]["callout"])
+        self.assertIn("1", plan["upgraded_levels"])
+
+    def test_phrase_aware_caption_chunking_and_pop_scale(self):
+        try:
+            import render_video
+        except ImportError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+        raw = "Welcome Rahul, Maya, and Kaito! 8 homes upgraded fast. Hero Rahul tamed fire!"
+        # Simulate edge-tts WordBoundary tokens with punctuation stripped!
+        words = ["Welcome", "Rahul", "Maya", "and", "Kaito", "8", "homes", "upgraded", "fast", "Hero", "Rahul", "tamed", "fire"]
+        evs = [{"text": w, "start": i * 0.3, "end": i * 0.3 + 0.25} for i, w in enumerate(words)]
+        chunks = render_video.build_caption_chunks(evs, raw_script=raw, max_words=3, max_chars=24)
+        texts = [" ".join(w["text"] for w in ch["words"]) for ch in chunks]
+        for t in texts:
+            self.assertFalse("Kaito" in t and "8" in t, f"Sentence boundary leaked into chunk: {t}")
+            self.assertFalse("fast" in t and "Hero" in t, f"Sentence boundary leaked into chunk: {t}")
+            self.assertFalse("Rahul" in t and "Maya" in t, f"Comma boundary leaked into chunk: {t}")
+            self.assertLessEqual(len(t.split()), 3)
+        self.assertAlmostEqual(render_video.pop_in_scale(0.0), 0.20, places=2)
+        self.assertAlmostEqual(render_video.pop_in_scale(0.24), 1.15, places=2)
+        self.assertAlmostEqual(render_video.pop_in_scale(0.40), 1.00, places=2)
+
     def test_sfx_assets_present_and_valid_wav(self):
         import wave
         for fname in ("pop.wav", "whoosh.wav", "level_up.wav", "disaster_rumble.wav"):
