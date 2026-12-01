@@ -1,10 +1,11 @@
-"""Unit tests covering Comment Civilization ingestion, simulation, publishing, and security rules."""
+"""Unit tests covering Comment Civilization ingestion, 7-day Cave Era, 49-day rollover, renderer & security."""
 from __future__ import annotations
 
 import contextlib
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -22,12 +23,18 @@ import sim_engine
 
 def _fresh_day0_state() -> dict:
     return {
+        "season": 1,
+        "season_name": "Earth",
         "day": 0,
+        "era_index": 0,
         "year": -10000,
-        "era": "Stone Age",
+        "era": "Cave Era",
         "total_population": 0,
         "next_citizen_id": 1,
         "dynasty_year_bank": 0,
+        "unlocked_techs": [],
+        "hall_of_fame": [],
+        "day1_snapshot_path": "state/snapshots/s1_day1.png",
         "active_vote": {
             "prompt": "Comment #FARM or #FORT",
             "option_a": "#FARM",
@@ -45,7 +52,30 @@ def _fresh_day0_state() -> dict:
     }
 
 
+def _assert_natural_tts_script(tc: unittest.TestCase, script: str, label: str) -> None:
+    tc.assertNotIn("@", script, f"Raw '@' leaked into spoken TTS script ({label}): {script}")
+    tc.assertIsNone(
+        re.search(r"\bat\s+name\b", script, re.IGNORECASE),
+        f"Spoken 'at name' TTS bug found ({label}): {script}",
+    )
+
+
 class TestCommentCivilization(unittest.TestCase):
+    def test_repo_world_state_clean_season1_day0(self):
+        st_path = ROOT_DIR / "state" / "world_state.json"
+        data = json.loads(st_path.read_text(encoding="utf-8"))
+        self.assertEqual(data["season"], 1)
+        self.assertEqual(data["season_name"], "Earth")
+        self.assertEqual(data["day"], 0)
+        self.assertEqual(data["era_index"], 0)
+        self.assertEqual(data["era"], "Cave Era")
+        self.assertEqual(data["unlocked_techs"], [])
+        self.assertEqual(data["hall_of_fame"], [])
+        self.assertEqual(data["day1_snapshot_path"], "state/snapshots/s1_day1.png")
+        self.assertEqual(data["citizens"], {})
+        self.assertEqual(data["monuments"], [])
+        self.assertEqual(data["districts"], [])
+
     def test_sanitize_display_name_and_spam_filter(self):
         self.assertEqual(fetch_comments.sanitize_display_name("@Ráhül_99!!! ExtraLongName", 1), "Rahul99 ExtraL")
         self.assertLessEqual(len(fetch_comments.sanitize_display_name("VeryLongUsername123456789", 2)), 14)
@@ -57,11 +87,10 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertTrue(fetch_comments.is_spam_or_empty("aaaaaaaaaaaaaaa"))
         self.assertFalse(fetch_comments.is_spam_or_empty("Count me in! #FARM invited by @Rahul"))
 
-    def test_mock_ingest_dedupe_referrals_upgrades_and_votes(self):
+    def test_mock_ingest_dedupe_referrals_og_prestige_and_votes(self):
         state = _fresh_day0_state()
         mock = fetch_comments.build_mock_comments(state)
         self.assertEqual(len(mock), 15)
-        # Append a duplicate user comment on the same video and a spam link.
         mock.append(dict(mock[0]))
         mock.append({
             "platform": "yt", "user_id": "UC_spam", "display_name": "SpamBot",
@@ -77,18 +106,19 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(state["total_population"], 13)
         self.assertEqual(state["next_citizen_id"], 14)
 
-        # Rahul received 2 referrals (+100g) + 1 returning comment (+10g) = 110g -> Tower (level 4)!
         rahul = state["citizens"]["yt:UC_rahul_01"]
         self.assertEqual(rahul["gold"], 110)
         self.assertEqual(rahul["building_level"], 4)
         self.assertEqual(rahul["referrals_count"], 2)
         self.assertEqual(rahul["streak"], 2)
+        self.assertTrue(rahul["is_og"])
+        self.assertEqual(rahul["seasons_survived"], 1)
+        self.assertIn("S1 OG", rahul["legacy_badges"])
 
-        # Votes: 1 vote per unique user (13 voters total).
         self.assertEqual(state["active_vote"]["votes_a"] + state["active_vote"]["votes_b"], 13)
         self.assertGreater(state["active_vote"]["votes_a"], state["active_vote"]["votes_b"])
 
-        # Re-running the same exact batch is fully idempotent (0 new, 0 returning).
+        # Re-running the same exact batch is fully idempotent.
         events_dup = fetch_comments.process_comments(state, mock)
         self.assertEqual(len(events_dup["new_citizens"]), 0)
         self.assertEqual(len(events_dup["returning_citizens"]), 0)
@@ -104,47 +134,177 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(len(coords), 40)
         for i, (x1, y1) in enumerate(coords):
             self.assertLess(y1, fetch_comments.river_center_y(x1) - 150)
+            # Clear of cave, top_1 shifted monument, and Season 2 emperor landing pad.
+            self.assertGreaterEqual((x1 - 1200) ** 2 + (y1 - 895) ** 2, 64 * 64)
+            self.assertGreaterEqual((x1 - 1200) ** 2 + (y1 - 1075) ** 2, 64 * 64)
             for x2, y2 in coords[i + 1:]:
                 self.assertGreaterEqual((x1 - x2) ** 2 + (y1 - y2) ** 2, 100 * 100)
 
-    def test_simulation_era_scaling_monuments_votes_and_day7_disaster(self):
-        self.assertEqual(sim_engine.era_for_day(1), ("Stone Age", 700))
-        self.assertEqual(sim_engine.era_for_day(11), ("Bronze & Iron Age", 175))
-        self.assertEqual(sim_engine.era_for_day(31), ("Medieval & Renaissance", 50))
-        self.assertEqual(sim_engine.era_for_day(56), ("Industrial & Modern", 9))
-        self.assertEqual(sim_engine.era_for_day(86), ("Space Age", 100))
+    def test_seven_day_cave_era_progression_and_original_cave(self):
+        # Verify 7-era x 7-day mapping
+        self.assertEqual(sim_engine.era_for_day(1)[0], "Cave Era")
+        self.assertEqual(sim_engine.era_for_day(7)[0], "Cave Era")
+        self.assertEqual(sim_engine.era_for_day(8)[0], "Bronze Age")
+        self.assertEqual(sim_engine.era_for_day(15)[0], "Classical Age")
+        self.assertEqual(sim_engine.era_for_day(22)[0], "Medieval Age")
+        self.assertEqual(sim_engine.era_for_day(29)[0], "Industrial Age")
+        self.assertEqual(sim_engine.era_for_day(36)[0], "Modern Age")
+        self.assertEqual(sim_engine.era_for_day(43)[0], "Space Age")
+        self.assertEqual(sim_engine.era_for_day(49)[0], "Space Age")
 
         state = _fresh_day0_state()
-        events = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
-        plan = sim_engine.simulate_day(state, events)
-        self.assertEqual(plan["day"], 1)
-        self.assertEqual(plan["year"], -9300)
-        self.assertEqual(plan["era"], "Stone Age")
-        self.assertIsNotNone(plan["great_work"])
-        self.assertIsNotNone(plan["vote_result"])
-        self.assertEqual(plan["vote_result"]["winner"], "#FARM")
+
+        # Day 1: bare cave — NO monuments, NO vote districts, NO fire/clothes/huts!
+        ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p1 = sim_engine.simulate_day(state, ev1)
+        self.assertEqual(p1["season"], 1)
+        self.assertEqual(p1["season_name"], "Earth")
+        self.assertEqual(p1["day"], 1)
+        self.assertEqual(p1["era"], "Cave Era")
+        self.assertEqual(p1["era_index"], 0)
+        self.assertEqual(p1["unlocked_techs"], ["cave"])
+        self.assertEqual(state["monuments"], [])
+        self.assertEqual(state["districts"], [])
+        self.assertEqual(len(p1["waypoints"]), 6)
+        self.assertGreaterEqual(p1["word_count"], 40)
+        self.assertLessEqual(p1["word_count"], 105)
+        self.assertFalse(p1["script"].startswith("Day 1,"))
+        self.assertNotIn("Gen 2", p1["script"])
+        _assert_natural_tts_script(self, p1["script"], "Day 1")
+
+        # Day 2: fire unlocked, still no huts/monuments/districts
+        ev2 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p2 = sim_engine.simulate_day(state, ev2)
+        self.assertEqual(p2["day"], 2)
+        self.assertIn("fire", p2["unlocked_techs"])
+        self.assertNotIn("huts", p2["unlocked_techs"])
+        self.assertEqual(state["monuments"], [])
+        self.assertEqual(state["districts"], [])
+        _assert_natural_tts_script(self, p2["script"], "Day 2")
+
+        # Day 3: clothes unlocked, still no huts/monuments
+        ev3 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p3 = sim_engine.simulate_day(state, ev3)
+        self.assertEqual(p3["day"], 3)
+        self.assertIn("clothes", p3["unlocked_techs"])
+        self.assertEqual(state["monuments"], [])
+        _assert_natural_tts_script(self, p3["script"], "Day 3")
+
+        # Day 4: huts + monuments + vote district unlock!
+        ev4 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p4 = sim_engine.simulate_day(state, ev4)
+        self.assertEqual(p4["day"], 4)
+        self.assertIn("huts", p4["unlocked_techs"])
+        self.assertGreaterEqual(len(state["monuments"]), 3)
         self.assertEqual(len(state["districts"]), 1)
-        self.assertEqual(len(plan["top3"]), 3)
-        self.assertEqual(len(plan["waypoints"]), 6)
-        self.assertGreaterEqual(plan["word_count"], 50)
-        self.assertLessEqual(plan["word_count"], 95)
-        self.assertEqual(state["citizens"]["yt:UC_rahul_01"]["dynasty_gen"], 2)
+        mon_names = " | ".join(m["name"] for m in state["monuments"])
+        self.assertIn("Stone Monolith of", mon_names)
+        self.assertIn("Berry & Grain Patch", p4["vote_result"]["district_name"])
+        _assert_natural_tts_script(self, p4["script"], "Day 4")
 
-        # Simulate Day 14 disaster: inactive citizen (>=10 days) becomes ruined, active gets Hero badge.
-        state["day"] = 13
-        state["citizens"]["yt:UC_noah_09"]["last_seen_day"] = 1
-        state["citizens"]["yt:UC_rahul_01"]["last_seen_day"] = 14
-        plan14 = sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
-        self.assertIsNotNone(plan14["disaster"])
-        self.assertEqual(state["citizens"]["yt:UC_noah_09"]["status"], "ruined")
-        self.assertEqual(state["citizens"]["yt:UC_rahul_01"]["hero_badges"], 1)
+        # Day 5: wooden wheel unlocked + +15 bonus gold to active citizens!
+        gold_before = state["citizens"]["yt:UC_rahul_01"]["gold"]
+        p5 = sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
+        self.assertEqual(p5["day"], 5)
+        self.assertIn("wheel", p5["unlocked_techs"])
+        self.assertEqual(state["citizens"]["yt:UC_rahul_01"]["gold"], gold_before + 15)
+        _assert_natural_tts_script(self, p5["script"], "Day 5")
 
-        # Returning comment restores ruined citizen back to active.
-        fetch_comments.process_comments(state, [{
-            "platform": "yt", "user_id": "UC_noah_09", "display_name": "Noah",
-            "video_key": "yt:v_restore", "text": "I am back!",
+        # Day 6: tools + Ice Age Warning banner!
+        p6 = sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
+        self.assertEqual(p6["day"], 6)
+        self.assertIn("tools", p6["unlocked_techs"])
+        self.assertTrue(p6["is_ice_age_warning"])
+        self.assertIsNone(p6["disaster"])
+        _assert_natural_tts_script(self, p6["script"], "Day 6")
+
+        # Day 7: Ice Age disaster + permanent THE ORIGINAL CAVE monument preserved!
+        p7 = sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
+        self.assertEqual(p7["day"], 7)
+        self.assertIsNotNone(p7["disaster"])
+        orig_cave = [m for m in state["monuments"] if m.get("kind") == "original_cave"]
+        self.assertEqual(len(orig_cave), 1)
+        self.assertEqual(orig_cave[0]["name"], "THE ORIGINAL CAVE")
+        self.assertEqual((orig_cave[0]["x"], orig_cave[0]["y"]), (sim_engine.CAVE_X, sim_engine.CAVE_Y))
+        _assert_natural_tts_script(self, p7["script"], "Day 7")
+
+        # Day 8: evolves to Bronze Age, citizen joining on Day 8 is NOT OG, original cave stays!
+        ev8 = fetch_comments.process_comments(state, [{
+            "platform": "yt", "user_id": "UC_late_01", "display_name": "LateJoiner",
+            "video_key": "yt:v_day8", "text": "#FARM",
         }])
-        self.assertEqual(state["citizens"]["yt:UC_noah_09"]["status"], "active")
+        p8 = sim_engine.simulate_day(state, ev8)
+        self.assertEqual(p8["day"], 8)
+        self.assertEqual(p8["era"], "Bronze Age")
+        self.assertEqual(p8["era_index"], 1)
+        self.assertFalse(state["citizens"]["yt:UC_late_01"]["is_og"])
+        self.assertTrue(any(m.get("kind") == "original_cave" for m in state["monuments"]))
+        _assert_natural_tts_script(self, p8["script"], "Day 8")
+
+    def test_full_49_day_season_plague_finale_and_mars_rollover(self):
+        state = _fresh_day0_state()
+        ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        sim_engine.simulate_day(state, ev1)
+
+        saw_plague = False
+        saw_finale = False
+        for d in range(2, 50):
+            # Keep Rahul & Maya active in the final week so they become Season 2 Founders
+            active_today = ["yt:UC_rahul_01", "yt:UC_maya_02"] if d >= 44 else ["yt:UC_rahul_01"]
+            for k in active_today:
+                state["citizens"][k]["last_seen_day"] = d
+                state["citizens"][k]["status"] = "active"
+            plan = sim_engine.simulate_day(state, {"commenters_today": active_today})
+            _assert_natural_tts_script(self, plan["script"], f"S1 Day {d}")
+            if d == 27:
+                self.assertTrue(plan["is_plague_crisis"])
+                self.assertIsNotNone(plan["disaster"])
+                saw_plague = True
+            if d == 49:
+                self.assertTrue(plan["is_season_finale"])
+                self.assertEqual(plan["era"], "Space Age")
+                self.assertEqual(plan["era_index"], 6)
+                saw_finale = True
+
+        self.assertTrue(saw_plague)
+        self.assertTrue(saw_finale)
+        # Original cave is STILL preserved on Day 49 in the Space Age!
+        self.assertTrue(any(m.get("kind") == "original_cave" for m in state["monuments"]))
+
+        # Running simulate_day() after Day 49 automatically rolls over to Season 2: Mars Colony!
+        p_s2_d1 = sim_engine.simulate_day(state, {})
+        self.assertIsNotNone(p_s2_d1["rollover"])
+        self.assertEqual(state["season"], 2)
+        self.assertEqual(state["season_name"], "Mars Colony")
+        self.assertEqual(state["day"], 1)
+        self.assertEqual(state["era_index"], 0)
+        self.assertEqual(state["era"], "Cave Era")
+        self.assertEqual(state["unlocked_techs"], ["crash_pod"])
+        self.assertEqual(state["day1_snapshot_path"], "state/snapshots/s2_day1.png")
+        self.assertEqual(state["districts"], [])
+        self.assertEqual(len(state["hall_of_fame"]), 1)
+        self.assertEqual(state["hall_of_fame"][0]["season"], 1)
+        self.assertEqual(len(state["hall_of_fame"][0]["top_3"]), 3)
+
+        # Founders carried over with incremented seasons_survived & permanent legacy badges!
+        rahul_s2 = state["citizens"]["yt:UC_rahul_01"]
+        self.assertEqual(rahul_s2["seasons_survived"], 2)
+        self.assertIn("S1 OG", rahul_s2["legacy_badges"])
+        self.assertIn("S1 EMPEROR", rahul_s2["legacy_badges"])
+        # Inactive Day 1 citizens were NOT carried over as active final-week founders.
+        self.assertNotIn("yt:UC_noah_09", state["citizens"])
+        # Emperor's Landing Pad monument created automatically!
+        landing = [m for m in state["monuments"] if m.get("kind") == "landing_pad"]
+        self.assertEqual(len(landing), 1)
+        self.assertIn("Landing Pad", landing[0]["name"])
+        _assert_natural_tts_script(self, p_s2_d1["script"], "S2 Day 1")
+
+        # Verify all 5 seasonal biomes cycle cleanly
+        names = [sim_engine.biome_for_season(s)[0] for s in range(1, 7)]
+        self.assertEqual(
+            names,
+            ["Earth", "Mars Colony", "Ocean World", "Frostpunk Ice Age", "Sky Islands", "Earth"],
+        )
 
     def test_instagram_fetch_graceful_when_unconfigured(self):
         buf = io.StringIO()
@@ -161,8 +321,8 @@ class TestCommentCivilization(unittest.TestCase):
             vid_p = tdir / "short.mp4"
             st_p.write_text(json.dumps(_fresh_day0_state()), encoding="utf-8")
             pl_p.write_text(json.dumps({
-                "day": 1, "year_label": "9,300 BC", "era": "Stone Age",
-                "title": "Day 1 Test #Shorts", "youtube_description": "Desc",
+                "season": 1, "day": 1, "year_label": "9,050 BC", "era": "Cave Era",
+                "title": "S1 Day 1 Test #Shorts", "youtube_description": "Desc",
                 "instagram_caption": "Cap", "tags": ["commentciv"],
             }), encoding="utf-8")
             vid_p.write_bytes(b"fake-mp4")
@@ -182,24 +342,112 @@ class TestCommentCivilization(unittest.TestCase):
         leaked = "https://api.telegram.org/bot123456789:AAFakeSecretTokenValue1234567890/sendVideo"
         self.assertNotIn("AAFakeSecretTokenValue", publish._redact(leaked))
 
-    def test_stone_age_era_names_and_high_retention_hook(self):
+    def test_renderer_biomes_cave_stages_og_badges_bubbles_and_pip(self):
+        try:
+            import numpy as np
+            from PIL import Image, ImageDraw
+            import render_video as rv
+        except ImportError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+
+        # 1. Canonical 7-era mapping & 5-season biome palettes (including Mars green terraforming)
+        self.assertEqual(rv._canonical_era("Cave Era"), "Stone Age")
+        self.assertEqual(rv._canonical_era("Classical Age"), "Bronze & Iron Age")
+        self.assertEqual(rv._canonical_era("Modern Age"), "Industrial & Modern")
+        mars_e0 = rv._resolve_world_palette("Cave Era", "Mars Colony", 0)
+        mars_e6 = rv._resolve_world_palette("Space Age", "Mars Colony", 6)
+        self.assertGreater(mars_e0["grass_hi"][0], mars_e0["grass_hi"][1])  # Rusty red start
+        self.assertGreater(mars_e6["grass_hi"][1], mars_e0["grass_hi"][1])  # Greener terraformed finish
+
+        # 2. Speech bubbles scaled up 1.3x
+        self.assertAlmostEqual(rv.SPEECH_BUBBLE_SCALE, 1.3, places=2)
+        canvas = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (20, 30, 40))
+        d_ui = ImageDraw.Draw(canvas, "RGBA")
+        boxes: list[tuple[float, float, float, float]] = []
+        ok_b = rv._draw_micro_speech_bubble(d_ui, 540.0, 620.0, "flame", 1.0, 1.2, boxes)
+        self.assertTrue(ok_b)
+        bx0, by0, bx1, by1 = boxes[0]
+        self.assertGreater(bx1 - bx0, 46.0)  # 38 * (1.2*0.82) * 1.3 ≈ 48.6px
+
+        # 3. OG badge formatting & gold suffix pill label without clipping
+        self.assertEqual(rv._format_og_badge(True, ["S1 OG"], 1), "[OG]")
+        self.assertEqual(rv._format_og_badge(True, ["S1 OG", "S1 EMPEROR"], 2), "[S1 OG]")
+        self.assertEqual(rv._format_og_badge(False, [], 1), "")
+        tag_font = rv._load_font(18)
+        ok_p = rv._draw_pill_label(
+            d_ui, 1060.0, 720.0, "#1 VeryLongName14 • Gen 4", tag_font,
+            (14, 18, 24, 220), (255, 213, 79, 240), (255, 248, 220), boxes,
+            badge_text="[S1 OG]",
+        )
+        self.assertTrue(ok_p)
+        px0, _, px1, _ = boxes[-1]
+        self.assertGreaterEqual(px0, 22.0)
+        self.assertLessEqual(px1, rv.OUT_W - 22.0)
+
+        # 4. Bake Day 1 (bare cave), Day 2 (campfire), Day 4 (huts + snapshot PiP) & all extra biomes
         state = _fresh_day0_state()
-        events = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
-        plan = sim_engine.simulate_day(state, events)
-        # Hook opens with curiosity/stakes, not a dry "Day 1, ..." lecture; no clunky "Gen 2" in spoken script.
-        self.assertFalse(plan["script"].startswith("Day 1"))
-        self.assertNotIn("Gen 2", plan["script"])
-        self.assertIn("Rahul, Maya, and Kaito", plan["script"])
-        # Stone Age monuments & vote districts use era-accurate names (no modern hospital/fountain/windmill).
-        mon_names = " | ".join(m["name"] for m in state["monuments"])
-        self.assertIn("Stone Monolith of Rahul", mon_names)
-        self.assertIn("Shaman Tent of Kaito", mon_names)
-        self.assertIn("Watering Hole of Maya", mon_names)
-        self.assertIn("Stone Circle", mon_names)
-        self.assertEqual(plan["vote_result"]["district_name"], "Berry & Grain Patch")
-        # Event toast banner does not repeat the date/era bar.
-        self.assertNotIn("9,300 BC", plan["waypoints"][0]["callout"])
-        self.assertIn("1", plan["upgraded_levels"])
+        ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p1 = sim_engine.simulate_day(state, ev1)
+        w1 = rv.bake_world_canvas(state, dynamic_citizen_ids=set())
+        self.assertEqual(w1.size, (rv.WORLD_SIZE, rv.WORLD_SIZE))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tdir = Path(tmp)
+            snap_p = tdir / "s1_day1.png"
+            dummy_walkers = [{
+                "id": 1, "name": "Rahul", "gen": 1, "job": "Forager", "color": (76, 214, 114),
+                "skin": rv._CHIBI_SKIN_TONES[0], "hair_color": rv._CHIBI_HAIR_COLORS[0],
+                "hair_style": 1, "band_color": rv._CHIBI_BAND_COLORS[0], "outfit_idx": 0,
+                "hx": rv.CAVE_X + 20.0, "hy": rv.CAVE_Y + 95.0, "rank": 1, "is_veteran": True,
+                "cape_color": (232, 178, 42),
+            }]
+            pal1 = rv._resolve_world_palette(p1["era"], p1["season_name"], 0)
+            rv.save_day1_snapshot(w1, state, p1, pal1, dummy_walkers, snap_p)
+            self.assertTrue(snap_p.is_file())
+            with Image.open(snap_p) as simg:
+                self.assertEqual(simg.size, (360, 360))
+                # Verify PiP composites at t=0.5s and does NOT composite at t=2.0s
+                f_on = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (0, 0, 0))
+                f_off = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (0, 0, 0))
+                fonts = {"pip_label": rv._load_font(16), "timelapse_title": rv._load_font(20), "timelapse_sub": rv._load_font(14)}
+                rv._draw_day1_flashback_pip(f_on, simg, 0.5, fonts)
+                rv._draw_day1_flashback_pip(f_off, simg, 2.0, fonts)
+                self.assertGreater(int(np.asarray(f_on).sum()), 0)
+                self.assertEqual(int(np.asarray(f_off).sum()), 0)
+
+            tl_p = tdir / "s1_day01.png"
+            rv.save_timelapse_keyframe(
+                w1, state, p1, pal1, dummy_walkers, tl_p, fonts,
+                has_fire=False, has_clothes=False, has_props=False, has_huts=False,
+            )
+            with Image.open(tl_p) as timg:
+                self.assertEqual(timg.size, (540, 960))
+
+        # Advance to Day 2 (fire) and Day 4 (huts) and verify canvas visually evolves each milestone
+        sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
+        w2 = rv.bake_world_canvas(state, dynamic_citizen_ids=set())
+        self.assertGreater(float(np.mean(np.abs(np.asarray(w2, dtype=np.float32) - np.asarray(w1, dtype=np.float32)))), 0.05)
+
+        sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
+        p4 = sim_engine.simulate_day(state, fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state)))
+        w4 = rv.bake_world_canvas(state, dynamic_citizen_ids=set())
+        self.assertGreater(float(np.mean(np.abs(np.asarray(w4, dtype=np.float32) - np.asarray(w2, dtype=np.float32)))), 1.0)
+
+        # Verify caption chunks on Day 1 & Day 4 contain zero "BY AT NAME"
+        for tag, pl in (("day1", p1), ("day4", p4)):
+            words = re.findall(r"[A-Za-z0-9#']+", pl["script"])
+            evs = [{"text": w, "start": i * 0.25, "end": i * 0.25 + 0.2} for i, w in enumerate(words)]
+            chunks = rv.build_caption_chunks(evs, raw_script=pl["script"], max_words=3, max_chars=19)
+            joined = " ".join(" ".join(w["text"] for w in ch["words"]) for ch in chunks).upper()
+            self.assertNotIn("BY AT NAME", joined, f"Caption leak on {tag}: {joined}")
+            self.assertNotIn("AT NAME", joined, f"Caption leak on {tag}: {joined}")
+
+        # Verify all 4 non-Earth seasonal biomes bake without error
+        for s_idx, b_name in ((2, "Mars Colony"), (3, "Ocean World"), (4, "Frostpunk Ice Age"), (5, "Sky Islands")):
+            b_state = _fresh_day0_state()
+            b_state.update({"season": s_idx, "season_name": b_name, "day": 1, "era_index": 0, "era": "Cave Era"})
+            bw = rv.bake_world_canvas(b_state, dynamic_citizen_ids=set())
+            self.assertEqual(bw.size, (rv.WORLD_SIZE, rv.WORLD_SIZE))
 
     def test_phrase_aware_caption_chunking_and_pop_scale(self):
         try:
@@ -207,7 +455,6 @@ class TestCommentCivilization(unittest.TestCase):
         except ImportError:
             self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
         raw = "Welcome Rahul, Maya, and Kaito! 8 homes upgraded fast. Hero Rahul tamed fire!"
-        # Simulate edge-tts WordBoundary tokens with punctuation stripped!
         words = ["Welcome", "Rahul", "Maya", "and", "Kaito", "8", "homes", "upgraded", "fast", "Hero", "Rahul", "tamed", "fire"]
         evs = [{"text": w, "start": i * 0.3, "end": i * 0.3 + 0.25} for i, w in enumerate(words)]
         chunks = render_video.build_caption_chunks(evs, raw_script=raw, max_words=3, max_chars=24)

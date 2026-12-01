@@ -17,6 +17,11 @@ on:
         required: false
         type: boolean
         default: false
+      simulate_days:
+        description: "Dry-run preview only: simulate N sequential mock days (e.g. 1, 2, 4) before rendering"
+        required: false
+        type: number
+        default: 1
 
 permissions:
   contents: write
@@ -34,6 +39,7 @@ jobs:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && (inputs.dry_run == true || inputs.dry_run == 'true') && 'true' || 'false' }}
       USE_MOCK_COMMENTS: ${{ github.event_name == 'workflow_dispatch' && (inputs.use_mock_comments == true || inputs.use_mock_comments == 'true') && 'true' || 'false' }}
+      SIMULATE_DAYS: ${{ github.event_name == 'workflow_dispatch' && inputs.simulate_days || '1' }}
       YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
       YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
@@ -73,6 +79,48 @@ jobs:
 
       - name: Fetch comments
         run: |
+          if [ "$DRY_RUN" = "true" ] && [ "$USE_MOCK_COMMENTS" = "true" ] && [ "${SIMULATE_DAYS:-1}" -gt 1 ]; then
+            PRE_DAYS=$((SIMULATE_DAYS - 1))
+            for i in $(seq 1 "$PRE_DAYS"); do
+              echo "[PREVIEW] Pre-simulating mock step $i / $SIMULATE_DAYS..."
+              python scripts/fetch_comments.py --mock
+              python scripts/sim_engine.py
+              if [ "$i" -eq 1 ]; then
+                python - <<'PY'
+          import json, math, random, sys
+          from pathlib import Path
+          sys.path.insert(0, "scripts")
+          import render_video as rv
+          state = json.loads(Path("state/world_state.json").read_text(encoding="utf-8"))
+          plan = json.loads(Path("tmp/episode_plan.json").read_text(encoding="utf-8"))
+          if int(plan.get("day", 0)) == 1:
+              world = rv.bake_world_canvas(state, dynamic_citizen_ids=set())
+              pal = rv._resolve_world_palette(plan["era"], plan["season_name"], int(plan.get("era_index", 0)))
+              top3 = {int(t["id"]): int(t["rank"]) for t in (plan.get("top3") or [])}
+              walkers = []
+              for idx_c, c in enumerate(list(state["citizens"].values())[:25]):
+                  cid = int(c["id"])
+                  crng = random.Random(cid * 7919 + 13)
+                  ang = (idx_c * 2.39996 + 0.35) % (2.0 * math.pi)
+                  rr = 58.0 + (idx_c % 5) * 28.0
+                  walkers.append({
+                      "id": cid, "name": c["display_name"], "gen": int(c.get("dynasty_gen", 1)),
+                      "job": c.get("job", "Forager"), "color": rv.JOB_COLORS.get(c.get("job", "Forager"), (242, 186, 56)),
+                      "skin": rv._CHIBI_SKIN_TONES[crng.randrange(len(rv._CHIBI_SKIN_TONES))],
+                      "hair_color": rv._CHIBI_HAIR_COLORS[crng.randrange(len(rv._CHIBI_HAIR_COLORS))],
+                      "hair_style": crng.randrange(4), "band_color": rv._CHIBI_BAND_COLORS[crng.randrange(len(rv._CHIBI_BAND_COLORS))],
+                      "outfit_idx": crng.randrange(4),
+                      "hx": rv.CAVE_X + math.cos(ang) * rr * 1.22, "hy": rv.CAVE_Y + 118.0 + math.sin(ang) * rr * 0.72,
+                      "rank": top3.get(cid, 0), "is_veteran": top3.get(cid, 0) in (1, 2, 3),
+                      "cape_color": (232, 178, 42),
+                  })
+              snap_out = Path(plan["day1_snapshot_path"])
+              rv.save_day1_snapshot(world, state, plan, pal, walkers, snap_out)
+              print(f"[PREVIEW] Captured Day 1 flashback snapshot -> {snap_out}")
+          PY
+              fi
+            done
+          fi
           if [ "$USE_MOCK_COMMENTS" = "true" ]; then
             python scripts/fetch_comments.py --mock
           else
@@ -112,7 +160,10 @@ jobs:
           name: comment-civ-short
           path: |
             output/short.mp4
+            output/season_recap.mp4
             tmp/episode_plan.json
+            state/snapshots/*.png
+            state/timelapse/*.png
           retention-days: 3
           if-no-files-found: ignore
 
@@ -122,9 +173,12 @@ jobs:
           git config user.name "CommentCiv Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state/world_state.json
+          [ -d state/snapshots ] && git add state/snapshots
+          [ -d state/timelapse ] && git add state/timelapse
           if ! git diff --cached --quiet; then
+            SEASON="$(python -c "import json; print(json.load(open('state/world_state.json')).get('season', 1))")"
             DAY="$(python -c "import json; print(json.load(open('state/world_state.json'))['day'])")"
-            git commit -m "Advance Comment Civilization to Day ${DAY} [skip ci]"
+            git commit -m "Advance Comment Civilization to S${SEASON} Day ${DAY} [skip ci]"
             git pull --rebase origin main
             git push origin main
           fi

@@ -38,10 +38,16 @@ IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
 HTTP_TIMEOUT_S = 25
 
 JOBS_BY_ERA = {
+    "Cave Era": ["Forager", "Builder", "Guard", "Farmer"],
     "Stone Age": ["Forager", "Builder", "Guard", "Farmer"],
+    "Bronze Age": ["Farmer", "Builder", "Guard", "Scholar"],
     "Bronze & Iron Age": ["Farmer", "Builder", "Guard", "Scholar"],
+    "Classical Age": ["Scholar", "Builder", "Guard", "Farmer"],
+    "Medieval Age": ["Farmer", "Builder", "Guard", "Scholar"],
     "Medieval & Renaissance": ["Farmer", "Builder", "Guard", "Scholar"],
+    "Industrial Age": ["Engineer", "Builder", "Scholar", "Guard", "Farmer"],
     "Industrial & Modern": ["Engineer", "Builder", "Scholar", "Guard", "Farmer"],
+    "Modern Age": ["Engineer", "Scholar", "Builder", "Guard"],
     "Space Age": ["Engineer", "Scholar", "Builder", "Guard"],
 }
 
@@ -200,8 +206,11 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
     # Keep central monument anchor points and quadrant district slots reserved even before unlocked.
     reserved = [
         (PLAZA_X, PLAZA_Y),
+        (PLAZA_X, PLAZA_Y - 125),
         (PLAZA_X, PLAZA_Y - 195),
+        (PLAZA_X, PLAZA_Y - 305),
         (PLAZA_X + 205, PLAZA_Y),
+        (PLAZA_X + 215, PLAZA_Y - 195),
         (PLAZA_X - 205, PLAZA_Y),
         (PLAZA_X, PLAZA_Y + 195),
     ]
@@ -414,10 +423,11 @@ def build_mock_comments(state: dict[str, Any]) -> list[dict[str, str]]:
     vote = state.get("active_vote") or {}
     opt_a = str(vote.get("option_a") or "#FARM")
     opt_b = str(vote.get("option_b") or "#FORT")
+    season_tag = int(state.get("season", 1))
     day_tag = int(state.get("day", 0)) + 1
-    vid_a = f"yt:mock_ep_{day_tag}_a"
-    vid_b = f"yt:mock_ep_{day_tag}_b"
-    ig_a = f"ig:mock_reel_{day_tag}"
+    vid_a = f"yt:mock_s{season_tag}_ep_{day_tag}_a"
+    vid_b = f"yt:mock_s{season_tag}_ep_{day_tag}_b"
+    ig_a = f"ig:mock_s{season_tag}_reel_{day_tag}"
     return [
         {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_a, "text": f"First citizen reporting for duty! {opt_a}"},
         {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_a, "text": f"Build defenses fast! {opt_b}"},
@@ -497,6 +507,11 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
             display_name = sanitize_display_name(raw.get("display_name", ""), fallback_id=cid)
             x, y = _find_open_plot(state)
             job = _assign_job(cid, era)
+            cur_season = int(state.get("season", 1))
+            eff_season = cur_season + 1 if int(state.get("day", 0)) >= 49 else cur_season
+            eff_day = 1 if int(state.get("day", 0)) >= 49 else upcoming_day
+            is_og = eff_day <= 7
+            legacy_badges = [f"S{eff_season} OG"] if is_og else []
             citizen = {
                 "id": cid,
                 "display_name": display_name,
@@ -510,10 +525,13 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                 "y": y,
                 "building_level": 1,
                 "building_name": format_building_name(display_name, 1),
-                "last_seen_day": upcoming_day,
+                "last_seen_day": eff_day,
                 "referrals_count": 0,
                 "status": "active",
                 "hero_badges": 0,
+                "is_og": is_og,
+                "seasons_survived": 1,
+                "legacy_badges": legacy_badges,
             }
             citizens[user_key] = citizen
             new_citizens.append({
@@ -524,6 +542,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                 "job": job,
                 "x": x,
                 "y": y,
+                "is_og": is_og,
             })
         else:
             citizen = citizens[user_key]

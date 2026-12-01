@@ -1,10 +1,16 @@
 {
+  "season": 1,
+  "season_name": "Earth",
   "day": 0,
+  "era_index": 0,
   "year": -10000,
-  "era": "Stone Age",
+  "era": "Cave Era",
   "total_population": 0,
   "next_citizen_id": 1,
   "dynasty_year_bank": 0,
+  "unlocked_techs": [],
+  "hall_of_fame": [],
+  "day1_snapshot_path": "state/snapshots/s1_day1.png",
   "active_vote": {
     "prompt": "Comment #FARM or #FORT",
     "option_a": "#FARM",
