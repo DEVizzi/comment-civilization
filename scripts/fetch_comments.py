@@ -197,7 +197,7 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
         if isinstance(d, dict) and "x" in d and "y" in d:
             occupied.append((float(d["x"]), float(d["y"])))
 
-    # Keep central monument anchor points reserved even before unlocked.
+    # Keep central monument anchor points and quadrant district slots reserved even before unlocked.
     reserved = [
         (PLAZA_X, PLAZA_Y),
         (PLAZA_X, PLAZA_Y - 195),
@@ -206,6 +206,14 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
         (PLAZA_X, PLAZA_Y + 195),
     ]
     occupied.extend(reserved)
+    district_anchors = [
+        (660, 920),
+        (1740, 920),
+        (660, 1480),
+        (1740, 1480),
+        (560, 620),
+        (1840, 620),
+    ]
 
     golden_angle = 2.399963229728653
     for spacing in (MIN_PLOT_SPACING, 108, 86, 64):
@@ -221,6 +229,9 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
             if math.hypot(x - PLAZA_X, y - PLAZA_Y) < 270:
                 continue
             if abs(x - PLAZA_X) < 82 or abs(y - PLAZA_Y) < 82:
+                continue
+            # Keep clear of scenic quadrant vote district pads.
+            if any((x - dx) ** 2 + (y - dy) ** 2 < 170 * 170 for dx, dy in district_anchors):
                 continue
             # Keep safely north of the meandering southern river.
             if y > river_center_y(x) - 165:

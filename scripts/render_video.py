@@ -683,13 +683,13 @@ def _draw_monument(draw: ImageDraw.ImageDraw, m: dict[str, Any], pal: dict[str, 
             draw.line((x + px, y - 32, x + px, y + 6), fill=(252, 248, 236), width=4)
 
     # Subtle bronze nameplate beneath the monument.
-    label = str(m.get("name") or "")[:24].upper()
+    label = str(m.get("name") or "")[:22].upper()
     if label:
         tw = draw.textlength(label, font=font_tiny)
-        bx0 = x - tw / 2 - 10
-        by0 = y + 36
-        draw.rounded_rectangle((bx0, by0, x + tw / 2 + 10, by0 + 24), radius=8, fill=(24, 20, 16, 195), outline=pal["accent"], width=2)
-        draw.text((x, by0 + 12), label, fill=(255, 236, 172), font=font_tiny, anchor="mm")
+        bx0 = x - tw / 2 - 8
+        by0 = y + 40
+        draw.rounded_rectangle((bx0, by0, x + tw / 2 + 8, by0 + 22), radius=7, fill=(24, 20, 16, 205), outline=pal["accent"], width=2)
+        draw.text((x, by0 + 11), label, fill=(255, 236, 172), font=font_tiny, anchor="mm")
 
 
 def _draw_district(draw: ImageDraw.ImageDraw, d: dict[str, Any], pal: dict[str, Any], font_tiny: ImageFont.ImageFont) -> None:
