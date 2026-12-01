@@ -341,6 +341,14 @@ def main(argv: list[str] | None = None) -> int:
         )
         size_mb = out_mp4.stat().st_size / (1024 * 1024)
         print(f"[BATCH] Rendered {out_mp4.name} ({size_mb:.2f} MB) in {time.time() - t_day:.1f}s.")
+        msg_id: int | None = None
+        if can_telegram:
+            caption = f"Day {day}/8 | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}"
+            msg_id = send_video_to_telegram(out_mp4, caption, bot_token, chat_id)
+            print(f"[TELEGRAM] Sent {out_mp4.name} -> message_id={msg_id} ({caption})")
+            if day < min(8, args.end_day):
+                time.sleep(2.0)
+
         rendered_summary.append({
             "day": day,
             "era": era,
@@ -348,22 +356,18 @@ def main(argv: list[str] | None = None) -> int:
             "unlock": unlock_lbl,
             "mp4": str(out_mp4),
             "size_mb": round(size_mb, 2),
-            "telegram_message_id": None,
+            "telegram_message_id": msg_id,
+        })
+        sim_engine.save_json_atomic(BATCH_WORK_DIR / "batch_summary.json", {
+            "total_elapsed_s": round(time.time() - t_all, 1),
+            "isolated_state": str(BATCH_STATE_PATH),
+            "day1_snapshot_exists": BATCH_SNAPSHOT_PATH.is_file(),
+            "episodes": rendered_summary,
         })
 
-    if not args.dry_sim_only:
-        if not can_telegram:
-            reason = "--skip-telegram passed" if args.skip_telegram else "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set"
-            print(f"\n[INFO] Skipping Telegram delivery ({reason}). All {len(rendered_summary)} MP4s saved in {BATCH_OUT_DIR}/.")
-        else:
-            print(f"\n[TELEGRAM] Uploading {len(rendered_summary)} videos in order (2s delay between uploads)...")
-            for idx, item in enumerate(rendered_summary):
-                caption = f"Day {item['day']}/8 | Era: {item['era']} | Pop: {item['pop']} | Unlock: {item['unlock']}"
-                msg_id = send_video_to_telegram(Path(item["mp4"]), caption, bot_token, chat_id)
-                item["telegram_message_id"] = msg_id
-                print(f"[TELEGRAM] Sent day_{item['day']:02d}.mp4 -> message_id={msg_id} ({caption})")
-                if idx < len(rendered_summary) - 1:
-                    time.sleep(2.0)
+    if not args.dry_sim_only and not can_telegram:
+        reason = "--skip-telegram passed" if args.skip_telegram else "TELEGRAM_BOT_TOKEN or TELEGRAM_CHAT_ID not set"
+        print(f"\n[INFO] Skipping Telegram delivery ({reason}). All {len(rendered_summary)} MP4s saved in {BATCH_OUT_DIR}/.")
 
     summary_path = BATCH_WORK_DIR / "batch_summary.json"
     sim_engine.save_json_atomic(summary_path, {
