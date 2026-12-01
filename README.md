@@ -63,6 +63,14 @@ If omitted or expired, the pipeline logs a warning and continues smoothly with Y
 | `IG_USER_ID` | Numeric Instagram Business/Creator Account ID (`178414...`) linked to a Facebook Page |
 | `IG_ACCESS_TOKEN` | Permanent/long-lived Facebook Page / Instagram Graph API access token with `instagram_basic`, `instagram_content_publish`, and `instagram_manage_comments` permissions |
 
+### Optional for Telegram Video Previews
+If configured, every dry-run preview and live episode video (`output/short.mp4`) is sent straight to your Telegram chat.
+
+| Secret | Description |
+| --- | --- |
+| `TELEGRAM_BOT_TOKEN` | Telegram Bot token from `@BotFather` |
+| `TELEGRAM_CHAT_ID` | Destination numeric chat/user/group ID or `@channel` handle |
+
 ---
 
 ## Running Manually on GitHub Actions

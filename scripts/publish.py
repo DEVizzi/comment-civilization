@@ -37,7 +37,8 @@ RETRIABLE_STATUS = {500, 502, 503, 504}
 _SAFE_IG_ID = re.compile(r"^[0-9]{5,32}$")
 _TOKEN_REDACT_RE = re.compile(
     r"(?:AIza[0-9A-Za-z_\-]{12,}|EAA[0-9A-Za-z_\-]{16,}|IGAA[0-9A-Za-z_\-]{16,}|"
-    r"ya29\.[0-9A-Za-z_\-\.]{16,}|1//[0-9A-Za-z_\-]{16,}|gh[pousr]_[0-9A-Za-z_]{16,})"
+    r"ya29\.[0-9A-Za-z_\-\.]{16,}|1//[0-9A-Za-z_\-]{16,}|gh[pousr]_[0-9A-Za-z_]{16,}|"
+    r"(?:bot)?[0-9]{6,15}:[A-Za-z0-9_\-]{20,})"
 )
 
 
@@ -252,6 +253,57 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
         return ""
 
 
+def send_telegram_preview(video_path: Path, caption: str, filename: str = "comment_civ_short.mp4") -> bool:
+    """Best-effort Telegram video delivery via Bot API using TELEGRAM_BOT_TOKEN & TELEGRAM_CHAT_ID."""
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    if not (token and chat_id):
+        return False
+    if not re.match(r"^[0-9]{6,15}:[A-Za-z0-9_-]{20,}$", token):
+        print("[WARN] TELEGRAM_BOT_TOKEN format invalid; skipping Telegram video send.")
+        return False
+    if not re.match(r"^(?:-?[0-9]{5,20}|@[A-Za-z0-9_]{4,32})$", chat_id):
+        print("[WARN] TELEGRAM_CHAT_ID format invalid; skipping Telegram video send.")
+        return False
+    if requests is None:
+        print("[WARN] requests package unavailable; skipping Telegram video send.")
+        return False
+
+    safe_video = _safe_path(video_path)
+    size_bytes = safe_video.stat().st_size
+    if size_bytes <= 0 or size_bytes > 50 * 1024 * 1024:
+        print(f"[WARN] Video size ({size_bytes / (1024 * 1024):.1f} MB) exceeds Telegram 50 MB Bot API limit; skipping Telegram.")
+        return False
+
+    safe_fname = re.sub(r"[^A-Za-z0-9_.-]", "_", os.path.basename(filename)) or "short.mp4"
+    url = f"https://api.telegram.org/bot{token}/sendVideo"
+    try:
+        with safe_video.open("rb") as fh:
+            resp = requests.post(
+                url,
+                data={
+                    "chat_id": chat_id,
+                    "caption": str(caption or "")[:1024],
+                    "supports_streaming": "true",
+                    "width": "1080",
+                    "height": "1920",
+                },
+                files={"video": (safe_fname, fh, "video/mp4")},
+                timeout=120,
+            )
+        payload = resp.json() if resp.headers.get("Content-Type", "").startswith("application/json") else {}
+        if resp.ok and payload.get("ok"):
+            msg_id = (payload.get("result") or {}).get("message_id", "")
+            print(f"[OK] Sent video preview to Telegram (message_id={msg_id}).")
+            return True
+        desc = _redact(payload.get("description") or resp.text)
+        print(f"[WARN] Telegram sendVideo failed (HTTP {resp.status_code}): {desc}")
+        return False
+    except Exception as exc:
+        print(f"[WARN] Telegram sendVideo error: {_redact(exc)}")
+        return False
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Publish Comment Civilization Short to YouTube & Instagram.")
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH), help="Path to world_state.json")
@@ -270,12 +322,13 @@ def main(argv: list[str] | None = None) -> int:
 
     plan = load_json(Path(args.plan))
     size_mb = video_path.stat().st_size / (1024 * 1024)
+    day_num = int(plan.get("day", 1))
 
     if dry_run:
         print("============================================================")
         print("[DRY_RUN] Skipping live YouTube & Instagram uploads.")
         print(f"Video: {video_path} ({size_mb:.2f} MB)")
-        print(f"Day:   {plan.get('day')} ({plan.get('year_label')} — {plan.get('era')})")
+        print(f"Day:   {day_num} ({plan.get('year_label')} — {plan.get('era')})")
         print(f"Title: {plan.get('title')}")
         print(f"Tags:  {', '.join(plan.get('tags') or [])}")
         print("--- YouTube Description ---")
@@ -283,6 +336,14 @@ def main(argv: list[str] | None = None) -> int:
         print("--- Instagram Caption ---")
         print(plan.get("instagram_caption", ""))
         print("============================================================")
+        tg_cap = (
+            f"🎬 [PREVIEW • DRY RUN] Comment Civilization\n"
+            f"Day {day_num} ({plan.get('year_label')} — {plan.get('era')})\n"
+            f"Pop: {plan.get('total_population', 0)} | {size_mb:.1f} MB\n\n"
+            f"{plan.get('title', '')}\n\n"
+            f"Script ({plan.get('word_count', 0)} words):\n{plan.get('script', '')}"
+        )
+        send_telegram_preview(video_path, tg_cap, filename=f"comment_civ_day{day_num}_preview.mp4")
         return 0
 
     youtube_id = ""
@@ -291,7 +352,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         youtube_id = upload_youtube_short(
             video_path=video_path,
-            title=str(plan.get("title") or f"Day {plan.get('day')} Comment Civilization #Shorts"),
+            title=str(plan.get("title") or f"Day {day_num} Comment Civilization #Shorts"),
             description=str(plan.get("youtube_description") or ""),
             tags=list(plan.get("tags") or []),
             category_id="20",
@@ -324,6 +385,18 @@ def main(argv: list[str] | None = None) -> int:
     published.append(record)
     save_json_atomic(state_path, state)
     print(f"[OK] Recorded Day {day_num} in state/world_state.json (yt={youtube_id or 'none'}, ig={instagram_id or 'none'}).")
+
+    links = []
+    if youtube_id:
+        links.append(f"YouTube: https://youtube.com/shorts/{youtube_id}")
+    if instagram_id:
+        links.append(f"Instagram media_id: {instagram_id}")
+    tg_live = (
+        f"✅ Comment Civilization — Day {day_num} ({plan.get('year_label')} — {plan.get('era')})\n"
+        f"{plan.get('title', '')}\n"
+        + "\n".join(links)
+    )
+    send_telegram_preview(video_path, tg_live, filename=f"comment_civ_day{day_num}.mp4")
     return 0
 
 

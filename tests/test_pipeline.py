@@ -168,11 +168,19 @@ class TestCommentCivilization(unittest.TestCase):
             vid_p.write_bytes(b"fake-mp4")
             before = st_p.read_text(encoding="utf-8")
             buf = io.StringIO()
-            with patch.dict(os.environ, {"DRY_RUN": "true"}, clear=False), contextlib.redirect_stdout(buf):
+            with patch.dict(
+                os.environ,
+                {"DRY_RUN": "true", "TELEGRAM_BOT_TOKEN": "", "TELEGRAM_CHAT_ID": ""},
+                clear=False,
+            ), contextlib.redirect_stdout(buf):
                 rc = publish.main(["--state", str(st_p), "--plan", str(pl_p), "--video", str(vid_p)])
             self.assertEqual(rc, 0)
             self.assertEqual(st_p.read_text(encoding="utf-8"), before)
             self.assertIn("DRY_RUN", buf.getvalue())
+
+    def test_telegram_token_redacted_in_logs(self):
+        leaked = "https://api.telegram.org/bot123456789:AAFakeSecretTokenValue1234567890/sendVideo"
+        self.assertNotIn("AAFakeSecretTokenValue", publish._redact(leaked))
 
     def test_sfx_assets_present_and_valid_wav(self):
         import wave

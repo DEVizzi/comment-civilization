@@ -39,6 +39,8 @@ jobs:
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       PYTHONUNBUFFERED: "1"
 
     steps:
@@ -86,17 +88,19 @@ jobs:
       - name: Verify rendered MP4 with ffprobe
         run: |
           ffprobe -v error -show_entries format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate -of default=noprint_wrappers=1 output/short.mp4
-          python -c "
-          import json, subprocess, sys
-          info = json.loads(subprocess.check_output(['ffprobe','-v','error','-print_format','json','-show_format','-show_streams','output/short.mp4']))
-          dur = float(info['format']['duration'])
-          v = [s for s in info['streams'] if s.get('codec_type') == 'video']
-          a = [s for s in info['streams'] if s.get('codec_type') == 'audio']
-          assert v and a, f'Missing stream: video={len(v)} audio={len(a)}'
-          assert v[0]['width'] == 1080 and v[0]['height'] == 1920, f'Bad dimensions: {v[0]}'
-          assert 20.0 <= dur <= 32.0, f'Duration {dur:.2f}s outside 20-32s target window'
-          print(f'[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0][\"codec_name\"]}+{a[0][\"codec_name\"]}')
-          "
+          python - <<'PY'
+          import json, subprocess
+          info = json.loads(subprocess.check_output(
+              ["ffprobe", "-v", "error", "-print_format", "json", "-show_format", "-show_streams", "output/short.mp4"]
+          ))
+          dur = float(info["format"]["duration"])
+          v = [s for s in info["streams"] if s.get("codec_type") == "video"]
+          a = [s for s in info["streams"] if s.get("codec_type") == "audio"]
+          assert v and a, f"Missing stream: video={len(v)} audio={len(a)}"
+          assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"Bad dimensions: {v[0]}"
+          assert 20.0 <= dur <= 32.0, f"Duration {dur:.2f}s outside 20-32s target window"
+          print(f"[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0]['codec_name']}+{a[0]['codec_name']}")
+          PY
 
       - name: Publish episode
         run: python scripts/publish.py
