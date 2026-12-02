@@ -39,6 +39,7 @@ REFERRAL_INVITER_GOLD = 25
 REFERRAL_INVITEE_GOLD = 0
 MAX_REFERRALS_PER_DAY = 2
 MAX_REFERRALS_PER_SEASON = 10
+REVIVAL_BONUS_GOLD = 15
 
 IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
 HTTP_TIMEOUT_S = 25
@@ -50,10 +51,13 @@ JOBS_BY_ERA = {
     "Bronze & Iron Age": ["Farmer", "Builder", "Guard", "Scholar"],
     "Classical Age": ["Scholar", "Builder", "Guard", "Farmer"],
     "Medieval Age": ["Farmer", "Builder", "Guard", "Scholar"],
+    "Renaissance": ["Scholar", "Builder", "Guard", "Farmer"],
     "Medieval & Renaissance": ["Farmer", "Builder", "Guard", "Scholar"],
     "Industrial Age": ["Engineer", "Builder", "Scholar", "Guard", "Farmer"],
     "Industrial & Modern": ["Engineer", "Builder", "Scholar", "Guard", "Farmer"],
     "Modern Age": ["Engineer", "Scholar", "Builder", "Guard"],
+    "Cyber Age": ["Engineer", "Scholar", "Guard", "Builder"],
+    "Solarpunk Age": ["Farmer", "Engineer", "Scholar", "Builder"],
     "Space Age": ["Engineer", "Scholar", "Builder", "Guard"],
 }
 
@@ -504,6 +508,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
     referrals: list[dict[str, Any]] = []
     daily_referrals_awarded: dict[str, int] = {}
     restored: list[str] = []
+    revived: list[dict[str, Any]] = []
     commenters_today: set[str] = set()
     voted_users: set[str] = set()
     votes_added_a = 0
@@ -545,8 +550,10 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
             x, y = _find_open_plot(state)
             job = _assign_job(cid, era)
             cur_season = int(state.get("season", 1))
-            eff_season = cur_season + 1 if int(state.get("day", 0)) >= 49 else cur_season
-            eff_day = 1 if int(state.get("day", 0)) >= 49 else upcoming_day
+            cur_season_len = int(state.get("season_length") or (70 if cur_season == 1 else (35 if cur_season == 2 else 49)))
+            will_rollover = int(state.get("day", 0)) >= cur_season_len
+            eff_season = cur_season + 1 if will_rollover else cur_season
+            eff_day = 1 if will_rollover else upcoming_day
             is_og = eff_day <= 7
             legacy_badges = [f"S{eff_season} OG"] if is_og else []
             citizen = {
@@ -585,14 +592,28 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
         else:
             citizen = citizens[user_key]
             old_level = int(citizen.get("building_level", 1))
-            was_ruined = citizen.get("status") == "ruined"
+            prev_status = str(citizen.get("status") or "active")
+            was_ruined = prev_status == "ruined"
+            was_fallen = prev_status == "fallen"
             citizen["streak"] = int(citizen.get("streak", 0)) + 1
             citizen["total_comments"] = int(citizen.get("total_comments", 0)) + 1
-            citizen["gold"] = int(citizen.get("gold", 0)) + 10
+            citizen["gold"] = int(citizen.get("gold", 0)) + 10 + (REVIVAL_BONUS_GOLD if was_fallen else 0)
             citizen["last_seen_day"] = upcoming_day
             citizen["status"] = "active"
             if was_ruined:
                 restored.append(str(citizen["display_name"]))
+            if was_fallen:
+                fallen_battle = str(citizen.pop("fallen_battle", "") or "")
+                citizen.pop("fallen_day", None)
+                citizen["hero_badges"] = int(citizen.get("hero_badges", 0)) + 1
+                citizen["revivals_count"] = int(citizen.get("revivals_count", 0)) + 1
+                revived.append({
+                    "key": user_key,
+                    "id": int(citizen["id"]),
+                    "display_name": str(citizen["display_name"]),
+                    "bonus_gold": REVIVAL_BONUS_GOLD,
+                    "from_battle": fallen_battle,
+                })
             new_level = compute_building_level(citizen["gold"])
             if new_level > old_level:
                 citizen["building_level"] = new_level
@@ -614,6 +635,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                 "streak": int(citizen["streak"]),
                 "gold": int(citizen["gold"]),
                 "restored": was_ruined,
+                "revived": was_fallen,
             })
 
         # Referral parser (Option #1 anti-exploit):
@@ -694,6 +716,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
         "upgrades": list(best_upgrades.values()),
         "referrals": referrals,
         "restored": restored,
+        "revived": revived,
         "commenters_today": sorted(commenters_today),
         "votes_added_a": votes_added_a,
         "votes_added_b": votes_added_b,

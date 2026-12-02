@@ -150,16 +150,19 @@ class TestCommentCivilization(unittest.TestCase):
                 self.assertGreaterEqual((x1 - x2) ** 2 + (y1 - y2) ** 2, 100 * 100)
 
     def test_seven_day_cave_era_progression_and_original_cave(self):
-        # Verify 7-era x 7-day mapping
+        # Verify 10-era x 7-day Season 1 Earth mapping (Days 1-70)
         self.assertEqual(sim_engine.era_for_day(1)[0], "Cave Era")
         self.assertEqual(sim_engine.era_for_day(7)[0], "Cave Era")
         self.assertEqual(sim_engine.era_for_day(8)[0], "Bronze Age")
         self.assertEqual(sim_engine.era_for_day(15)[0], "Classical Age")
         self.assertEqual(sim_engine.era_for_day(22)[0], "Medieval Age")
-        self.assertEqual(sim_engine.era_for_day(29)[0], "Industrial Age")
-        self.assertEqual(sim_engine.era_for_day(36)[0], "Modern Age")
-        self.assertEqual(sim_engine.era_for_day(43)[0], "Space Age")
-        self.assertEqual(sim_engine.era_for_day(49)[0], "Space Age")
+        self.assertEqual(sim_engine.era_for_day(29)[0], "Renaissance")
+        self.assertEqual(sim_engine.era_for_day(36)[0], "Industrial Age")
+        self.assertEqual(sim_engine.era_for_day(43)[0], "Modern Age")
+        self.assertEqual(sim_engine.era_for_day(50)[0], "Cyber Age")
+        self.assertEqual(sim_engine.era_for_day(57)[0], "Solarpunk Age")
+        self.assertEqual(sim_engine.era_for_day(64)[0], "Space Age")
+        self.assertEqual(sim_engine.era_for_day(70)[0], "Space Age")
 
         state = _fresh_day0_state()
 
@@ -255,40 +258,82 @@ class TestCommentCivilization(unittest.TestCase):
         ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
         sim_engine.simulate_day(state, ev1)
 
-        saw_plague = False
+        saw_plague_days: list[int] = []
         saw_finale = False
-        for d in range(2, 50):
+        saw_battles: list[int] = []
+        referral_cta_days: list[int] = []
+        revived_tested = False
+        for d in range(2, 71):
             # Keep Rahul & Maya active in the final week so they become Season 2 Founders
-            active_today = ["yt:UC_rahul_01", "yt:UC_maya_02"] if d >= 44 else ["yt:UC_rahul_01"]
+            active_today = ["yt:UC_rahul_01", "yt:UC_maya_02"] if d >= 64 else ["yt:UC_rahul_01"]
             for k in active_today:
                 state["citizens"][k]["last_seen_day"] = d
                 state["citizens"][k]["status"] = "active"
-            plan = sim_engine.simulate_day(state, {"commenters_today": active_today})
+            events_d: dict[str, Any] = {"commenters_today": active_today}
+            # On Day 12, revive one citizen who fell in the Day 11 battle via a returning comment!
+            if d == 12 and not revived_tested:
+                fallen_pair = next(
+                    ((fk, fc) for fk, fc in state["citizens"].items() if fc.get("status") == "fallen"),
+                    None,
+                )
+                if fallen_pair is not None:
+                    fk, fc = fallen_pair
+                    plat, uid = fk.split(":", 1)
+                    gold_before = int(fc.get("gold", 0))
+                    events_d = fetch_comments.process_comments(state, [{
+                        "platform": plat,
+                        "user_id": uid,
+                        "display_name": fc["display_name"],
+                        "video_key": f"yt:v_day{d}",
+                        "text": "I am back to fight! #FARM",
+                    }])
+                    self.assertEqual(fc["status"], "active")
+                    self.assertEqual(fc["gold"], gold_before + 10 + fetch_comments.REVIVAL_BONUS_GOLD)
+                    self.assertEqual(len(events_d["revived"]), 1)
+                    revived_tested = True
+            plan = sim_engine.simulate_day(state, events_d)
             _assert_natural_tts_script(self, plan["script"], f"S1 Day {d}")
-            if d == 27:
-                self.assertTrue(plan["is_plague_crisis"])
-                self.assertIsNotNone(plan["disaster"])
-                saw_plague = True
-            if d == 49:
+            if "25 bonus gold" in plan["script"]:
+                referral_cta_days.append(d)
+            if plan.get("battle"):
+                saw_battles.append(d)
+            if d == 14:
+                self.assertEqual((plan.get("disaster") or {}).get("name"), "Great Flood")
+            if plan.get("is_plague_crisis"):
+                saw_plague_days.append(d)
+            if d == 35:
+                self.assertEqual((plan.get("disaster") or {}).get("name"), "Sea Raider Armada")
+            if d == 56:
+                self.assertEqual((plan.get("disaster") or {}).get("name"), "Global EMP Blackout")
+            if d == 63:
+                self.assertEqual((plan.get("disaster") or {}).get("name"), "Solar Heatwave Drought")
+            if d == 69:
+                self.assertTrue(plan.get("is_solar_flare"))
+            if d == 70:
                 self.assertTrue(plan["is_season_finale"])
                 self.assertEqual(plan["era"], "Space Age")
-                self.assertEqual(plan["era_index"], 6)
+                self.assertEqual(plan["era_index"], 9)
                 saw_finale = True
 
-        self.assertTrue(saw_plague)
+        self.assertEqual(saw_plague_days, [28])
+        self.assertEqual(saw_battles, [11, 18, 25, 32])
+        self.assertTrue(revived_tested)
         self.assertTrue(saw_finale)
-        # Original cave is STILL preserved on Day 49 in the Space Age!
+        # Rotating episode closures should NOT spam referral bonus every day (~1 in 5 episodes only).
+        self.assertGreater(len(referral_cta_days), 0)
+        self.assertLessEqual(len(referral_cta_days), 20)
+        # Original cave is STILL preserved on Day 70 in the Space Age!
         self.assertTrue(any(m.get("kind") == "original_cave" for m in state["monuments"]))
 
-        # Running simulate_day() after Day 49 automatically rolls over to Season 2: Mars Colony!
+        # Running simulate_day() after Day 70 automatically rolls over to Season 2: Moon Base (35 days)!
         p_s2_d1 = sim_engine.simulate_day(state, {})
         self.assertIsNotNone(p_s2_d1["rollover"])
         self.assertEqual(state["season"], 2)
-        self.assertEqual(state["season_name"], "Mars Colony")
+        self.assertEqual(state["season_name"], "Moon Base")
+        self.assertEqual(state["season_length"], 35)
         self.assertEqual(state["day"], 1)
         self.assertEqual(state["era_index"], 0)
-        self.assertEqual(state["era"], "Cave Era")
-        self.assertEqual(state["unlocked_techs"], ["crash_pod"])
+        self.assertEqual(state["unlocked_techs"], ["lunar_lander"])
         self.assertEqual(state["day1_snapshot_path"], "state/snapshots/s2_day1.png")
         self.assertEqual(state["districts"], [])
         self.assertEqual(len(state["hall_of_fame"]), 1)
@@ -302,17 +347,17 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertIn("S1 EMPEROR", rahul_s2["legacy_badges"])
         # Inactive Day 1 citizens were NOT carried over as active final-week founders.
         self.assertNotIn("yt:UC_noah_09", state["citizens"])
-        # Emperor's Landing Pad monument created automatically!
+        # Emperor's Lunar Lander monument created automatically on Moon Base!
         landing = [m for m in state["monuments"] if m.get("kind") == "landing_pad"]
         self.assertEqual(len(landing), 1)
-        self.assertIn("Landing Pad", landing[0]["name"])
+        self.assertIn("Lunar Lander", landing[0]["name"])
         _assert_natural_tts_script(self, p_s2_d1["script"], "S2 Day 1")
 
-        # Verify all 5 seasonal biomes cycle cleanly
-        names = [sim_engine.biome_for_season(s)[0] for s in range(1, 7)]
+        # Verify all 6 seasonal biomes cycle cleanly (Earth -> Moon Base -> Mars Colony -> ...)
+        names = [sim_engine.biome_for_season(s)[0] for s in range(1, 8)]
         self.assertEqual(
             names,
-            ["Earth", "Mars Colony", "Ocean World", "Frostpunk Ice Age", "Sky Islands", "Earth"],
+            ["Earth", "Moon Base", "Mars Colony", "Ocean World", "Frostpunk Ice Age", "Sky Islands", "Earth"],
         )
 
     def test_instagram_fetch_graceful_when_unconfigured(self):
@@ -803,16 +848,20 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(rahul["referrals_count"], 13)  # 3 from Day 1 + 10 more = lifetime bragging rights preserved!
 
         # Season rollover resets season_referrals to 0 while preserving lifetime referrals_count.
-        state["day"] = 49
-        rahul["last_seen_day"] = 49
+        state["day"] = 70
+        rahul["last_seen_day"] = 70
         sim_engine.perform_season_rollover(state)
         rahul_s2 = state["citizens"]["yt:UC_rahul"]
         self.assertEqual(rahul_s2["season_referrals"], 0)
         self.assertEqual(rahul_s2["referrals_count"], 13)
         self.assertEqual(rahul_s2["gold"], 0)
 
-        # Spoken CTA promises 25 bonus gold (never 50 bonus gold, never raw '@').
+        # Spoken CTA promises 25 bonus gold (never 50 bonus gold, never raw '@') on its rotating referral day (day % 5 == 3).
+        plan_s2_d1 = sim_engine.simulate_day(state, {})
+        plan_s2_d2 = sim_engine.simulate_day(state, {})
         plan_s2 = sim_engine.simulate_day(state, {})
+        _assert_natural_tts_script(self, plan_s2_d1["script"], "S2 Day 1")
+        _assert_natural_tts_script(self, plan_s2_d2["script"], "S2 Day 2")
         _assert_natural_tts_script(self, plan_s2["script"], "S2 referral CTA")
         self.assertIn("25 bonus gold", plan_s2["script"])
         self.assertNotIn("50 bonus gold", plan_s2["script"])
@@ -906,6 +955,87 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertLess(ry1, 1250.0)
         self.assertGreaterEqual(rx0, 0.0)
         self.assertLessEqual(rx1, rv.OUT_W)
+
+    def test_ten_era_visual_overhaul_disasters_battles_and_rocket(self):
+        try:
+            import numpy as np
+            from PIL import Image, ImageDraw
+            import render_video as rv
+        except ModuleNotFoundError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+
+        # 1. All 10 Earth eras have distinct building sprites & Moon Base biome maps cleanly.
+        eras_10 = [e[0] for e in sim_engine.ERAS_10]
+        self.assertEqual(len(eras_10), 10)
+        self.assertEqual(rv._cave_starter_label("Moon Base"), "LUNAR LANDER")
+        moon_pal = rv._resolve_world_palette("Lunar Outpost", "Moon Base", 0)
+        self.assertIsInstance(moon_pal["grass_top"], tuple)
+
+        spr_hashes = set()
+        for e_idx, e_name in enumerate(eras_10):
+            pal = rv._resolve_world_palette(e_name, "Earth", e_idx)
+            sp = rv._make_building_sprite(2, "active", pal, e_name)
+            spr_hashes.add(sp.tobytes())
+            # Also smoke-test ruined, fallen memorial cairn, bridge & boat sprites for every era.
+            rv._make_building_sprite(1, "ruined", pal, e_name)
+            rv._make_building_sprite(1, "fallen", pal, e_name)
+            br = rv._make_river_bridge_sprite(pal, e_name)
+            self.assertEqual(br.size, (184, 284))
+            bc = Image.new("RGBA", (140, 100), (0, 0, 0, 0))
+            rv._draw_era_boat(ImageDraw.Draw(bc, "RGBA"), 70.0, 62.0, 1.0, 1, raw_era=e_name)
+        self.assertEqual(len(spr_hashes), 10, "Expected all 10 eras to render distinct L2 building silhouettes")
+
+        # 2. River profile dynamically widens on Great Flood (166px) and shrinks on Drought (54px).
+        rp_d1 = rv._river_profile(day=1, raw_era="Cave Era", season_name="Earth")
+        rp_flood = rv._river_profile(day=14, raw_era="Bronze Age", season_name="Earth", disaster_name="Great Flood")
+        rp_drought = rv._river_profile(day=63, raw_era="Solarpunk Age", season_name="Earth", disaster_name="Solar Heatwave Drought")
+        self.assertTrue(rp_d1["is_frozen"])
+        self.assertGreater(rp_flood["width"], 150.0)
+        self.assertLess(rp_drought["width"], 60.0)
+
+        # 3. All 10 disaster overlays, faction battle scene & staged Lunar rocket draw visible pixels.
+        disasters = [
+            (7, "Cave Era", "Great Ice Age"),
+            (14, "Bronze Age", "Great Flood"),
+            (21, "Classical Age", "Volcanic Ashfall"),
+            (28, "Medieval Age", "Great Plague"),
+            (35, "Renaissance", "Sea Raider Armada"),
+            (42, "Industrial Age", "Iron Smog Storm"),
+            (49, "Modern Age", "Category Five Superstorm"),
+            (56, "Cyber Age", "Global EMP Blackout"),
+            (63, "Solarpunk Age", "Solar Heatwave Drought"),
+            (69, "Space Age", "Coronal Solar Flare"),
+        ]
+        for d_num, e_name, d_name in disasters:
+            img = Image.new("RGB", (360, 640), (96, 124, 82))
+            base = np.asarray(img, dtype=np.int16).copy()
+            drew = rv._draw_disaster_scene(
+                ImageDraw.Draw(img, "RGBA"), 360, 640,
+                lambda wx, wy: (wx * 0.15, wy * 0.25), 0.28,
+                day=d_num, raw_era=e_name, season_name="Earth", disaster_name=d_name,
+                t_s=1.4, is_solar_flare=(d_num == 69),
+            )
+            self.assertTrue(drew, f"Disaster overlay skipped for {d_name}")
+            delta = int(np.abs(np.asarray(img, dtype=np.int16) - base).sum())
+            self.assertGreater(delta, 50000, f"Disaster overlay too subtle for {d_name}")
+
+        b_img = Image.new("RGB", (400, 300), (110, 140, 88))
+        b_base = np.asarray(b_img, dtype=np.int16).copy()
+        rv._draw_faction_battle_scene(
+            ImageDraw.Draw(b_img, "RGBA"),
+            lambda wx, wy: (200.0 + (wx - rv.PLAZA_X) * 0.7, 150.0 + (wy - (rv.PLAZA_Y + 260.0)) * 0.7),
+            0.7,
+            {"name": "Bronze Throne Clash", "king_a": "Rahul", "king_b": "Maya", "loser_faction": "Iron Vanguard", "fallen_count": 4},
+            t_s=1.2,
+            font_pill=rv._load_font(12),
+        )
+        self.assertGreater(int(np.abs(np.asarray(b_img, dtype=np.int16) - b_base).sum()), 30000)
+
+        for r_day in range(64, 71):
+            r_img = Image.new("RGB", (260, 260), (40, 56, 78))
+            r_base = np.asarray(r_img, dtype=np.int16).copy()
+            rv._draw_lunar_rocket_stage(ImageDraw.Draw(r_img, "RGBA"), 130.0, 190.0, 0.9, day=r_day, season_length=70, t_s=2.3)
+            self.assertGreater(int(np.abs(np.asarray(r_img, dtype=np.int16) - r_base).sum()), 8000)
 
 
 if __name__ == "__main__":

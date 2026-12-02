@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
-"""Fast 49-Day Season 1 Screenshot Generator & Telegram Era-Album Sender.
+"""Fast 70-Day Season 1 Screenshot Generator & Telegram Era-Album Sender.
 
-Simulates Days 1-49 against an ISOLATED temporary state (`tmp/sim_49days_state.json`) so live
+Simulates Days 1-70 against an ISOLATED temporary state (`tmp/sim_70days_state.json`) so live
 `state/world_state.json` stays untouched at Season 1, Day 0. Renders a crisp 720x1280 9:16
-preview JPEG for every day (no TTS, no FFmpeg video encoding — all 49 days finish in ~2 min
-on CPU), builds a bonus 7x7 full-season contact sheet, and streams 7 swipeable Telegram photo
-albums (1 per Era × 7 days) plus the overview poster via `sendMediaGroup` / `sendPhoto`.
+preview JPEG for every day (no TTS, no FFmpeg video encoding — all 70 days finish in ~3 min
+on CPU), builds a bonus 10x7 full-season contact sheet (`all_70_days_grid.jpg`), and streams
+10 swipeable Telegram photo albums (1 per Era x 7 days) plus the overview poster via
+`sendMediaGroup` / `sendPhoto`.
 """
 from __future__ import annotations
 
@@ -30,7 +31,7 @@ import sim_engine
 import test_batch_8days as batch_mod
 
 PREVIEW_DIR = ROOT_DIR / "output" / "preview_49"
-PREVIEW_STATE_PATH = ROOT_DIR / "tmp" / "sim_49days_state.json"
+PREVIEW_STATE_PATH = ROOT_DIR / "tmp" / "sim_70days_state.json"
 
 IMG_W = 720
 IMG_H = 1280
@@ -43,11 +44,11 @@ def _redact(text: Any) -> str:
 
 
 def target_pop_for_day(day: int) -> int:
-    """Fast visually dense population curve across all 49 days (0 -> 950, sims in ~4s)."""
+    """Fast visually dense population curve across all 70 days (0 -> 950, sims in ~4s)."""
     if day <= 8:
         return batch_mod.TARGET_POP_BY_DAY[day]
-    # 350 (Day 8) -> 950 (Day 49) (~15 new buildings/day fills the entire valley!)
-    return 350 + int(round((day - 8) * (600 / 41.0)))
+    # 350 (Day 8) -> 950 (Day 70) (~10 new buildings/day fills the entire valley!)
+    return 350 + int(round((day - 8) * (600 / 62.0)))
 
 
 def _build_preview_walkers(
@@ -58,7 +59,10 @@ def _build_preview_walkers(
     has_clothes: bool,
     limit: int = 44,
 ) -> list[dict[str, Any]]:
-    citizens = [c for c in (state.get("citizens") or {}).values() if isinstance(c, dict) and c.get("status") != "ruined"]
+    citizens = [
+        c for c in (state.get("citizens") or {}).values()
+        if isinstance(c, dict) and str(c.get("status") or "active") == "active"
+    ]
     top3_ids = {int(t["id"]): int(t["rank"]) for t in (plan.get("top3") or []) if isinstance(t, dict)}
     ordered = sorted(citizens, key=lambda c: (0 if int(c["id"]) in top3_ids else 1, int(c["id"])))[:limit]
     walkers: list[dict[str, Any]] = []
@@ -79,7 +83,19 @@ def _build_preview_walkers(
         streak = int(c.get("streak", 1))
         b_lvl = int(c.get("building_level", 1))
         is_vet = (rank in (1, 2, 3)) or (streak >= 3) or (b_lvl >= 3)
-        cape_col = (232, 178, 42) if rank == 1 else ((52, 112, 218) if rank == 2 else ((204, 52, 58) if rank == 3 else rv._CHIBI_CAPE_COLORS[crng.randrange(len(rv._CHIBI_CAPE_COLORS))]))
+        cape_col = (
+            (232, 178, 42)
+            if rank == 1
+            else (
+                (52, 112, 218)
+                if rank == 2
+                else (
+                    (204, 52, 58)
+                    if rank == 3
+                    else rv._CHIBI_CAPE_COLORS[crng.randrange(len(rv._CHIBI_CAPE_COLORS))]
+                )
+            )
+        )
         walkers.append({
             "id": cid,
             "name": str(c.get("display_name") or f"C{cid}"),
@@ -106,6 +122,7 @@ def render_day_screenshot(
     plan: dict[str, Any],
     out_jpg: Path,
     fonts: dict[str, Any],
+    season_length: int = 70,
 ) -> tuple[Path, str]:
     """Bakes a single crisp 720x1280 9:16 overview JPEG for the given simulated day."""
     from PIL import Image, ImageDraw
@@ -113,6 +130,7 @@ def render_day_screenshot(
     season = int(plan.get("season", 1))
     season_name = str(plan.get("season_name") or "Earth")
     day = int(plan.get("day", 1))
+    s_len = int(plan.get("season_length") or state.get("season_length") or season_length)
     era = str(plan.get("era") or "Cave Era")
     era_index = int(plan.get("era_index", 0))
     c_era = rv._canonical_era(era)
@@ -130,23 +148,33 @@ def render_day_screenshot(
     is_empty = bool(plan.get("is_empty_launch")) or (day == 1 and pop == 0)
     is_ice_warn = bool(plan.get("is_ice_age_warning"))
     is_flood_warn = bool(plan.get("is_flood_warning"))
-    is_plague = bool(plan.get("is_plague_crisis"))
-    is_finale = bool(plan.get("is_season_finale"))
+    is_solar_flare = bool(plan.get("is_solar_flare"))
+    is_finale = bool(plan.get("is_season_finale")) or (day >= s_len)
     disaster = plan.get("disaster")
     disaster_name = str(disaster.get("name") or "") if isinstance(disaster, dict) else ""
+    battle = plan.get("battle") if isinstance(plan.get("battle"), dict) else None
     is_ice_active = rv._is_ice_age_active(day, season_name, is_ice_warning=is_ice_warn, disaster_name=disaster_name)
+    is_raider_day = "raider" in disaster_name.lower()
 
     pal = rv._resolve_world_palette(era, season_name, era_index)
-    world = rv.bake_world_canvas(state, dynamic_citizen_ids=set(), is_ice_age_active=is_ice_active)
+    rprof = rv._river_profile(day=day, raw_era=era, season_name=season_name, disaster_name=disaster_name, is_ice_active=is_ice_active)
+    meander = float(rprof["meander"])
+    world = rv.bake_world_canvas(
+        state,
+        dynamic_citizen_ids=set(),
+        is_ice_age_active=is_ice_active,
+        disaster_name_override=disaster_name,
+    )
 
     if not has_huts:
-        zoom = 1.24
-        cam_x, cam_y = float(rv.CAVE_X), float(rv.CAVE_Y + 95.0)
+        # Wide enough on Days 1-3 to showcase snowy north peaks + waterfall + cave + green fire-melt ring + frozen river!
+        zoom = 0.84
+        cam_x, cam_y = float(rv.CAVE_X), float(rv.CAVE_Y + 75.0)
     elif day <= 7:
-        zoom = 0.90
-        cam_x, cam_y = float(rv.PLAZA_X), float(rv.PLAZA_Y + 25.0)
+        zoom = 0.82
+        cam_x, cam_y = float(rv.PLAZA_X), float(rv.PLAZA_Y + 15.0)
     else:
-        # Full 2400px vertical span shows aqueduct, walls, original cave, colosseum, docks, boats & bridge!
+        # Full 2400px vertical span shows mountains/volcano, aqueduct, walls, cave, colosseum, railway, docks, boats & bridge!
         zoom = 0.80
         cam_x, cam_y = float(rv.PLAZA_X), float(rv.PLAZA_Y)
 
@@ -165,23 +193,25 @@ def render_day_screenshot(
 
     draw = ImageDraw.Draw(frame, "RGBA")
 
-    # Riverboats (Day 10+) drawn UNDER the opaque bridge overlay.
-    if has_river_boats and season_name == "Earth":
-        for b_idx in range(3):
+    # Era-authentic riverboats (Day 10+) — or 5 Sea Raider warships on Day 35 — drawn strictly UNDER the bridge overlay!
+    if season_name == "Earth" and (not rprof["is_frozen"]) and (has_river_boats or is_raider_day):
+        boat_xs = (640.0, 860.0, 1045.0, 1380.0, 1650.0) if is_raider_day else (810.0, 1020.0, 1465.0)
+        for b_idx, bx_w in enumerate(boat_xs):
             dir_b = 1 if b_idx % 2 == 0 else -1
-            bx_w = 820.0 + b_idx * 360.0
-            by_w = rv.river_center_y(bx_w) + (-14.0 if b_idx == 0 else (16.0 if b_idx == 1 else -4.0))
-            if x0 - 60 <= bx_w <= x1 + 60:
+            y_jit = (-18.0, 14.0, -6.0, 18.0, -14.0)[b_idx % 5]
+            by_w = rv.river_center_y(bx_w, meander=meander) + y_jit
+            if x0 - 90 <= bx_w <= x1 + 90:
                 bsx, bsy = to_sc(bx_w, by_w)
-                hw_b, hh_b = 26.0 * s_sc, 8.5 * s_sc
-                draw.ellipse((bsx - 24 * s_sc, bsy + 3 * s_sc, bsx + 24 * s_sc, bsy + 12 * s_sc), fill=(12, 34, 48, 86))
-                draw.polygon([(bsx - hw_b, bsy), (bsx + hw_b, bsy), (bsx + hw_b * 0.72, bsy + hh_b), (bsx - hw_b * 0.72, bsy + hh_b)], fill=(128, 80, 40), outline=rv._CHIBI_OUTLINE, width=1)
-                draw.line((bsx, bsy, bsx, bsy - 36 * s_sc), fill=(84, 52, 26), width=max(2, int(2.6 * s_sc)))
-                draw.polygon([(bsx, bsy - 34 * s_sc), (bsx + dir_b * 24 * s_sc, bsy - 10 * s_sc), (bsx, bsy - 7 * s_sc)], fill=(248, 238, 210), outline=(86, 68, 44), width=1)
+                in_br_shadow = has_huts and abs(bx_w - rv.PLAZA_X) < 78.0
+                rv._draw_era_boat(
+                    draw, bsx, bsy, s_sc, dir_b, raw_era=era,
+                    shade_b=(0.68 if in_br_shadow else 1.0),
+                    is_raider=is_raider_day,
+                )
 
-    if has_huts and season_name == "Earth":
-        br = rv._make_river_bridge_sprite(pal, c_era)
-        br_sx, br_sy = to_sc(rv.PLAZA_X, rv.river_center_y(rv.PLAZA_X))
+    if has_huts and season_name in ("Earth", "Frostpunk Ice Age"):
+        br = rv._make_river_bridge_sprite(pal, era)
+        br_sx, br_sy = to_sc(rv.PLAZA_X, rv.river_center_y(rv.PLAZA_X, meander=meander))
         bw_s = max(8, int(round(br.width * s_sc)))
         bh_s = max(8, int(round(br.height * s_sc)))
         scaled_br = br.resize((bw_s, bh_s), Image.Resampling.BICUBIC)
@@ -196,19 +226,26 @@ def render_day_screenshot(
         draw.ellipse((msx - rx_i, msy - ry_i, msx + rx_i, msy + ry_i), fill=(255, 213, 79, 95), outline=(*rv.GOLD_HIGHLIGHT, 255), width=2)
         draw.text((msx, msy + 28 * s_sc), "CITIZEN #1 SPOT OPEN [OG]", fill=rv.GOLD_HIGHLIGHT, font=fonts["sub"], anchor="mm", stroke_width=3, stroke_fill=(18, 14, 10))
 
-    # Central campfire flame / Space Age plasma beacon
+    # Central campfire flame / Cyber-Solarpunk-Space plasma beacon
     if has_fire:
         px, py = to_sc(rv.PLAZA_X, rv.PLAZA_Y)
-        g_rgb = (92, 238, 255) if c_era == "Space Age" else (255, 152, 42)
-        rv._draw_radial_glow(draw, px, py, (108.0 if not has_huts else 72.0) * s_sc, g_rgb, 140)
+        if era == "Cyber Age":
+            g_rgb = (244, 82, 228)
+        elif era == "Solarpunk Age":
+            g_rgb = (96, 236, 152)
+        elif c_era == "Space Age":
+            g_rgb = (92, 238, 255)
+        else:
+            g_rgb = (255, 152, 42)
+        rv._draw_radial_glow(draw, px, py, (124.0 if not has_huts else 78.0) * s_sc, g_rgb, 148)
         if c_era == "Stone Age":
-            fh = (28.0 if day == 2 else 22.0) * s_sc
-            fw = (15.0 if day == 2 else 12.0) * s_sc
-            draw.polygon([(px - fw, py + 4 * s_sc), (px, py - fh), (px + fw, py + 4 * s_sc)], fill=(255, 118, 28, 240))
-            draw.polygon([(px - fw * 0.55, py + 3 * s_sc), (px, py - fh * 0.62), (px + fw * 0.55, py + 3 * s_sc)], fill=(255, 238, 132, 248))
+            fh = (34.0 if day == 2 else 24.0) * s_sc
+            fw = (18.0 if day == 2 else 13.0) * s_sc
+            draw.polygon([(px - fw, py + 4 * s_sc), (px, py - fh), (px + fw, py + 4 * s_sc)], fill=(255, 118, 28, 245))
+            draw.polygon([(px - fw * 0.55, py + 3 * s_sc), (px, py - fh * 0.62), (px + fw * 0.55, py + 3 * s_sc)], fill=(255, 238, 132, 250))
         else:
             r_in = 11.0 * s_sc
-            draw.ellipse((px - r_in, py - r_in, px + r_in, py + r_in), fill=(224, 252, 255, 235) if c_era == "Space Age" else (255, 234, 124, 235))
+            draw.ellipse((px - r_in, py - r_in, px + r_in, py + r_in), fill=(*g_rgb, 235) if era in ("Cyber Age", "Solarpunk Age") else ((224, 252, 255, 235) if c_era == "Space Age" else (255, 234, 124, 235)))
 
     # Wildlife + chibi citizens
     wildlife = rv._build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_tamed, districts=state.get("districts") or [])
@@ -218,7 +255,7 @@ def render_day_screenshot(
             asx, asy = to_sc(ax, ay)
             sp = a["species"]
             if sp == "mammoth":
-                rv._draw_chibi_mammoth(draw, asx, asy, s_sc, 1, 1.0, a["seed"], is_moving=False, is_grazing=False, is_frosted=is_ice_active)
+                rv._draw_chibi_mammoth(draw, asx, asy, s_sc, 1, 1.0, a["seed"], is_moving=False, is_grazing=False, is_frosted=is_ice_active or day == 1)
             elif sp == "deer":
                 rv._draw_chibi_deer(draw, asx, asy, s_sc, -1, 1.0, a["seed"], is_moving=False, is_grazing=True, has_antlers=bool(a.get("antlers")))
             elif sp == "wolf":
@@ -240,45 +277,56 @@ def render_day_screenshot(
                 has_fire=has_fire, is_moving=False, is_waving=is_lead, show_spotlight_ring=is_lead,
             )
 
-    # Day 49 Space Age Colony Rocket!
-    if is_finale:
-        rsx, rsy = to_sc(rv.PLAZA_X + 185.0, rv.PLAZA_Y - 115.0)
-        rv._draw_finale_rocket(draw, rsx, rsy, s_sc * 1.15, t_s=1.4)
+    # Old-era faction clash / Kings Duel (Days 11, 18, 25, 32 or #WAR vote!)
+    if battle is not None:
+        rv._draw_faction_battle_scene(draw, to_sc, s_sc * 1.15, battle, t_s=1.2, font_pill=fonts["small"])
 
-    # Atmosphere / Weather / Crisis tints
-    if not has_fire and season_name == "Earth":
-        draw.rectangle((0, 0, IMG_W, IMG_H), fill=(14, 24, 52, 64))
-    elif is_ice_active:
-        draw.rectangle((0, 0, IMG_W, IMG_H), fill=(116, 184, 236, 54))
-        for si in range(44):
-            sfx = (si * 131 + day * 37) % IMG_W
-            sfy = (si * 197 + day * 53) % IMG_H
-            fr = 2.0 + (si % 3) * 1.0
-            draw.ellipse((sfx - fr, sfy - fr, sfx + fr, sfy + fr), fill=(248, 252, 255, 210))
-    elif is_flood_warn or (disaster_name and "flood" in disaster_name.lower()):
-        draw.rectangle((0, 0, IMG_W, IMG_H), fill=(48, 128, 206, 44))
-        for si in range(36):
-            srx = (si * 139 + day * 29) % IMG_W
-            sry = (si * 181 + day * 41) % IMG_H
-            draw.line((srx, sry, srx - 14, sry + 32), fill=(214, 242, 255, 165), width=2)
-    elif is_plague:
-        draw.rectangle((0, 0, IMG_W, IMG_H), fill=(84, 132, 62, 46))
-    elif disaster is not None:
-        draw.rectangle((0, 0, IMG_W, IMG_H), fill=(235, 92, 44, 38))
+    # Space Age final week staged Lunar launchpad/gantry/rocket assembly (Days 64-70 -> Blast Off!)
+    if day >= s_len - 6:
+        rsx, rsy = to_sc(rv.PLAZA_X + 185.0, rv.PLAZA_Y - 115.0)
+        rv._draw_lunar_rocket_stage(draw, rsx, rsy, s_sc * 1.18, day=day, season_length=s_len, t_s=2.4 if is_finale else 1.2)
+
+    # Full 10-disaster, aurora, Day 1 cold snow & atmosphere effects!
+    rv._draw_disaster_scene(
+        draw,
+        IMG_W,
+        IMG_H,
+        to_sc,
+        s_sc,
+        day=day,
+        raw_era=era,
+        season_name=season_name,
+        disaster_name=disaster_name,
+        t_s=1.35 + (day % 5) * 0.25,
+        is_ice_warning=is_ice_warn,
+        is_flood_warning=is_flood_warn,
+        is_solar_flare=is_solar_flare,
+        fade=1.0,
+        meander=meander,
+        draw_raider_ships=False,
+    )
 
     # Crisp top HUD ribbon + event pill
     accent = pal["accent"]
     draw.rounded_rectangle((24, 30, IMG_W - 24, 128), radius=20, fill=(14, 18, 24, 228), outline=(*accent, 242), width=3)
-    draw.text((IMG_W // 2, 62), f"S{season} EARTH  •  DAY {day}/49", fill=(255, 250, 236), font=fonts["title"], anchor="mm")
+    draw.text((IMG_W // 2, 62), f"S{season} EARTH  •  DAY {day}/{s_len}", fill=(255, 250, 236), font=fonts["title"], anchor="mm")
     draw.text((IMG_W // 2, 99), f"{year_lbl}  •  {era.upper()}  •  POP {pop:,}", fill=accent, font=fonts["sub"], anchor="mm")
 
     unlock_lbl = str(plan.get("unlock_label") or era)
     if is_finale:
-        badge_txt = "DAY 49 FINALE • ROCKET LAUNCH TO MARS"
-        b_bg, b_bd = (132, 34, 24, 232), (255, 198, 92, 245)
+        badge_txt = f"DAY {s_len} FINALE • BLAST OFF TO MOON BASE"
+        b_bg, b_bd = (132, 34, 24, 236), (255, 198, 92, 248)
+    elif battle is not None:
+        b_name = str(battle.get("name") or "Kings Clash").upper()
+        f_cnt = int(battle.get("fallen_count", 0))
+        badge_txt = f"BATTLE: {b_name} ({f_cnt} FELL)"[:42]
+        b_bg, b_bd = (128, 22, 30, 236), (255, 208, 72, 248)
     elif disaster is not None:
-        badge_txt = f"CRISIS: {disaster_name.upper()}"
-        b_bg, b_bd = (138, 28, 28, 232), (255, 120, 96, 245)
+        badge_txt = f"CRISIS: {disaster_name.upper()}"[:42]
+        b_bg, b_bd = (138, 28, 28, 236), (255, 120, 96, 248)
+    elif is_solar_flare:
+        badge_txt = "CORONAL SOLAR FLARE • T-1 LAUNCH"
+        b_bg, b_bd = (46, 22, 86, 236), (112, 248, 224, 248)
     elif is_ice_warn:
         badge_txt = "ICE AGE WARNING • STONE TOOLS"
         b_bg, b_bd = (22, 58, 98, 232), (128, 218, 255, 245)
@@ -286,11 +334,11 @@ def render_day_screenshot(
         badge_txt = "GREAT FLOOD WARNING"
         b_bg, b_bd = (22, 58, 98, 232), (128, 218, 255, 245)
     else:
-        badge_txt = unlock_lbl.upper()[:38]
+        badge_txt = unlock_lbl.upper()[:40]
         b_bg, b_bd = (18, 24, 34, 218), (*accent, 230)
 
     tw_b, _ = rv._measure_text(draw, badge_txt, fonts["pill"])
-    pw_b = min(IMG_W - 64, int(tw_b) + 38)
+    pw_b = min(IMG_W - 48, int(tw_b) + 36)
     bx0 = (IMG_W - pw_b) // 2
     draw.rounded_rectangle((bx0, 142, bx0 + pw_b, 178), radius=14, fill=b_bg, outline=b_bd, width=2)
     draw.text((IMG_W // 2, 160), badge_txt, fill=(255, 248, 224), font=fonts["pill"], anchor="mm")
@@ -300,25 +348,42 @@ def render_day_screenshot(
     frame.convert("RGB").save(tmp_p, format="JPEG", quality=87, optimize=True)
     os.replace(tmp_p, out_jpg)
 
-    short_note = disaster_name if disaster is not None else ("Rocket Launch!" if is_finale else unlock_lbl)
-    return out_jpg, f"Day {day}/49 • {year_lbl} • Pop {pop:,} • {short_note}"
+    if is_finale:
+        short_note = "Blast Off to Moon Base!"
+    elif battle is not None:
+        short_note = f"Battle: {battle['name']} ({battle['fallen_count']} fell)"
+    elif disaster is not None:
+        short_note = disaster_name
+    elif is_solar_flare:
+        short_note = "Coronal Solar Flare"
+    else:
+        short_note = unlock_lbl
+    return out_jpg, f"Day {day}/{s_len} • {year_lbl} • Pop {pop:,} • {short_note}"
 
 
 def build_contact_sheet(day_paths: list[Path], out_jpg: Path, fonts: dict[str, Any]) -> Path:
-    """Stitches all 49 day screenshots into a single 7x7 full-season overview poster (1680x2982)."""
+    """Stitches all 70 day screenshots into a crisp 10x7 full-season overview poster (1548x3944, <10k px sum for Telegram)."""
     from PIL import Image, ImageDraw
 
-    tw, th = 228, 405
-    gap = 10
-    header_h = 84
-    cols, rows = 7, 7
+    total = len(day_paths)
+    cols = 7
+    rows = max(1, (total + cols - 1) // cols)
+    if rows >= 10:
+        tw, th, gap, header_h = 212, 376, 8, 108
+    else:
+        tw, th, gap, header_h = 228, 405, 10, 84
+
     cw = cols * tw + (cols + 1) * gap
     ch = header_h + rows * th + (rows + 1) * gap
     sheet = Image.new("RGB", (cw, ch), (14, 17, 22))
     sd = ImageDraw.Draw(sheet)
-    sd.text((cw // 2, 34), "COMMENT CIVILIZATION (@CommentCiv)  •  SEASON 1: DAYS 1 TO 49", fill=(255, 213, 79), font=fonts["title"], anchor="mm")
-    sd.text((cw // 2, 66), "Row 1: Cave  |  Row 2: Bronze  |  Row 3: Classical  |  Row 4: Medieval  |  Row 5: Industrial  |  Row 6: Modern  |  Row 7: Space", fill=(224, 232, 242), font=fonts["pill"], anchor="mm")
-    for idx, p in enumerate(day_paths[:49]):
+    sd.text((cw // 2, 32), f"COMMENT CIVILIZATION (@CommentCiv)  •  SEASON 1: DAYS 1 TO {total}", fill=(255, 213, 79), font=fonts["title"], anchor="mm")
+    if rows >= 10:
+        sd.text((cw // 2, 66), "R1: Cave  |  R2: Bronze  |  R3: Classical  |  R4: Medieval  |  R5: Renaissance", fill=(224, 232, 242), font=fonts["pill"], anchor="mm")
+        sd.text((cw // 2, 91), "R6: Industrial  |  R7: Modern  |  R8: Cyber  |  R9: Solarpunk  |  R10: Space -> Moon", fill=(166, 224, 255), font=fonts["pill"], anchor="mm")
+    else:
+        sd.text((cw // 2, 66), "Row 1: Cave  |  Row 2: Bronze  |  Row 3: Classical  |  Row 4: Medieval  |  Row 5: Renaissance  |  Row 6: Industrial  |  Row 7: Modern", fill=(224, 232, 242), font=fonts["pill"], anchor="mm")
+    for idx, p in enumerate(day_paths[: rows * cols]):
         r, c = divmod(idx, cols)
         x = gap + c * (tw + gap)
         y = header_h + gap + r * (th + gap)
@@ -326,7 +391,7 @@ def build_contact_sheet(day_paths: list[Path], out_jpg: Path, fonts: dict[str, A
             tile = im.resize((tw, th), Image.Resampling.LANCZOS)
         sheet.paste(tile, (x, y))
     tmp_p = out_jpg.with_suffix(".tmp.jpg")
-    sheet.save(tmp_p, format="JPEG", quality=86, optimize=True)
+    sheet.save(tmp_p, format="JPEG", quality=85, optimize=True)
     os.replace(tmp_p, out_jpg)
     return out_jpg
 
@@ -392,7 +457,7 @@ def send_media_group(
 
 
 def send_single_photo(photo_path: Path, caption: str, bot_token: str, chat_id: str) -> int:
-    """Uploads a single photo via Telegram `sendPhoto` (used for the 7x7 contact sheet poster)."""
+    """Uploads a single photo via Telegram `sendPhoto` (used for the 10x7 contact sheet poster)."""
     import requests
 
     url = f"https://api.telegram.org/bot{bot_token}/sendPhoto"
@@ -419,9 +484,9 @@ def send_single_photo(photo_path: Path, caption: str, bot_token: str, chat_id: s
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Generate & send Days 1-49 preview screenshots to Telegram.")
+    parser = argparse.ArgumentParser(description="Generate & send Days 1-70 preview screenshots to Telegram.")
     parser.add_argument("--skip-telegram", action="store_true", help="Render JPEGs only without uploading to Telegram")
-    parser.add_argument("--end-day", type=int, default=49, help="Last day to render (default 49)")
+    parser.add_argument("--end-day", type=int, default=70, help="Last day to render (default 70)")
     args = parser.parse_args(argv)
 
     batch_mod._load_dotenv_into_env(ROOT_DIR / ".env")
@@ -434,12 +499,22 @@ def main(argv: list[str] | None = None) -> int:
     fonts = {
         "title": rv._load_font(26),
         "sub": rv._load_font(18),
-        "pill": rv._load_font(16),
+        "pill": rv._load_font(15),
+        "small": rv._load_font(13),
     }
 
     PREVIEW_DIR.mkdir(parents=True, exist_ok=True)
+    # Clean stale day JPEGs beyond end_day so verification counts are exact.
+    end_day = max(1, min(70, int(args.end_day)))
+    for old_f in PREVIEW_DIR.glob("day_*.jpg"):
+        try:
+            old_f.unlink()
+        except OSError:
+            pass
+
     state = batch_mod._fresh_season1_day0()
-    end_day = max(1, min(49, int(args.end_day)))
+    state["season_length"] = 70
+    total_weeks = max(1, (end_day + 6) // 7)
 
     all_paths: list[Path] = []
     week_buffer: list[tuple[Path, str]] = []
@@ -452,41 +527,42 @@ def main(argv: list[str] | None = None) -> int:
         raw_comments = batch_mod.build_escalating_comments(state, day, target_pop)
         events = fetch_comments.process_comments(state, raw_comments) if raw_comments else {
             "new_citizens": [], "returning_citizens": [], "upgrades": [], "referrals": [],
-            "commenters_today": [], "votes_added_a": 0, "votes_added_b": 0,
+            "revived": [], "commenters_today": [], "votes_added_a": 0, "votes_added_b": 0,
             "skipped_duplicate": 0, "skipped_spam": 0,
         }
         plan = sim_engine.simulate_day(state, events)
         out_jpg = PREVIEW_DIR / f"day_{day:02d}.jpg"
-        jpg_path, cap = render_day_screenshot(rv, state, plan, out_jpg, fonts)
+        jpg_path, cap = render_day_screenshot(rv, state, plan, out_jpg, fonts, season_length=70)
         all_paths.append(jpg_path)
         week_buffer.append((jpg_path, cap))
         week_era = str(plan.get("era") or "Cave Era")
-        print(f"[SHOT] Day {day:02d}/{end_day} ({week_era}, pop={plan['total_population']:,}) -> {jpg_path.name} ({jpg_path.stat().st_size // 1024} KB) in {time.time() - t_day:.2f}s")
+        extra = f" | BATTLE={plan['battle']['name']}" if plan.get("battle") else (f" | CRISIS={plan['disaster']['name']}" if plan.get("disaster") else "")
+        print(f"[SHOT] Day {day:02d}/{end_day} ({week_era}, pop={plan['total_population']:,}{extra}) -> {jpg_path.name} ({jpg_path.stat().st_size // 1024} KB) in {time.time() - t_day:.2f}s")
 
         # Stream 1 swipeable 7-day album per Era immediately to Telegram!
         if len(week_buffer) == 7 or day == end_day:
             week_num = (day - 1) // 7 + 1
             d_first = day - len(week_buffer) + 1
-            header = f"Week {week_num}/7 — {week_era} (Days {d_first}–{day}/49)\n" + "\n".join(c for _, c in week_buffer)
+            header = f"Week {week_num}/{total_weeks} — {week_era} (Days {d_first}–{day}/{end_day})\n" + "\n".join(c for _, c in week_buffer)
             if can_telegram:
                 mids = send_media_group(week_buffer, header, bot_token, chat_id)
-                print(f"[TELEGRAM] Sent Album {week_num}/7 ({week_era}, Days {d_first}-{day}) -> message_ids={mids[0]}..{mids[-1]}")
-                time.sleep(3.5)
+                print(f"[TELEGRAM] Sent Album {week_num}/{total_weeks} ({week_era}, Days {d_first}-{day}) -> message_ids={mids[0]}..{mids[-1]}")
+                time.sleep(4.2)
             week_buffer = []
 
     sim_engine.save_json_atomic(PREVIEW_STATE_PATH, state)
 
-    if len(all_paths) >= 49:
-        grid_path = build_contact_sheet(all_paths, PREVIEW_DIR / "all_49_days_grid.jpg", fonts)
-        print(f"[GRID] Saved 7x7 contact sheet -> {grid_path.name} ({grid_path.stat().st_size // 1024} KB)")
+    if len(all_paths) >= 70:
+        grid_path = build_contact_sheet(all_paths, PREVIEW_DIR / "all_70_days_grid.jpg", fonts)
+        print(f"[GRID] Saved 10x7 contact sheet -> {grid_path.name} ({grid_path.stat().st_size // 1024} KB)")
         if can_telegram:
             g_mid = send_single_photo(
                 grid_path,
-                "Season 1 Full 49-Day Evolution Poster (Days 1–49: Cave → Bronze → Classical → Medieval → Industrial → Modern → Space Age)",
+                "Season 1 Full 70-Day Evolution Poster (10 Eras: Cave -> Bronze -> Classical -> Medieval -> Renaissance -> Industrial -> Modern -> Cyber -> Solarpunk -> Space Age -> Moon Base!)",
                 bot_token,
                 chat_id,
             )
-            print(f"[TELEGRAM] Sent 7x7 overview poster -> message_id={g_mid}")
+            print(f"[TELEGRAM] Sent 10x7 overview poster -> message_id={g_mid}")
 
     print(f"[DONE] All {len(all_paths)} screenshots generated in {time.time() - t0:.1f}s. Live state/world_state.json untouched!")
     return 0

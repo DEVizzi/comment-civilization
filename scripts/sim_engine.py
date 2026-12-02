@@ -33,31 +33,47 @@ DEFAULT_PLAN_PATH = ROOT_DIR / "tmp" / "episode_plan.json"
 
 PLAZA_X = 1200
 PLAZA_Y = 1200
-SEASON_LENGTH_DAYS = 49
+SEASON_LENGTH_DAYS = 70
+MOON_SEASON_LENGTH_DAYS = 35
+DEFAULT_PLANET_SEASON_DAYS = 49
 
-# Protected coordinate for the original Day 1 Cave / biome starter structure (never deleted on Days 1-49).
+# Protected coordinate for the original Day 1 Cave / biome starter structure (never deleted during the season).
 CAVE_X = PLAZA_X
 CAVE_Y = PLAZA_Y - 125
 
 # (season_name, starter_tech, start_year, landing_label)
 SEASON_BIOMES: list[tuple[str, str, int, str]] = [
     ("Earth", "cave", -10000, "Original Cave"),
-    ("Mars Colony", "crash_pod", 2090, "Landing Pad"),
-    ("Ocean World", "raft", 2200, "Founder Atoll"),
+    ("Moon Base", "lunar_lander", 2103, "Lunar Lander"),
+    ("Mars Colony", "crash_pod", 2140, "Landing Pad"),
+    ("Ocean World", "raft", 2250, "Founder Atoll"),
     ("Frostpunk Ice Age", "generator", 1887, "Heat Core"),
     ("Sky Islands", "air_anchor", 2500, "Sky Dock"),
 ]
 
-# 7 Eras x 7 Days = 49-Day Season: (era_name, years_per_day)
-ERAS_7: list[tuple[str, int]] = [
+# 10 Eras x 7 Days = 70-Day Earth Season: (era_name, years_per_day)
+ERAS_10: list[tuple[str, int]] = [
     ("Cave Era", 950),        # Days 1-7   (-10000 -> -3350 BC)
-    ("Bronze Age", 360),      # Days 8-14  (-3350  -> -830 BC)
-    ("Classical Age", 190),   # Days 15-21 (-830   -> 500 AD)
-    ("Medieval Age", 180),    # Days 22-28 (500    -> 1760 AD)
-    ("Industrial Age", 28),   # Days 29-35 (1760   -> 1956 AD)
-    ("Modern Age", 10),       # Days 36-42 (1956   -> 2026 AD)
-    ("Space Age", 9),         # Days 43-49 (2026   -> 2089 AD)
+    ("Bronze Age", 300),      # Days 8-14  (-3350  -> -1250 BC)
+    ("Classical Age", 250),   # Days 15-21 (-1250  -> 500 AD)
+    ("Medieval Age", 130),    # Days 22-28 (500    -> 1410 AD)
+    ("Renaissance", 48),      # Days 29-35 (1410   -> 1746 AD)
+    ("Industrial Age", 25),   # Days 36-42 (1746   -> 1921 AD)
+    ("Modern Age", 15),       # Days 43-49 (1921   -> 2026 AD)
+    ("Cyber Age", 4),         # Days 50-56 (2026   -> 2054 AD)
+    ("Solarpunk Age", 4),     # Days 57-63 (2054   -> 2082 AD)
+    ("Space Age", 3),         # Days 64-70 (2082   -> 2103 AD) -> Blast off to Moon Base!
 ]
+# Backwards-compatible alias for tests/importers
+ERAS_7: list[tuple[str, int]] = ERAS_10
+
+# Scheduled historic faction battle days in old eras (also triggered dynamically if #WAR wins a vote on Days 8-35)
+BATTLE_TITLES_BY_DAY: dict[int, str] = {
+    11: "Battle of the Bronze Gates",
+    18: "Grand Colosseum Kings Duel",
+    25: "War of the Two Crowns",
+    32: "Battle of the Golden Quay",
+}
 
 GREAT_WORKS_BY_ERA: dict[str, list[str]] = {
     "Cave Era": [
@@ -88,50 +104,80 @@ GREAT_WORKS_BY_ERA: dict[str, list[str]] = {
         "drafted the First Republic",
     ],
     "Medieval Age": [
-        "built the Printing Press",
         "raised the Citadel Keep",
         "forged the Knight's Armor",
         "opened the Grand Market",
-        "invented the Magnetic Compass",
+        "crowned the Realm Champion",
+        "built the Abbey Spire",
         "brewed the Plague Cure",
-        "built the Great Clocktower",
+        "built the Stone Watchbridge",
+    ],
+    "Renaissance": [
+        "built the Printing Press",
+        "launched the Golden Galleon",
+        "built the Star Observatory",
+        "raised the Grand Clocktower",
+        "invented the Brass Compass",
+        "painted the Dome Fresco",
+        "repelled the Raider Armada",
     ],
     "Industrial Age": [
         "built the Steam Railway",
         "wired the First Power Grid",
         "raised the Iron Foundry",
-        "launched the Steel Ocean Liner",
+        "launched the Paddle Steamer",
         "flew the First Biplane",
-        "built the Suspension Bridge",
-        "lit the First City Lamps",
+        "built the Steel Truss Bridge",
+        "lit the First Gas Lamps",
     ],
     "Modern Age": [
         "lit the First Microchip",
         "raised the Glass Skyscraper",
         "wired the Global Network",
-        "launched the Solar Grid",
+        "built the Central Park Plaza",
         "built the Bullet Highway",
-        "opened the Orbital Tech HQ",
-        "trained the First City A I",
+        "opened the Metro Tech HQ",
+        "built the Storm Seawall",
+    ],
+    "Cyber Age": [
+        "booted the City A I Core",
+        "lit the Neon Holo-Arch",
+        "launched the Drone Grid",
+        "built the Maglev Crossing",
+        "forged the Quantum Link",
+        "raised the Data Monolith",
+        "shielded the Grid from EMP",
+    ],
+    "Solarpunk Age": [
+        "planted the Vertical Forest",
+        "opened the Solar Petal Spire",
+        "built the Sky Wind Turbines",
+        "purified the Eco Canal",
+        "raised the Canopy Gardens",
+        "launched the Solar Catamaran",
+        "raised the Heatwave Shield",
     ],
     "Space Age": [
-        "launched the First Satellite",
+        "cleared the Lunar Launchpad",
+        "built the Orbital Gantry",
+        "forged the Moon Booster",
         "ignited the Fusion Core",
-        "built the Orbital Launchpad",
-        "forged the Colony Hull",
-        "charged the Plasma Thrusters",
-        "charted the Mars Trajectory",
-        "launched the Colony Rocket",
+        "fueled the Artemis Stage",
+        "charted the Lunar Orbit",
+        "launched the Moon Rocket",
     ],
 }
 
 DISASTERS_BY_ERA: dict[str, str] = {
     "Cave Era": "Great Ice Age",
-    "Bronze Age": "Sea Raider Siege",
+    "Bronze Age": "Great Flood",
     "Classical Age": "Volcanic Ashfall",
     "Medieval Age": "Great Plague",
+    "Renaissance": "Sea Raider Armada",
     "Industrial Age": "Iron Smog Storm",
     "Modern Age": "Category Five Superstorm",
+    "Cyber Age": "Global EMP Blackout",
+    "Solarpunk Age": "Solar Heatwave Drought",
     "Space Age": "Coronal Solar Flare",
 }
 
@@ -153,8 +199,13 @@ VOTE_ROTATION_BY_ERA: dict[str, list[tuple[str, str, str, str]]] = {
     ],
     "Medieval Age": [
         ("#CASTLE", "#MARKET", "High Keep", "Guild Market"),
-        ("#MILL", "#KNIGHT", "Windmill Fields", "Knight Barracks"),
+        ("#MILL", "#WAR", "Windmill Fields", "Knight Barracks"),
         ("#PORT", "#BANK", "Caravel Yard", "Royal Treasury"),
+    ],
+    "Renaissance": [
+        ("#SAIL", "#DOME", "Galleon Shipyard", "Gilded Basilica"),
+        ("#ART", "#WAR", "Academy Gallery", "Cannon Bastion"),
+        ("#CLOCK", "#BANK", "Clocktower Square", "Medici Vault"),
     ],
     "Industrial Age": [
         ("#RAIL", "#POWER", "Steam Rail Yard", "Dynamo Plant"),
@@ -164,12 +215,22 @@ VOTE_ROTATION_BY_ERA: dict[str, list[tuple[str, str, str, str]]] = {
     "Modern Age": [
         ("#TECH", "#METRO", "Tech HQ Campus", "Highway Hub"),
         ("#SOLAR", "#TOWER", "Solar Array", "Skyline Plaza"),
-        ("#STADIUM", "#LAB", "Grand Arena", "Quantum Lab"),
+        ("#STADIUM", "#LAB", "Grand Arena", "Research Lab"),
+    ],
+    "Cyber Age": [
+        ("#NEON", "#DRONE", "Holo-Arcade Plaza", "Drone Hangar"),
+        ("#AI", "#SHIELD", "Neural Data Core", "EMP Bastion"),
+        ("#MAGLEV", "#VAULT", "Maglev Terminal", "Quantum Vault"),
+    ],
+    "Solarpunk Age": [
+        ("#FOREST", "#SOLAR", "Vertical Orchard", "Solar Petal Array"),
+        ("#WIND", "#HYDRO", "Wind Turbine Ridge", "Aqua Conservatory"),
+        ("#GARDEN", "#DOME", "Canopy Commons", "Bio-Shield Dome"),
     ],
     "Space Age": [
-        ("#ROCKET", "#DOME", "Rocket Launchpad", "Neon Biodome"),
+        ("#ROCKET", "#DOME", "Lunar Launchpad", "Orbital Biodome"),
         ("#FUSION", "#ORBIT", "Fusion Reactor", "Orbital Ring"),
-        ("#MARS", "#WARP", "Mars Colony Dock", "Starlight Relay"),
+        ("#MOON", "#WARP", "Artemis Hangar", "Starlight Relay"),
     ],
 }
 
@@ -199,41 +260,94 @@ MONUMENT_TITLES_BY_ERA: dict[str, dict[str, str]] = {
         "hospital": "Marble Bathhouse",
         "fountain": "Aqueduct Basin",
         "library": "Grand Library",
+        "forum": "Marble Forum",
+        "observatory": "Athena Dome",
+        "citadel": "Acropolis Keep",
+        "monolith": "Victory Arch",
     },
     "Medieval Age": {
         "statue": "Great Statue",
         "hospital": "Grand Hospital",
         "fountain": "Great Fountain",
         "library": "Royal Archive",
+        "forum": "Guild Square",
+        "observatory": "Bell Tower",
+        "citadel": "High Castle",
+        "monolith": "Crown Obelisk",
+    },
+    "Renaissance": {
+        "statue": "Gilded Statue",
+        "hospital": "Palazzo Clinic",
+        "fountain": "Medici Fountain",
+        "library": "Grand Gallery",
+        "forum": "Compass Piazza",
+        "observatory": "Star Observatory",
+        "citadel": "Star Bastion",
+        "monolith": "Grand Clocktower",
     },
     "Industrial Age": {
         "statue": "Bronze Statue",
         "hospital": "Metro Hospital",
         "fountain": "Civic Fountain",
         "library": "Central Library",
+        "forum": "Exchange Hall",
+        "observatory": "Iron Spire",
+        "citadel": "Grand Foundry",
+        "monolith": "Steam Monument",
     },
     "Modern Age": {
         "statue": "Glass Spire",
         "hospital": "Med Center",
         "fountain": "Skyline Fountain",
         "library": "Tech Museum",
+        "forum": "Civic Plaza",
+        "observatory": "Broadcast Tower",
+        "citadel": "World Trade Hub",
+        "monolith": "Steel Arch",
+    },
+    "Cyber Age": {
+        "statue": "Holo-Monolith",
+        "hospital": "Cyber-Med Bay",
+        "fountain": "Neon Basin",
+        "library": "Data Archive",
+        "forum": "Neural Plaza",
+        "observatory": "Signal Spire",
+        "citadel": "Firewall Core",
+        "monolith": "Quantum Obelisk",
+    },
+    "Solarpunk Age": {
+        "statue": "Sun Tree Spire",
+        "hospital": "Botanical Clinic",
+        "fountain": "Lotus Spring",
+        "library": "Seed Conservatory",
+        "forum": "Canopy Forum",
+        "observatory": "Solar Dome",
+        "citadel": "Eco Arcology",
+        "monolith": "Wind Monolith",
     },
     "Space Age": {
         "statue": "Star Obelisk",
         "hospital": "Bio-Med Dome",
         "fountain": "Hydro Fountain",
         "library": "Quantum Archive",
+        "forum": "Artemis Plaza",
+        "observatory": "Deep Space Dish",
+        "citadel": "Lunar Command",
+        "monolith": "Orbital Beacon",
     },
 }
 
 BUILDING_SPOKEN_BY_ERA: dict[str, dict[int, str]] = {
     "Cave Era": {1: "wooden hut", 2: "mud hut", 3: "longhouse", 4: "stone watchtower"},
-    "Bronze Age": {1: "clay hut", 2: "clay home", 3: "courtyard villa", 4: "obelisk tower"},
-    "Classical Age": {1: "marble home", 2: "villa", 3: "colonnade manor", 4: "marble tower"},
+    "Bronze Age": {1: "clay hut", 2: "clay home", 3: "ziggurat manor", 4: "obelisk tower"},
+    "Classical Age": {1: "marble home", 2: "roman villa", 3: "temple manor", 4: "marble tower"},
     "Medieval Age": {1: "cottage", 2: "timber house", 3: "guild manor", 4: "stone castle"},
-    "Industrial Age": {1: "brick house", 2: "townhouse", 3: "factory manor", 4: "clock tower"},
-    "Modern Age": {1: "studio home", 2: "apartment", 3: "tech campus", 4: "skyscraper"},
-    "Space Age": {1: "biodome", 2: "solar villa", 3: "arcology", 4: "neon tower"},
+    "Renaissance": {1: "stucco house", 2: "palazzo", 3: "dome basilica", 4: "clock tower"},
+    "Industrial Age": {1: "brick house", 2: "rowhouse", 3: "iron millhouse", 4: "foundry tower"},
+    "Modern Age": {1: "studio home", 2: "glass condo", 3: "office tower", 4: "skyscraper"},
+    "Cyber Age": {1: "neon pod", 2: "holo loft", 3: "data monolith", 4: "cyber spire"},
+    "Solarpunk Age": {1: "eco cottage", 2: "garden villa", 3: "forest tower", 4: "solar arcology"},
+    "Space Age": {1: "hab pod", 2: "lunar biodome", 3: "plasma tower", 4: "orbital spire"},
 }
 
 DISTRICT_SPOTS: list[tuple[int, int]] = [
@@ -292,14 +406,34 @@ def biome_for_season(season: int) -> tuple[str, str, int, str]:
     return SEASON_BIOMES[idx]
 
 
-def era_index_for_day(day: int) -> int:
-    d = max(1, min(SEASON_LENGTH_DAYS, int(day)))
-    return (d - 1) // 7
+def season_length_for_season(season: int) -> int:
+    """Earth (S1) = 70 days (10 eras), Moon Base (S2) = 35 days (5 eras), Mars+ (S3+) = 49 days (7 eras)."""
+    s = max(1, int(season))
+    if s == 1:
+        return SEASON_LENGTH_DAYS
+    if s == 2:
+        return MOON_SEASON_LENGTH_DAYS
+    return DEFAULT_PLANET_SEASON_DAYS
 
 
-def era_for_day(day: int) -> tuple[str, int]:
-    """Returns `(era_name, years_per_day)` for day 1..49 (7 Eras x 7 Days)."""
-    return ERAS_7[era_index_for_day(day)]
+def era_index_for_day(day: int, season_length: int = SEASON_LENGTH_DAYS) -> int:
+    d = max(1, min(max(7, int(season_length)), int(day)))
+    return min(len(ERAS_10) - 1, (d - 1) // 7)
+
+
+def era_for_day(day: int, season: int = 1) -> tuple[str, int]:
+    """Returns `(era_name, years_per_day)` for day 1..70 (10 Eras x 7 Days on Earth; mapped cleanly on off-world seasons)."""
+    if int(season) == 2:
+        # 35-day Moon Base stepping stone before Mars (5 eras x 7 days)
+        moon_eras = (
+            ("Cave Era", 2),        # Lunar Landing (Days 1-7)
+            ("Industrial Age", 5),  # Crater Mining (Days 8-14)
+            ("Modern Age", 5),      # Pressurized Domes (Days 15-21)
+            ("Cyber Age", 6),       # Orbital Foundry (Days 22-28)
+            ("Space Age", 8),       # Mars Starship Prep (Days 29-35)
+        )
+        return moon_eras[min(4, max(0, (max(1, int(day)) - 1) // 7))]
+    return ERAS_10[era_index_for_day(day, season_length=SEASON_LENGTH_DAYS)]
 
 
 def _monument_titles_for_era(era: str) -> dict[str, str]:
@@ -467,15 +601,17 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
         "top_3": top3_names,
     })
 
-    # Keep active commenters from the final week (days 43-49); fallback to all active if none in week 7.
+    # Keep active commenters from the final week; fallback to all active if none in final week.
+    old_len = season_length_for_season(old_season)
     recent_active = {
         k: c for k, c in citizens.items()
-        if isinstance(c, dict) and c.get("status") == "active" and int(c.get("last_seen_day", 0)) >= SEASON_LENGTH_DAYS - 6
+        if isinstance(c, dict) and c.get("status") == "active" and int(c.get("last_seen_day", 0)) >= old_len - 6
     }
     if not recent_active:
-        recent_active = {k: c for k, c in citizens.items() if isinstance(c, dict) and c.get("status") == "active"}
+        recent_active = {k: c for k, c in citizens.items() if isinstance(c, dict) and c.get("status") != "ruined"}
 
     new_season = old_season + 1
+    new_len = season_length_for_season(new_season)
     new_name, starter_tech, start_year, landing_label = biome_for_season(new_season)
     founders: dict[str, dict[str, Any]] = {}
     for k, c in recent_active.items():
@@ -493,10 +629,13 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
         updated["season_referrals"] = 0
         updated["last_seen_day"] = 1
         updated["status"] = "active"
+        updated.pop("fallen_day", None)
+        updated.pop("fallen_battle", None)
         founders[k] = updated
 
     state["season"] = new_season
     state["season_name"] = new_name
+    state["season_length"] = new_len
     state["day"] = 0
     state["era_index"] = 0
     state["year"] = start_year
@@ -509,6 +648,7 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
     state["districts"] = []
     state["great_works"] = []
     state["disasters"] = []
+    state["battles"] = []
     state["monuments"] = [{
         "slot": "emperor_landing",
         "kind": "landing_pad",
@@ -530,11 +670,95 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
         "from_season_name": old_name,
         "to_season": new_season,
         "to_season_name": new_name,
+        "to_season_length": new_len,
         "starter_tech": starter_tech,
         "emperor": emperor_name,
         "founders_count": len(founders),
         "top_3": top3_names,
     }
+
+
+def _resolve_faction_battle(
+    state: dict[str, Any],
+    ranked: list[tuple[str, dict[str, Any]]],
+    commenters_today: set[str],
+    day: int,
+    era: str,
+    battle_name: str,
+) -> dict[str, Any] | None:
+    """Runs a dramatic old-era Kings Clash / group battle; a small group of losing warriors fall (`status='fallen'`)
+    and can revive with +15 bonus gold by commenting on any future episode! Never deletes citizens or kills #1/#2."""
+    if len(ranked) < 4:
+        return None
+    king_a_key, king_a = ranked[0]
+    king_b_key, king_b = ranked[1]
+    group_a: list[tuple[str, dict[str, Any]]] = [(king_a_key, king_a)]
+    group_b: list[tuple[str, dict[str, Any]]] = [(king_b_key, king_b)]
+    for k, c in ranked[2:]:
+        if c.get("status") == "fallen":
+            continue
+        if len(group_a) <= len(group_b):
+            group_a.append((k, c))
+        else:
+            group_b.append((k, c))
+    if len(group_a) < 2 or len(group_b) < 2:
+        return None
+
+    pow_a = sum(int(c.get("gold", 0)) + int(c.get("streak", 1)) * 12 for _, c in group_a)
+    pow_b = sum(int(c.get("gold", 0)) + int(c.get("streak", 1)) * 12 for _, c in group_b)
+    # Deterministic tie/upset swing so the challenger king can win iconic duels too (e.g. Day 25!)
+    a_wins = (pow_a >= pow_b) if (day % 2 == 1) else (pow_a > pow_b * 1.18)
+    win_key, win_king, win_group = (king_a_key, king_a, group_a) if a_wins else (king_b_key, king_b, group_b)
+    lose_key, lose_king, lose_group = (king_b_key, king_b, group_b) if a_wins else (king_a_key, king_a, group_a)
+    win_faction = "Crown Guard" if a_wins else "Iron Vanguard"
+    lose_faction = "Iron Vanguard" if a_wins else "Crown Guard"
+
+    # Prefer inactive members of the losing faction as casualties; protect both kings & today's commenters.
+    candidates = [
+        (k, c) for k, c in lose_group
+        if k not in (king_a_key, king_b_key) and k not in commenters_today and c.get("status") == "active"
+    ]
+    if len(candidates) < 2:
+        candidates = [
+            (k, c) for k, c in lose_group
+            if k not in (king_a_key, king_b_key) and c.get("status") == "active"
+        ]
+    candidates.sort(key=lambda item: (int(item[1].get("last_seen_day", 0)), int(item[1].get("streak", 0)), int(item[1].get("gold", 0))))
+    target_fallen = max(2, min(14, max(2, len(lose_group) // 8))) if candidates else 0
+    fallen_entries: list[dict[str, Any]] = []
+    for fk, fc in candidates[:target_fallen]:
+        fc["status"] = "fallen"
+        fc["fallen_day"] = day
+        fc["fallen_battle"] = battle_name
+        fallen_entries.append({"id": int(fc["id"]), "display_name": str(fc["display_name"]), "key": fk})
+
+    win_king["gold"] = int(win_king.get("gold", 0)) + 20
+    win_king["hero_badges"] = int(win_king.get("hero_badges", 0)) + 1
+
+    record = {
+        "day": day,
+        "era": era,
+        "name": battle_name,
+        "king_a": str(king_a["display_name"]),
+        "king_a_id": int(king_a["id"]),
+        "king_b": str(king_b["display_name"]),
+        "king_b_id": int(king_b["id"]),
+        "winner_king": str(win_king["display_name"]),
+        "winner_id": int(win_king["id"]),
+        "winner_faction": win_faction,
+        "loser_king": str(lose_king["display_name"]),
+        "loser_id": int(lose_king["id"]),
+        "loser_faction": lose_faction,
+        "faction_a_count": len(group_a),
+        "faction_b_count": len(group_b),
+        "fallen_count": len(fallen_entries),
+        "fallen_sample": [f["display_name"] for f in fallen_entries[:3]],
+        "fallen_ids": [f["id"] for f in fallen_entries],
+        "survivors_count": max(0, len(group_a) + len(group_b) - len(fallen_entries)),
+    }
+    state.setdefault("battles", []).append(record)
+    state["battles"] = state["battles"][-40:]
+    return record
 
 
 def _unlock_tech(unlocked: list[str], tech: str) -> bool:
@@ -545,11 +769,13 @@ def _unlock_tech(unlocked: list[str], tech: str) -> bool:
 
 
 def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any]:
-    """Advances one episode day in the 49-day season (auto-rolling over after Day 49)."""
+    """Advances one episode day in the multi-season timeline (70d Earth -> 35d Moon Base -> 49d Mars+)."""
     _ensure_prestige_fields(state)
 
     rollover_info: dict[str, Any] | None = None
-    if int(state.get("day", 0)) >= SEASON_LENGTH_DAYS:
+    cur_season_pre = int(state.get("season", 1))
+    cur_len_pre = season_length_for_season(cur_season_pre)
+    if int(state.get("day", 0)) >= cur_len_pre:
         rollover_info = perform_season_rollover(state)
         print(
             f"[ROLLOVER] Season {rollover_info['from_season']} ({rollover_info['from_season_name']}) -> "
@@ -558,15 +784,17 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         )
 
     season = int(state.get("season", 1))
+    season_len = season_length_for_season(season)
     season_name, starter_tech, _, _ = biome_for_season(season)
     state["season_name"] = season_name
+    state["season_length"] = season_len
     state["day1_snapshot_path"] = f"state/snapshots/s{season}_day1.png"
 
     prev_era = str(state.get("era") or "Cave Era")
     day = int(state.get("day", 0)) + 1
-    era_idx = era_index_for_day(day)
-    era, year_delta = era_for_day(day)
-    year = int(state.get("year", -10000)) + (year_delta if season == 1 else max(1, year_delta // 10 if era_idx == 0 else year_delta // 4))
+    era_idx = era_index_for_day(day, season_length=season_len)
+    era, year_delta = era_for_day(day, season=season)
+    year = int(state.get("year", -10000)) + (year_delta if season == 1 else max(1, year_delta))
     era_changed = day > 1 and era != prev_era
 
     state["day"] = day
@@ -590,7 +818,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
                 badges.append(og_tag)
             c["legacy_badges"] = badges
 
-    # 14-Day daily micro-unlocks (Week 1 Cave Era + Week 2 Bronze Age).
+    # Progressive daily micro-unlocks spanning all 70 days (10 Eras x 7 Days).
     unlocked: list[str] = list(state.get("unlocked_techs") or [])
     newly_unlocked_tech = ""
     daily_unlock_order = [
@@ -614,6 +842,31 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         (18, "high_academy"),
         (19, "stone_roads"),
         (20, "volcano_warning"),
+        (21, "medieval_evolution"),
+        (22, "stone_keeps"),
+        (24, "grand_abbey"),
+        (28, "renaissance_evolution"),
+        (29, "gilded_domes"),
+        (31, "star_observatory"),
+        (35, "industrial_evolution"),
+        (36, "brick_factories"),
+        (37, "steam_railway"),
+        (42, "modern_evolution"),
+        (43, "glass_towers"),
+        (45, "metro_park"),
+        (49, "cyber_evolution"),
+        (50, "neon_grid"),
+        (52, "holo_arch"),
+        (56, "solarpunk_evolution"),
+        (57, "vertical_forest"),
+        (58, "wind_turbines"),
+        (63, "space_evolution"),
+        (64, "lunar_launchpad"),
+        (65, "launch_gantry"),
+        (66, "moon_booster"),
+        (68, "rocket_fueling"),
+        (69, "solar_flare"),
+        (70, "moon_launch"),
     ]
     for req_day, tech_name in daily_unlock_order:
         if day >= req_day and _unlock_tech(unlocked, tech_name) and req_day == day:
@@ -629,8 +882,9 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     has_wheel = ("wheel" in unlocked) or (era_idx >= 1)
     is_ice_age_warning = (day == 6)
     is_flood_warning = (day == 13)
-    is_plague_crisis = (day == 27)
-    is_season_finale = (day == SEASON_LENGTH_DAYS)
+    is_plague_crisis = (day == 28 and season_len >= 28)
+    is_solar_flare_day = (season == 1 and day == 69)
+    is_season_finale = (day == season_len)
 
     # Day 5 wheel bonus: active citizens earn +15 bonus gold on the day wheel unlocks!
     upgrades_list = list(events.get("upgrades") or [])
@@ -767,23 +1021,30 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         great_works.append(great_work)
         state["great_works"] = great_works[-120:]
 
-    # Disasters: every 7th day (Day 7 Ice Age, Day 14, 21, 28, 35, 42, 49) PLUS Day 27 Medieval Plague Crisis!
+    # Disasters: every 7th day (D7 Ice Age, D14 Great Flood, D21 Volcano, D28 Plague, D35 Sea Raiders,
+    # D42 Smog, D49 Superstorm, D56 EMP, D63 Drought) + Day 69 Solar Flare before Day 70 Moon Launch!
     disaster: dict[str, Any] | None = None
-    if (day % 7 == 0 and not is_season_finale) or is_plague_crisis:
-        d_name = "Great Plague" if is_plague_crisis else DISASTERS_BY_ERA.get(era, "Great Ice Age")
+    if (day % 7 == 0 and not is_season_finale) or is_solar_flare_day:
+        d_name = "Coronal Solar Flare" if is_solar_flare_day else DISASTERS_BY_ERA.get(era, "Great Ice Age")
         heroes: list[str] = []
         ruined_names: list[str] = []
+        active_cnt = sum(1 for c in citizens.values() if isinstance(c, dict) and c.get("status") == "active")
+        max_new_ruins = max(1, int(active_cnt * 0.20))
+        stale_candidates: list[tuple[int, dict[str, Any]]] = []
         for key, c in citizens.items():
-            if not isinstance(c, dict):
+            if not isinstance(c, dict) or c.get("status") == "fallen":
                 continue
             last_seen = int(c.get("last_seen_day", 0))
             if key in commenters_today or last_seen >= day - 1:
                 c["hero_badges"] = int(c.get("hero_badges", 0)) + 1
                 c["status"] = "active"
                 heroes.append(str(c["display_name"]))
-            elif day - last_seen >= 10:
-                c["status"] = "ruined"
-                ruined_names.append(str(c["display_name"]))
+            elif c.get("status") == "active" and day - last_seen >= 18:
+                stale_candidates.append((last_seen, c))
+        stale_candidates.sort(key=lambda item: item[0])
+        for _, sc in stale_candidates[:max_new_ruins]:
+            sc["status"] = "ruined"
+            ruined_names.append(str(sc["display_name"]))
         disaster = {
             "day": day,
             "era": era,
@@ -848,6 +1109,16 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             "votes_b": 0,
         }
 
+    # Old-Era Faction Fighting / Kings Clash (Days 11, 18, 25, 32 on Earth, or whenever #WAR wins in Eras 2-5!).
+    battle: dict[str, Any] | None = None
+    war_vote_won = bool(vote_result and str(vote_result.get("winner") or "").upper() == "#WAR" and 8 <= day <= 35)
+    if season == 1 and disaster is None and not is_season_finale and (day in BATTLE_TITLES_BY_DAY or war_vote_won):
+        b_title = BATTLE_TITLES_BY_DAY.get(day, f"The {era} Crown Clash")
+        battle = _resolve_faction_battle(state, ranked, commenters_today, day, era, b_title)
+
+    revived_list = list(events.get("revived") or [])
+    fallen_total = sum(1 for c in citizens.values() if isinstance(c, dict) and c.get("status") == "fallen")
+
     next_vote = state["active_vote"]
     next_id = int(state.get("next_citizen_id", 1))
     milestone = _next_milestone(pop, era, day=day)
@@ -867,34 +1138,120 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     is_empty_launch = (day == 1 and pop == 0 and not rollover_info)
 
     unlock_labels: dict[int, str] = {
-        1: "Empty Cave" if is_empty_launch else "Bare Cave",
-        2: "Fire",
-        3: "Fur Clothes",
-        4: "Wood & Huts",
-        5: "The Wheel",
-        6: "Stone Tools + Ice Age Warning",
-        7: "Bronze Age Evolution",
+        1: "Snowy Empty Cave" if is_empty_launch else "Snowy Bare Cave",
+        2: "First Fire & Snow Melt",
+        3: "Spring Thaw & Fur Clothes",
+        4: "Wood & First Huts",
+        5: "The Wooden Wheel",
+        6: "Stone Tools • Ice Age Warning",
+        7: "Great Ice Age • Bronze Ahead",
         8: "Bronze Age & River Docks",
-        9: "Farming & Granary",
-        10: "River Boats & Trade",
-        11: "Bronze Walls & Guards",
+        9: "Irrigated Farming & Granary",
+        10: "River Boats & #TRADE vs #WAR",
+        11: "Battle of the Bronze Gates",
         12: "First Great Wonder",
         13: "Great Flood Warning",
-        14: "Classical Age Evolution",
+        14: "Great Flood • Classical Ahead",
         15: "Classical Age & Marble Pillars",
         16: "Grand Marble Aqueduct",
         17: "Marble Colosseum",
-        18: "High Academy & Scholars",
+        18: "Grand Colosseum Kings Duel",
         19: "Imperial Stone Roads",
         20: "Volcanic Crisis Warning",
+        21: "Volcanic Ashfall • Medieval",
+        22: "Medieval Age & Stone Keeps",
+        23: "Guild Markets & Windmills",
+        24: "Grand Abbey & Cathedral",
+        25: "War of the Two Crowns",
+        26: "Royal Knights & Tournaments",
+        27: "Plague Rumors Warning",
+        28: "Great Plague • Renaissance",
+        29: "Renaissance & Gilded Domes",
+        30: "Three-Masted Galleons",
+        31: "Star Observatory & Clocktower",
+        32: "Battle of the Golden Quay",
+        33: "Printing Press & Frescoes",
+        34: "Raider Sails Spotted!",
+        35: "Sea Raider Armada • Industrial",
+        36: "Industrial Age & Brick Mills",
+        37: "Steam Railway & Depot",
+        38: "Paddle Steamboats & Truss Bridge",
+        39: "Dynamo Power Grid",
+        40: "Gas-Lit Boulevards",
+        41: "Heavy Smog Warning",
+        42: "Iron Smog Storm • Modern Age",
+        43: "Modern Age & Glass Towers",
+        44: "Highway Bridge & Speedboats",
+        45: "Central Park & Skyline Plaza",
+        46: "Microchips & Global Network",
+        47: "Grand Metro Stadium",
+        48: "Superstorm Warning",
+        49: "Cat 5 Superstorm • Cyber Age",
+        50: "Cyber Age & Neon Grid",
+        51: "Maglev Bridge & Hydro-Skimmers",
+        52: "Holographic Plaza Arch",
+        53: "Autonomous Drone Swarms",
+        54: "Neural Data Monoliths",
+        55: "Solar EMP Surge Warning",
+        56: "Global EMP Blackout • Solarpunk",
+        57: "Solarpunk Vertical Forests",
+        58: "Wind Turbines & Solar Canals",
+        59: "Sky Canopy Gardens",
+        60: "Solar Petal Arcologies",
+        61: "Aqua Eco-Canal & Catamarans",
+        62: "Super Heatwave Warning",
+        63: "Heatwave Drought • Space Age",
+        64: "Space Age & Lunar Launchpad",
+        65: "Orbital Gantry Tower",
+        66: "Heavy Moon Booster Stage",
+        67: "Artemis Crew Module",
+        68: "Rocket Fueling & Hovercraft",
+        69: "Coronal Solar Flare & Aurora",
+        70: "Day 70 Finale • Blast Off to Moon!",
     }
     unlock_label = unlock_labels.get(day, (newly_unlocked_tech.replace("_", " ").title() if newly_unlocked_tech else era))
+    next_unlock_spoken = unlock_labels.get(day + 1, next_biome_name).split("•")[0].strip()
 
-    # Natural CTA — NEVER contains raw "@Name" so edge-tts never speaks "BY AT NAME"!
-    cta_line = (
-        f"Citizen {next_id} is open right now! "
-        f"Comment {opt_a_spoken} or {opt_b_spoken}, or invite a friend to comment your name and earn 25 bonus gold!"
-    )
+    # Rotating high-retention episode closures (NEVER spam the referral pitch every episode; zero raw "@Name"!).
+    is_warning_day = day in (6, 13, 20, 27, 34, 41, 48, 55, 62)
+    ms_rem = max(1, int(milestone.get("target", pop + 10)) - pop)
+    ms_lbl_spoken = str(milestone.get("label") or "next landmark")
+    if battle is not None and battle.get("fallen_count", 0) > 0:
+        cta_line = (
+            f"Were you among the {battle['fallen_count']} fallen? "
+            f"Comment right now to revive with 15 bonus gold and avenge your king!"
+        )
+    elif is_warning_day:
+        cta_line = (
+            f"Crisis hits tomorrow! Comment {opt_a_spoken} or {opt_b_spoken} tonight "
+            f"to protect your home and claim Citizen {next_id}."
+        )
+    elif day % 5 == 3:
+        # Referral mention only ~1 in 5 episodes (Days 3, 8, 13, 18, 23...) — kept written in description daily!
+        cta_line = (
+            f"Citizen {next_id} is open! Comment {opt_a_spoken} or {opt_b_spoken}, "
+            f"or invite a friend to comment your name and earn 25 bonus gold!"
+        )
+    elif fallen_total > 0 and day % 4 == 0:
+        cta_line = (
+            f"{fallen_total} fallen warriors still rest in the memorial—comment to revive your hero, "
+            f"or claim Citizen {next_id} right now!"
+        )
+    elif day % 3 == 0:
+        cta_line = (
+            f"Only {ms_rem} citizens left until our {ms_lbl_spoken} rises! "
+            f"Comment now to lock in Citizen {next_id}."
+        )
+    elif day % 3 == 1:
+        cta_line = (
+            f"Comment {opt_a_spoken} or {opt_b_spoken}—the winning hashtag breaks ground tomorrow! "
+            f"Citizen {next_id} is wide open."
+        )
+    else:
+        cta_line = (
+            f"Tomorrow brings {next_unlock_spoken}! "
+            f"Drop a comment right now so you wake up inside the city as Citizen {next_id}."
+        )
 
     # Tailored high-retention 4-beat voiceover scripts (~62-74 words -> 22.5-26.5s at +15%, +2Hz).
     # Spoken scripts use "O G" for crisp TTS pronunciation; burned-in captions & banners merge to "OG".
@@ -1011,13 +1368,13 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         beat1 = f"Set sail! {pop} commenters just launched our very first wooden river boats in {year_spoken}!"
         beat2 = f"Trading sails glide across the river while {names_str} expand our sunlit Bronze Age empire!"
         beat3 = f"Now you decide our destiny—will this city grow rich through Trade, or conquer through War?"
-        beat4 = f"Citizen {next_id} is open! Comment Trade or War right now, or invite a friend to comment your name and earn 25 bonus gold!"
+        beat4 = f"Comment Trade or War right now—will our valley grow rich in peace, or clash in battle tomorrow? Citizen {next_id} is open!"
         hook_toast, hook_icon = "RIVER BOATS LAUNCHED!", "star"
         spawn_toast = f"{pop} CITIZENS AT THE DOCKS!"
         up_toast = "WOODEN SAILBOATS ACTIVE!"
         gw_toast = f"{leader_name.upper()} LEADS THE FLEET!"
         vote_toast = "VOTE #TRADE OR #WAR!"
-    elif day == 11:
+    elif day == 11 and battle is None:
         beat1 = f"Fortress mode! {pop} commenters just wrapped the entire Bronze Age city in towering defensive walls!"
         beat2 = f"Bronze armored guards patrol the gates beside {names_str}, shielding every active home inside."
         beat3 = f"{leader_name} guards the Sun Obelisk. Tomorrow, our top three legends raise the First Great Wonder!"
@@ -1053,7 +1410,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         beat2 = f"Now the Bronze Age ends—and {pop} citizens unlock gleaming marble pillars in the Classical Age!"
         beat3 = f"Shoutout to {names_str}! Even the Original Cave survived the flood right at the heart of our city!"
         beat4 = cta_line
-        hook_toast, hook_icon = "BRONZE AGE FINALE!", "bolt"
+        hook_toast, hook_icon = "GREAT FLOOD HITS CITY!", "bolt"
         spawn_toast = f"{h_cnt} FLOOD HEROES!"
         up_toast = "MARBLE PILLARS UNLOCKED!"
         gw_toast = "ENTERING CLASSICAL AGE!"
@@ -1061,28 +1418,48 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif is_plague_crisis:
         h_cnt = disaster["heroes_count"] if disaster else pop
         beat1 = f"A Great Plague just swept our Medieval kingdom! {h_cnt} active {'commenter' if h_cnt == 1 else 'commenters'} survived as {'a hero' if h_cnt == 1 else 'heroes'}!"
-        beat2 = f"Welcome {names_str}! Inactive homes decayed to ruins, but commenting restores them right away."
-        beat3 = f"{leader_name} defends the crown while our Grand Hospital leads the cure. Industrial tech arrives soon!"
+        beat2 = f"Welcome {names_str}! Dormant homes wait in the mist, and a single comment restores them right away."
+        beat3 = f"{leader_name} defends the crown while our Grand Hospital leads the cure. Tomorrow, the Renaissance dawns!"
         beat4 = cta_line
         hook_toast, hook_icon = "MEDIEVAL PLAGUE CRISIS!", "bolt"
         spawn_toast = f"{h_cnt} PLAGUE SURVIVORS!"
-        up_toast = "COMMENT TO RESTORE RUINS!"
+        up_toast = "COMMENT TO RESTORE HOMES!"
         gw_toast = f"{leader_name.upper()} LEADS THE CURE!"
-        vote_toast = f"{vote_result['winner']} WON THE VOTE!" if vote_result else "INDUSTRIAL AGE SOON!"
+        vote_toast = "WEEK 5: RENAISSANCE!"
     elif is_season_finale:
-        beat1 = f"Day 49 Finale! After 7 epic eras on {season_name}, our rocket launches to {next_biome_name}!"
+        num_eras = max(1, season_len // 7)
+        beat1 = f"Day {season_len} Finale! After {num_eras} epic eras on {season_name}, our rocket blasts off to {next_biome_name}!"
         beat2 = f"All {pop} active commenters board the ship as permanent Founders, keeping every legacy badge forever!"
-        beat3 = f"{leader_name} enters the Hall of Fame as Season {season} Emperor! Tomorrow starts Season {season + 1}!"
+        beat3 = f"{leader_name} enters the Hall of Fame as Season {season} Emperor! Tomorrow begins Season {season + 1} on {next_biome_name}!"
         beat4 = f"Comment right now to board the ship and claim a permanent Season {season + 1} O G badge!"
-        hook_toast, hook_icon = f"FINALE: LAUNCH TO {next_biome_name.upper()}!", "flame"
+        hook_toast, hook_icon = f"FINALE: BLAST OFF TO {next_biome_name.upper()}!", "flame"
         spawn_toast = f"{pop} FOUNDERS BOARDING!"
         up_toast = f"S{season} EMPEROR: {leader_name.upper()}!"
-        gw_toast = "49 DAYS COMPLETED!"
-        vote_toast = f"SEASON {season + 1} TOMORROW!"
+        gw_toast = f"{season_len} DAYS COMPLETED!"
+        vote_toast = f"NEXT: {next_biome_name.upper()}!"
+    elif battle is not None:
+        fallen_str = _join_names(battle["fallen_sample"]) or "brave warriors"
+        beat1 = (
+            f"War breaks out in the {era}! King {battle['king_a']} and {battle['king_b']} clash in the {battle['name']}!"
+        )
+        beat2 = (
+            f"Crown Guard meets Iron Vanguard as {battle['winner_king']} claims victory—but {battle['fallen_count']} warriors fell, including {fallen_str}!"
+        )
+        if revived_list:
+            rev_str = _join_names([r["display_name"] for r in revived_list[:2]])
+            beat3 = f"Meanwhile {rev_str} returned by commenting to revive stronger with 15 bonus gold!"
+        else:
+            beat3 = f"Every fallen warrior rests at the memorial—until they comment to revive with 15 bonus gold and a Hero badge!"
+        beat4 = cta_line
+        hook_toast, hook_icon = f"{battle['name'].upper()}!", "bolt"
+        spawn_toast = f"{battle['winner_king'].upper()} WINS THE CLASH!"
+        up_toast = f"{battle['fallen_count']} WARRIORS FELL!"
+        gw_toast = "COMMENT TO REVIVE +15G!"
+        vote_toast = f"VOTE {next_vote['option_a']} OR {next_vote['option_b']}!"
     else:
-        # Weeks 3-7 standard high-retention script.
+        # Weeks 3-10 standard high-retention script.
         if disaster is not None:
-            beat1 = f"A {disaster['name']} just slammed into {pop} commenters, and inactive homes are crumbling!"
+            beat1 = f"A {disaster['name']} just slammed into {pop} commenters across our {era} city!"
             hook_toast, hook_icon = f"{disaster['name'].upper()} STRIKES!", "bolt"
         elif era_changed:
             beat1 = f"We just evolved into the {era}, and {pop} commenters unlocked brand new architecture!"
@@ -1091,7 +1468,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             beat1 = f"{pop} commenters rule the {era} in {year_spoken}, and {leader_name} holds the crown!"
             hook_toast, hook_icon = f"{leader_name.upper()} LEADS THE {era.upper()}!", "crown"
         up_top = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0] if upgrades_list else None
-        if up_top:
+        if revived_list:
+            rev_str = _join_names([r["display_name"] for r in revived_list[:2]])
+            beat2 = f"{rev_str} revived from battle by commenting! Welcome {names_str} expanding our {era} city."
+        elif up_top:
             beat2 = f"Welcome {names_str}! {len(upgrades_list)} homes upgraded fast, led by {up_top['display_name']}'s level {up_top['to_level']} {_building_spoken_label(era, int(up_top['to_level']))}."
         else:
             beat2 = f"Welcome {names_str}! Our {era} city keeps expanding around the Original Cave."
@@ -1240,19 +1620,21 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     ]
 
     if is_season_finale:
-        title = f"S{season} Day 49 Finale: Launching to {next_biome_name}! #Shorts"
+        title = f"S{season} Day {season_len} Finale: Blast Off to {next_biome_name}! #Shorts"
     elif is_empty_launch:
-        title = f"S{season} Day 1: This Cave Is Completely Empty... Claim Citizen #1! #Shorts"
+        title = f"S{season} Day 1: This Snowy Cave Is Empty... Claim Citizen #1! #Shorts"
+    elif battle is not None:
+        title = f"S{season} Day {day}: {battle['name']}! {battle['fallen_count']} Fell #Shorts"
     elif is_ice_age_warning:
         title = f"S{season} Day 6: Ice Age Hits Tomorrow! Comment Now #Shorts"
     elif is_flood_warning:
         title = f"S{season} Day 13: Great Flood Hits Tomorrow! Comment Now #Shorts"
     elif day == 1:
-        title = f"S{season} Day 1: {pop} Comments Wake Up in a Dark Cave #Shorts"
+        title = f"S{season} Day 1: {pop} Comments Wake Up in a Snowy Cave #Shorts"
     elif day == 2:
-        title = f"S{season} Day 2: {leader_name} Sparks the First Fire! #Shorts"
+        title = f"S{season} Day 2: {leader_name} Sparks Fire & Melts the Snow! #Shorts"
     elif day == 3:
-        title = f"S{season} Day 3: Our Cave Tribe Unlocks Clothes! #Shorts"
+        title = f"S{season} Day 3: Spring Thaw & First Fur Clothes! #Shorts"
     elif day == 4:
         title = f"S{season} Day 4: Leaving the Cave for First Huts! #Shorts"
     elif day == 5:
@@ -1268,27 +1650,29 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif day == 12:
         title = f"S{season} Day 12: First Great Wonder Built! #Shorts"
     elif day == 14:
-        title = f"S{season} Day 14: Bronze Age Finale -> Classical Age! #Shorts"
+        title = f"S{season} Day 14: Great Flood Hits -> Classical Age! #Shorts"
     elif disaster:
         title = f"S{season} Day {day}: {disaster['name']} Hits Our {era}! #Shorts"
     else:
         title = f"S{season} Day {day}: {pop} Comments Build the {era} #Shorts"
     title = title[:98]
 
+    num_eras_desc = max(1, season_len // 7)
     yt_description = (
-        f"Season {season} ({season_name}) — Day {day}/49 ({format_year_label(year)} — {era}) of Comment Civilization (@CommentCiv)!\n"
-        f"Every comment spawns or evolves a real citizen across 7 eras in 49 days.\n\n"
+        f"Season {season} ({season_name}) — Day {day}/{season_len} ({format_year_label(year)} — {era}) of Comment Civilization (@CommentCiv)!\n"
+        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days.\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
+        f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
-        f"- Survive weekly crises (Day 7 Ice Age, Day 14 Great Flood, Day 27 Plague) and reach the Day 49 rocket launch to {next_biome_name}!\n\n"
+        f"- Survive weekly crises (Ice Age, Great Flood, Volcano, Plague, Sea Raiders, Smog, Superstorm, EMP, Drought) and blast off on Day {season_len} to {next_biome_name}!\n\n"
         f"#Shorts #CommentCivilization #CommentCiv #Simulation #WorldBuilding #Gaming"
     )
     ig_caption = (
-        f"S{season} Day {day}/49 ({season_name} • {era}) — Citizen #{next_id} is open!\n"
+        f"S{season} Day {day}/{season_len} ({season_name} • {era}) — Citizen #{next_id} is open!\n"
         f"Vote now: {next_vote['option_a']} or {next_vote['option_b']}?\n\n"
-        f"Invite a friend to comment 'Invited by @YourName' to earn +25 bonus gold (max 2/day, 10/season) and follow @CommentCiv to unlock your permanent [OG] badge!\n\n"
+        f"Comment to spawn, revive a fallen warrior (+15g), or invite a friend ('Invited by @YourName' for +25g, max 2/day, 10/season)!\n\n"
         f"#commentcivilization #commentciv #worldbuilding #simulation #indiegames"
     )
 
@@ -1313,7 +1697,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "season": season,
         "season_name": season_name,
         "day": day,
-        "season_length": SEASON_LENGTH_DAYS,
+        "season_length": season_len,
         "era_index": era_idx,
         "year": year,
         "year_label": format_year_label(year),
@@ -1328,11 +1712,13 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "is_ice_age_warning": is_ice_age_warning,
         "is_flood_warning": is_flood_warning,
         "is_plague_crisis": is_plague_crisis,
+        "is_solar_flare": is_solar_flare_day,
         "is_season_finale": is_season_finale,
         "rollover": rollover_info,
         "day1_snapshot_path": state["day1_snapshot_path"],
         "date_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d"),
         "total_population": pop,
+        "fallen_total": fallen_total,
         "next_citizen_id": next_id,
         "script": script,
         "word_count": len(script.split()),
@@ -1346,6 +1732,8 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "top3": top3_summary,
         "great_work": great_work,
         "disaster": disaster,
+        "battle": battle,
+        "revived": revived_list,
         "vote_result": vote_result,
         "prev_vote_tally": {"option_a": opt_a, "option_b": opt_b, "votes_a": votes_a, "votes_b": votes_b},
         "active_vote": next_vote,
@@ -1369,7 +1757,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Run 49-day multi-season Comment Civilization simulation.")
+    parser = argparse.ArgumentParser(description="Run 70-day multi-season Comment Civilization simulation.")
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH), help="Path to world_state.json")
     parser.add_argument("--events", default=str(DEFAULT_EVENTS_PATH), help="Path to daily_events.json")
     parser.add_argument("--plan-out", default=str(DEFAULT_PLAN_PATH), help="Path to write episode_plan.json")
@@ -1390,8 +1778,9 @@ def main(argv: list[str] | None = None) -> int:
     save_json_atomic(state_path, state)
     save_json_atomic(plan_path, plan)
 
+    s_len = int(plan.get("season_length") or season_length_for_season(int(plan.get("season", 1))))
     print(
-        f"[OK] Simulated S{plan['season']} ({plan['season_name']}) Day {plan['day']}/49 "
+        f"[OK] Simulated S{plan['season']} ({plan['season_name']}) Day {plan['day']}/{s_len} "
         f"({plan['year_label']}, {plan['era']}): techs={plan['unlocked_techs']}, "
         f"pop={plan['total_population']}, words={plan['word_count']}, "
         f"disaster={plan['disaster']['name'] if plan['disaster'] else 'none'}."

@@ -303,7 +303,7 @@ def main(argv: list[str] | None = None) -> int:
     rendered_summary: list[dict[str, Any]] = []
     t_all = time.time()
 
-    end_day = max(1, min(49, int(args.end_day)))
+    end_day = max(1, min(70, int(args.end_day)))
     start_day = max(1, min(end_day, int(args.start_day)))
 
     for day in range(1, end_day + 1):

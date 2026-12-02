@@ -197,15 +197,36 @@ _ERA_CANONICAL_MAP: dict[str, str] = {
     "Classical Age": "Bronze & Iron Age",
     "Bronze & Iron Age": "Bronze & Iron Age",
     "Medieval Age": "Medieval & Renaissance",
+    "Renaissance": "Medieval & Renaissance",
     "Medieval & Renaissance": "Medieval & Renaissance",
     "Industrial Age": "Industrial & Modern",
     "Modern Age": "Industrial & Modern",
     "Industrial & Modern": "Industrial & Modern",
+    "Cyber Age": "Space Age",
+    "Solarpunk Age": "Space Age",
     "Space Age": "Space Age",
 }
 
 BIOME_OVERRIDES: dict[str, dict[str, Any]] = {
     "Earth": {},
+    "Moon Base": {
+        "grass_lo": (88, 92, 102),
+        "grass_hi": (148, 154, 166),
+        "hill_tint": (182, 188, 198),
+        "road": (118, 126, 140),
+        "road_edge": (176, 214, 246),
+        "plaza_a": (152, 160, 174),
+        "plaza_b": (108, 116, 128),
+        "water_deep": (56, 86, 118),
+        "water_shallow": (132, 178, 214),
+        "sand": (166, 172, 184),
+        "tree_a": (72, 126, 142),
+        "tree_b": (106, 168, 186),
+        "tree_hi": (186, 232, 248),
+        "accent": (122, 224, 255),
+        "sun_tint": (214, 228, 250),
+        "grid_alpha": 26,
+    },
     "Mars Colony": {
         "grass_lo": (132, 56, 36),
         "grass_hi": (188, 86, 52),
@@ -272,7 +293,7 @@ BIOME_OVERRIDES: dict[str, dict[str, Any]] = {
 
 
 def _canonical_era(era: str) -> str:
-    """Maps 7-era names (`Cave Era`, `Bronze Age`, `Classical Age`, etc.) to sprite/music families."""
+    """Maps 10-era names (`Cave Era`, `Renaissance`, `Cyber Age`, `Solarpunk Age`, etc.) to chibi/music families."""
     return _ERA_CANONICAL_MAP.get(str(era or "").strip(), "Stone Age")
 
 
@@ -286,22 +307,180 @@ def _lerp_rgb(a: tuple[int, int, int], b: tuple[int, int, int], t: float) -> tup
 
 
 def _resolve_world_palette(era: str, season_name: str = "Earth", era_index: int = 0) -> dict[str, Any]:
-    """Builds a fresh palette combining the 7-era look with the active seasonal biome."""
+    """Builds a distinct palette for every one of the 10 eras combined with the active seasonal biome."""
     raw_era = str(era or "Cave Era").strip()
     c_era = _canonical_era(raw_era)
     pal = dict(ERA_PALETTES.get(c_era) or ERA_PALETTES["Stone Age"])
 
-    # Subtle visual distinction for Classical Age (brighter marble) & Modern Age (sleek steel/glass).
-    if raw_era == "Classical Age":
-        pal["wall_l"] = (244, 238, 224)
-        pal["wall_r"] = (198, 192, 178)
-        pal["roof_l"] = (188, 92, 58)
-        pal["road"] = (218, 210, 192)
+    # Unmistakable ground, road, water, building & accent evolution across all 10 Earth eras!
+    if raw_era == "Bronze Age":
+        pal.update({
+            "grass_lo": (118, 128, 60),
+            "grass_hi": (176, 174, 88),
+            "hill_tint": (196, 166, 98),
+            "sand": (228, 198, 134),
+            "water_deep": (28, 108, 138),
+            "water_shallow": (72, 174, 186),
+            "road": (208, 184, 136),
+            "road_edge": (152, 122, 76),
+            "wall_l": (232, 200, 148),
+            "wall_r": (182, 146, 98),
+            "roof_l": (196, 118, 58),
+            "roof_r": (148, 84, 38),
+            "roof_hi": (244, 196, 78),
+            "accent": (246, 198, 66),
+        })
+    elif raw_era == "Classical Age":
+        pal.update({
+            "grass_lo": (84, 122, 62),
+            "grass_hi": (142, 174, 92),
+            "hill_tint": (186, 188, 142),
+            "sand": (224, 212, 172),
+            "water_deep": (20, 96, 152),
+            "water_shallow": (64, 172, 214),
+            "road": (224, 218, 202),
+            "road_edge": (162, 154, 136),
+            "plaza_a": (236, 230, 216),
+            "plaza_b": (206, 198, 182),
+            "wall_l": (246, 242, 232),
+            "wall_r": (202, 196, 182),
+            "roof_l": (198, 86, 54),
+            "roof_r": (146, 58, 36),
+            "roof_hi": (248, 208, 92),
+            "accent": (244, 204, 96),
+        })
+    elif raw_era == "Medieval Age":
+        pal.update({
+            "grass_lo": (56, 104, 48),
+            "grass_hi": (98, 148, 66),
+            "hill_tint": (122, 138, 86),
+            "road": (156, 146, 128),
+            "road_edge": (98, 92, 80),
+            "plaza_a": (176, 168, 152),
+            "plaza_b": (142, 134, 120),
+            "wall_l": (218, 208, 186),
+            "wall_r": (164, 154, 136),
+            "roof_l": (162, 58, 48),
+            "roof_r": (112, 38, 32),
+            "roof_hi": (216, 166, 62),
+            "accent": (236, 184, 62),
+        })
+    elif raw_era == "Renaissance":
+        pal.update({
+            "grass_lo": (86, 126, 74),
+            "grass_hi": (146, 178, 106),
+            "hill_tint": (206, 192, 142),
+            "sand": (232, 216, 176),
+            "water_deep": (18, 114, 136),
+            "water_shallow": (66, 192, 198),
+            "road": (222, 204, 168),
+            "road_edge": (172, 142, 92),
+            "plaza_a": (236, 222, 192),
+            "plaza_b": (204, 184, 144),
+            "wall_l": (246, 228, 196),
+            "wall_r": (206, 180, 142),
+            "roof_l": (212, 104, 52),
+            "roof_r": (162, 72, 34),
+            "roof_hi": (248, 204, 72),
+            "tree_a": (38, 96, 56),
+            "tree_b": (68, 136, 72),
+            "tree_hi": (126, 178, 96),
+            "accent": (255, 208, 76),
+            "sun_tint": (255, 236, 184),
+            "window": (255, 228, 146),
+        })
+    elif raw_era == "Industrial Age":
+        pal.update({
+            "grass_lo": (76, 86, 60),
+            "grass_hi": (114, 122, 86),
+            "hill_tint": (122, 116, 102),
+            "sand": (152, 142, 122),
+            "water_deep": (34, 64, 78),
+            "water_shallow": (68, 108, 120),
+            "road": (96, 94, 92),
+            "road_edge": (56, 54, 54),
+            "plaza_a": (126, 120, 112),
+            "plaza_b": (96, 92, 86),
+            "wall_l": (172, 96, 72),
+            "wall_r": (124, 66, 48),
+            "roof_l": (68, 72, 78),
+            "roof_r": (44, 48, 54),
+            "roof_hi": (228, 152, 62),
+            "accent": (244, 176, 68),
+            "sun_tint": (246, 208, 158),
+            "window": (255, 208, 98),
+        })
     elif raw_era == "Modern Age":
-        pal["wall_l"] = (182, 206, 224)
-        pal["wall_r"] = (122, 146, 172)
-        pal["roof_l"] = (72, 92, 118)
-        pal["roof_hi"] = (138, 214, 242)
+        pal.update({
+            "grass_lo": (62, 124, 68),
+            "grass_hi": (106, 168, 96),
+            "hill_tint": (132, 162, 134),
+            "sand": (196, 200, 204),
+            "water_deep": (22, 94, 148),
+            "water_shallow": (68, 164, 218),
+            "road": (72, 78, 88),
+            "road_edge": (156, 164, 174),
+            "plaza_a": (182, 188, 196),
+            "plaza_b": (146, 154, 164),
+            "wall_l": (188, 214, 234),
+            "wall_r": (118, 148, 178),
+            "roof_l": (76, 96, 120),
+            "roof_r": (48, 64, 84),
+            "roof_hi": (116, 212, 248),
+            "accent": (88, 208, 255),
+            "sun_tint": (242, 248, 255),
+            "window": (176, 236, 255),
+        })
+    elif raw_era == "Cyber Age":
+        pal.update({
+            "grass_lo": (26, 22, 54),
+            "grass_hi": (48, 38, 92),
+            "hill_tint": (78, 46, 122),
+            "sand": (64, 52, 108),
+            "water_deep": (16, 18, 56),
+            "water_shallow": (74, 48, 156),
+            "road": (32, 30, 56),
+            "road_edge": (236, 72, 214),
+            "plaza_a": (52, 44, 86),
+            "plaza_b": (34, 28, 62),
+            "wall_l": (64, 58, 104),
+            "wall_r": (38, 34, 68),
+            "roof_l": (198, 56, 214),
+            "roof_r": (118, 34, 156),
+            "roof_hi": (76, 244, 255),
+            "tree_a": (38, 44, 102),
+            "tree_b": (84, 58, 152),
+            "tree_hi": (236, 98, 232),
+            "accent": (244, 92, 232),
+            "sun_tint": (164, 118, 255),
+            "grid_alpha": 64,
+            "window": (72, 246, 255),
+        })
+    elif raw_era == "Solarpunk Age":
+        pal.update({
+            "grass_lo": (46, 146, 94),
+            "grass_hi": (112, 204, 128),
+            "hill_tint": (164, 226, 168),
+            "sand": (238, 234, 204),
+            "water_deep": (16, 134, 148),
+            "water_shallow": (76, 224, 214),
+            "road": (234, 238, 226),
+            "road_edge": (82, 192, 142),
+            "plaza_a": (242, 246, 234),
+            "plaza_b": (204, 228, 206),
+            "wall_l": (244, 248, 240),
+            "wall_r": (194, 212, 198),
+            "roof_l": (48, 168, 104),
+            "roof_r": (32, 126, 78),
+            "roof_hi": (250, 206, 68),
+            "tree_a": (28, 126, 74),
+            "tree_b": (58, 178, 102),
+            "tree_hi": (146, 236, 132),
+            "accent": (250, 212, 74),
+            "sun_tint": (255, 252, 214),
+            "grid_alpha": 22,
+            "window": (122, 242, 228),
+        })
 
     overrides = BIOME_OVERRIDES.get(str(season_name or "Earth"), {})
     if overrides:
@@ -366,8 +545,8 @@ def _ascii_safe_ui(text: str) -> str:
     return "".join(ch for ch in str(text or "") if ord(ch) <= 0x2BFF).strip()
 
 
-def river_center_y(x: float) -> float:
-    return 1965.0 - 0.095 * (x - PLAZA_X) + 88.0 * math.sin(x / 340.0)
+def river_center_y(x: float, meander: float = 88.0) -> float:
+    return 1965.0 - 0.095 * (x - PLAZA_X) + float(meander) * math.sin(x / 340.0)
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -771,7 +950,73 @@ def _smooth_noise_2d(size: int, grid: int, seed: int) -> np.ndarray:
     return np.asarray(up, dtype=np.float32) / 255.0
 
 
-def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
+def _river_profile(
+    day: int = 3,
+    raw_era: str = "Cave Era",
+    season_name: str = "Earth",
+    disaster_name: str = "",
+    is_ice_active: bool = False,
+) -> dict[str, Any]:
+    """Returns dynamic, plot-safe river width, meander, water state, and embankment style per era/event."""
+    d_low = str(disaster_name or "").lower()
+    re_name = str(raw_era or "Cave Era").strip()
+    is_flood = (season_name == "Earth") and ((day in (13, 14)) or ("flood" in d_low))
+    is_drought = (season_name == "Earth") and ((day == 63) or ("drought" in d_low) or ("heatwave" in d_low))
+    is_frozen = (season_name == "Frostpunk Ice Age") or is_ice_active or (season_name == "Earth" and day == 1)
+
+    if season_name == "Earth" and day <= 2:
+        width, meander, bank = 68.0, 94.0, "snow"
+    elif is_frozen:
+        width, meander, bank = 88.0, 88.0, "ice"
+    elif is_flood:
+        width, meander, bank = 166.0 if day == 14 else 138.0, 96.0, "flood"
+    elif is_drought:
+        width, meander, bank = 54.0, 86.0, "drought"
+    elif re_name == "Cave Era":
+        width, meander, bank = 90.0, 90.0, "sand"
+    elif re_name == "Bronze Age":
+        width, meander, bank = 98.0, 88.0, "sand"
+    elif re_name == "Classical Age":
+        width, meander, bank = 106.0, 82.0, "marble"
+    elif re_name == "Medieval Age":
+        width, meander, bank = 108.0, 80.0, "stone"
+    elif re_name == "Renaissance":
+        width, meander, bank = 114.0, 74.0, "venetian"
+    elif re_name == "Industrial Age":
+        width, meander, bank = 120.0, 56.0, "brick"
+    elif re_name == "Modern Age":
+        width, meander, bank = 122.0, 44.0, "concrete"
+    elif re_name == "Cyber Age":
+        width, meander, bank = 118.0, 42.0, "neon"
+    elif re_name == "Solarpunk Age":
+        width, meander, bank = 116.0, 58.0, "eco"
+    elif re_name == "Space Age":
+        width, meander, bank = 120.0, 40.0, "orbital"
+    else:
+        width, meander, bank = 96.0, 88.0, "sand"
+
+    return {
+        "width": width,
+        "meander": meander,
+        "bank": bank,
+        "is_frozen": is_frozen,
+        "is_flood": is_flood,
+        "is_drought": is_drought,
+    }
+
+
+def _build_terrain_base(
+    pal: dict[str, Any],
+    seed: int,
+    *,
+    day: int = 3,
+    raw_era: str = "Cave Era",
+    season_name: str = "Earth",
+    snow_mode: str = "none",
+    disaster_name: str = "",
+    is_ice_active: bool = False,
+) -> Image.Image:
+    """Builds the 2400x2400 evolving terrain canvas with snow/melt, era ground patterns & dynamic river."""
     n1 = _smooth_noise_2d(WORLD_SIZE, 10, seed)
     n2 = _smooth_noise_2d(WORLD_SIZE, 28, seed + 17)
     n3 = _smooth_noise_2d(WORLD_SIZE, 72, seed + 53)
@@ -790,46 +1035,270 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
     rgb = g_lo * (1.0 - t) + g_hi * t
     hill_w = np.clip((elev - 0.60) / 0.28, 0.0, 1.0)[..., None] * 0.44
     rgb = rgb * (1.0 - hill_w) + h_tint * hill_w
-    # Subtle painterly grass grain variation breaks up flat digital smoothness
     grain = ((n4 - 0.5) * 14.0)[..., None]
     rgb = rgb * shade[..., None] + grain
 
     yy, xx = np.indices((WORLD_SIZE, WORLD_SIZE), dtype=np.int32)
+    xx_f = xx.astype(np.float32)
+    yy_f = yy.astype(np.float32)
+
+    # Era-specific subtle ground surface variation so Earth visibly evolves across all 10 eras!
+    re_name = str(raw_era or "Cave Era").strip()
+    if season_name == "Earth":
+        if re_name == "Bronze Age":
+            # Sun-baked golden steppe striations
+            steppe = np.clip((n2 - 0.45) * 1.4, 0.0, 0.35)[..., None]
+            rgb = rgb * (1.0 - steppe) + np.array([196.0, 174.0, 102.0], dtype=np.float32) * steppe
+        elif re_name == "Medieval Age":
+            # Subtle alternating patchwork meadow/farmland strips
+            patch = (((xx // 220) + (yy // 180)) % 2 == 0).astype(np.float32)[..., None] * 0.10
+            rgb = rgb * (1.0 - patch) + np.array([138.0, 168.0, 74.0], dtype=np.float32) * patch
+        elif re_name == "Renaissance":
+            # Warm sunlit Tuscan paving/terrace grid tint near the central city
+            dist_c = np.hypot(xx_f - PLAZA_X, yy_f - PLAZA_Y)
+            pave_w = np.clip(1.0 - (dist_c - 220.0) / 520.0, 0.0, 1.0) * 0.24
+            rgb = rgb * (1.0 - pave_w[..., None]) + np.array([216.0, 198.0, 158.0], dtype=np.float32) * pave_w[..., None]
+        elif re_name == "Industrial Age":
+            # Subtle brick/soot yard shading around central industrial core
+            dist_c = np.hypot(xx_f - PLAZA_X, yy_f - PLAZA_Y)
+            yard_w = np.clip(1.0 - (dist_c - 180.0) / 680.0, 0.0, 1.0) * 0.28
+            rgb = rgb * (1.0 - yard_w[..., None]) + np.array([98.0, 92.0, 84.0], dtype=np.float32) * yard_w[..., None]
+        elif re_name == "Modern Age":
+            # Crisp manicured city-block paving + green park bands
+            blk = ((xx % 260) < 16) | ((yy % 260) < 16)
+            rgb[blk] = rgb[blk] * 0.78 + np.array([134.0, 142.0, 150.0], dtype=np.float32) * 0.22
+        elif re_name == "Cyber Age":
+            # Glowing electric magenta & cyan fiber-optic circuit traces etched into the dark valley
+            c_cyan = ((xx % 180) < 3) & ((yy % 360) < 220)
+            c_mag = ((yy % 180) < 3) & ((xx % 360) > 140)
+            rgb[c_cyan] = rgb[c_cyan] * 0.45 + np.array([62.0, 238.0, 255.0], dtype=np.float32) * 0.55
+            rgb[c_mag] = rgb[c_mag] * 0.45 + np.array([236.0, 68.0, 218.0], dtype=np.float32) * 0.55
+        elif re_name == "Solarpunk Age":
+            # Sunlit pearlescent eco-terrace rings + lush emerald sheen
+            dist_c = np.hypot(xx_f - PLAZA_X, yy_f - PLAZA_Y)
+            ring_eco = (np.abs((dist_c % 220.0) - 110.0) < 4.0) & (dist_c < 980.0)
+            rgb[ring_eco] = rgb[ring_eco] * 0.48 + np.array([238.0, 246.0, 232.0], dtype=np.float32) * 0.52
+        elif re_name == "Space Age":
+            # Sleek hexagonal/orthogonal orbital launch deck rings around the city
+            dist_c = np.hypot(xx_f - PLAZA_X, yy_f - PLAZA_Y)
+            deck = (np.abs((dist_c % 260.0) - 130.0) < 3.0) & (dist_c < 1020.0)
+            rgb[deck] = rgb[deck] * 0.52 + np.array([92.0, 236.0, 255.0], dtype=np.float32) * 0.48
+
+    # Snow-to-green Cave Era thaw & full white Ice Age winter blanket!
+    snow_rgb = np.array([228.0, 239.0, 249.0], dtype=np.float32) * np.clip(shade[..., None] * 0.98 + 0.04, 0.80, 1.07)
+    snow_blue_sh = np.array([186.0, 208.0, 230.0], dtype=np.float32)
+    snow_base = snow_rgb * (1.0 - np.clip((0.52 - elev) * 1.1, 0.0, 0.34)[..., None]) + snow_blue_sh * np.clip((0.52 - elev) * 1.1, 0.0, 0.34)[..., None]
+
+    if snow_mode == "day1_snow":
+        # Crisp bright white snow covering the entire Day 1 freezing cave valley!
+        sw = np.clip(0.86 + (n2 - 0.5) * 0.16, 0.72, 0.96)[..., None]
+        rgb = rgb * (1.0 - sw) + snow_base * sw
+    elif snow_mode == "day2_melt":
+        # First fire melts a lush green ring right around the campfire while outer valley remains snowy white!
+        d_fire = np.hypot(xx_f - PLAZA_X, (yy_f - (PLAZA_Y - 12.0)) * 1.12) + (n2 - 0.5) * 115.0 + (n3 - 0.5) * 42.0
+        melt_inner = np.clip((d_fire - 210.0) / 135.0, 0.0, 1.0)
+        # Boost thawed grass brightness so the green patch around the fire pops unmistakably against crisp white snow!
+        lush_green = np.clip(rgb * np.array([0.96, 1.16, 0.86], dtype=np.float32) + np.array([6.0, 16.0, 0.0], dtype=np.float32), 0.0, 255.0)
+        # Warm damp earthy/slush transition rim right where snow is actively melting
+        rim_w = np.exp(-((d_fire - 255.0) / 34.0) ** 2) * 0.42
+        damp_earth = np.array([124.0, 108.0, 78.0], dtype=np.float32)
+        sw = (melt_inner * 0.90)[..., None]
+        rgb = lush_green * (1.0 - sw) + snow_base * sw
+        rgb = rgb * (1.0 - rim_w[..., None]) + damp_earth * rim_w[..., None]
+    elif snow_mode == "day3_thaw":
+        # Vibrant spring green fields across the valley, with tiny residual snow patches on high northern shadows!
+        high_snow = np.clip((elev - 0.67) * 2.8, 0.0, 0.58) * np.clip(1.0 - (yy_f - 280.0) / 480.0, 0.12, 1.0)
+        rgb = rgb * (1.0 - high_snow[..., None]) + snow_base * high_snow[..., None]
+    elif snow_mode == "ice_age":
+        # Full white winter Ice Age valley blanket with crisp blue alpine snow shadows!
+        sw = np.clip(0.84 + (elev - 0.45) * 0.25, 0.72, 0.95)[..., None]
+        rgb = rgb * (1.0 - sw) + snow_base * sw
+
+    # Disaster ground modifications (ashfall & drought scorch)
+    d_low = str(disaster_name or "").lower()
+    if season_name == "Earth":
+        if "volcan" in d_low or "ash" in d_low:
+            ash_w = np.clip(0.46 + (1.0 - yy_f / WORLD_SIZE) * 0.26 + (n3 - 0.5) * 0.15, 0.25, 0.74)[..., None]
+            ash_col = np.array([112.0, 104.0, 98.0], dtype=np.float32) * shade[..., None]
+            rgb = rgb * (1.0 - ash_w) + ash_col * ash_w
+        elif "drought" in d_low or "heatwave" in d_low:
+            scorch_w = np.clip(0.32 + (n2 - 0.45) * 0.28, 0.16, 0.50)[..., None]
+            rgb = rgb * (1.0 - scorch_w) + np.array([204.0, 168.0, 96.0], dtype=np.float32) * scorch_w
+
+    # Whisper-soft isometric tactical grid
     iso_a = (xx + 2 * yy) % 128
     iso_b = (xx - 2 * yy) % 128
     grid_mask = (iso_a < 2) | (iso_b < 2)
-    # Keep tactical grid whisper-soft so terrain reads like a lush illustrated storybook map
-    ga = (float(pal["grid_alpha"]) / 255.0) * 0.36
-    rgb[grid_mask] = rgb[grid_mask] * (1.0 - ga) + np.array([255.0, 248, 224.0], dtype=np.float32) * ga
+    ga = (float(pal["grid_alpha"]) / 255.0) * (0.20 if snow_mode in ("day1_snow", "ice_age") else 0.36)
+    rgb[grid_mask] = rgb[grid_mask] * (1.0 - ga) + np.array([255.0, 248.0, 224.0], dtype=np.float32) * ga
 
+    # Dynamic evolving river width, meander, water state & embankments!
+    rprof = _river_profile(day=day, raw_era=re_name, season_name=season_name, disaster_name=disaster_name, is_ice_active=is_ice_active)
     xs = np.arange(WORLD_SIZE, dtype=np.float32)
-    rcy = 1965.0 - 0.095 * (xs - PLAZA_X) + 88.0 * np.sin(xs / 340.0)
-    dist_r = np.abs(yy.astype(np.float32) - rcy[None, :])
-    width_var = 96.0 + 18.0 * np.sin(xs / 210.0 + 1.1)
+    rcy = 1965.0 - 0.095 * (xs - PLAZA_X) + float(rprof["meander"]) * np.sin(xs / 340.0)
+    dist_r = np.abs(yy_f - rcy[None, :])
+    width_var = float(rprof["width"]) + 16.0 * np.sin(xs / 210.0 + 1.1)
     dist_norm = dist_r / width_var[None, :]
 
-    sand_mask = (dist_norm >= 0.92) & (dist_norm < 1.34)
-    sand_col = np.array(pal["sand"], dtype=np.float32)
-    sand_blend = np.clip((1.34 - dist_norm) / 0.42, 0.0, 1.0)[..., None]
-    # Darker wet-sand rim right along the water's edge
-    wet_factor = np.where((dist_norm < 1.06)[..., None], 0.80, 1.0)
-    rgb = np.where(sand_mask[..., None], rgb * (1.0 - sand_blend * 0.88) + (sand_col * wet_factor) * (sand_blend * 0.88), rgb)
+    # Bank / shoreline / engineered canal embankment
+    sand_outer = 2.05 if rprof["is_drought"] else (1.42 if rprof["is_flood"] else 1.32)
+    sand_mask = (dist_norm >= 0.90) & (dist_norm < sand_outer)
+    bank_kind = rprof["bank"]
+    if bank_kind in ("marble", "venetian"):
+        bank_col = np.array([232.0, 224.0, 204.0], dtype=np.float32)
+    elif bank_kind == "stone":
+        bank_col = np.array([156.0, 152.0, 144.0], dtype=np.float32)
+    elif bank_kind == "brick":
+        bank_col = np.array([128.0, 96.0, 82.0], dtype=np.float32)
+    elif bank_kind == "concrete":
+        bank_col = np.array([172.0, 178.0, 186.0], dtype=np.float32)
+    elif bank_kind == "neon":
+        bank_col = np.array([86.0, 62.0, 142.0], dtype=np.float32)
+    elif bank_kind == "eco":
+        bank_col = np.array([228.0, 238.0, 222.0], dtype=np.float32)
+    elif bank_kind == "orbital":
+        bank_col = np.array([104.0, 142.0, 172.0], dtype=np.float32)
+    elif bank_kind in ("snow", "ice"):
+        bank_col = np.array([204.0, 224.0, 240.0], dtype=np.float32)
+    elif bank_kind == "drought":
+        bank_col = np.array([218.0, 188.0, 126.0], dtype=np.float32)
+    else:
+        bank_col = np.array(pal["sand"], dtype=np.float32)
+    sand_blend = np.clip((sand_outer - dist_norm) / max(0.25, sand_outer - 0.90), 0.0, 1.0)[..., None]
+    wet_factor = np.where((dist_norm < 1.06)[..., None], 0.78, 1.0)
+    rgb = np.where(sand_mask[..., None], rgb * (1.0 - sand_blend * 0.90) + (bank_col * wet_factor) * (sand_blend * 0.90), rgb)
+    if bank_kind in ("neon", "orbital"):
+        glow_rim = (dist_norm >= 0.95) & (dist_norm < 1.04)
+        rim_c = np.array([76.0, 244.0, 255.0], dtype=np.float32) if bank_kind == "orbital" else np.array([244.0, 86.0, 232.0], dtype=np.float32)
+        rgb[glow_rim] = rim_c
 
     water_mask = dist_norm < 0.98
     w_depth = np.clip(1.0 - dist_norm, 0.0, 1.0)[..., None]
-    w_deep = np.array(pal["water_deep"], dtype=np.float32)
-    w_shal = np.array(pal["water_shallow"], dtype=np.float32)
-    w_col = w_shal * (1.0 - w_depth * 0.80) + w_deep * (w_depth * 0.80)
-    ripple = (np.sin(xx * 0.045 + yy * 0.16 + n2 * 5.0) * 0.5 + 0.5)
-    caustic = (np.sin(xx * 0.09 - yy * 0.12 + n3 * 6.0) * 0.5 + 0.5) ** 3
-    foam = ((dist_norm > 0.86) & (dist_norm < 0.97)).astype(np.float32) * (0.36 + 0.24 * n3)
-    w_col += (ripple[..., None] * 14.0) + (caustic[..., None] * 16.0) + foam[..., None] * np.array([224.0, 246.0, 250.0], dtype=np.float32)
+    if rprof["is_frozen"]:
+        # Gleaming frozen pale-blue cracked ice sheet across the river!
+        w_deep = np.array([124.0, 174.0, 212.0], dtype=np.float32)
+        w_shal = np.array([214.0, 236.0, 250.0], dtype=np.float32)
+        w_col = w_shal * (1.0 - w_depth * 0.58) + w_deep * (w_depth * 0.58)
+        cracks = (np.abs(np.sin(xx_f * 0.035 + yy_f * 0.062 + n2 * 9.0)) < 0.045).astype(np.float32)[..., None]
+        w_col = w_col * (1.0 - cracks * 0.55) + np.array([248.0, 253.0, 255.0], dtype=np.float32) * (cracks * 0.55)
+    elif rprof["is_flood"]:
+        # Churning muddy-teal swollen Great Flood water!
+        w_deep = np.array([24.0, 74.0, 96.0], dtype=np.float32)
+        w_shal = np.array([78.0, 128.0, 138.0], dtype=np.float32)
+        w_col = w_shal * (1.0 - w_depth * 0.72) + w_deep * (w_depth * 0.72)
+        churn = (np.sin(xx_f * 0.08 + yy_f * 0.14 + n3 * 8.0) * 0.5 + 0.5) ** 2
+        foam = ((dist_norm > 0.76) & (dist_norm < 0.97)).astype(np.float32) * (0.45 + 0.30 * n3)
+        w_col += churn[..., None] * 24.0 + foam[..., None] * np.array([224.0, 240.0, 242.0], dtype=np.float32)
+    else:
+        w_deep = np.array(pal["water_deep"], dtype=np.float32)
+        w_shal = np.array(pal["water_shallow"], dtype=np.float32)
+        w_col = w_shal * (1.0 - w_depth * 0.80) + w_deep * (w_depth * 0.80)
+        ripple = (np.sin(xx_f * 0.045 + yy_f * 0.16 + n2 * 5.0) * 0.5 + 0.5)
+        caustic = (np.sin(xx_f * 0.09 - yy_f * 0.12 + n3 * 6.0) * 0.5 + 0.5) ** 3
+        foam = ((dist_norm > 0.86) & (dist_norm < 0.97)).astype(np.float32) * (0.36 + 0.24 * n3)
+        w_col += (ripple[..., None] * 14.0) + (caustic[..., None] * 16.0) + foam[..., None] * np.array([224.0, 246.0, 250.0], dtype=np.float32)
     rgb = np.where(water_mask[..., None], w_col, rgb)
 
-    sun_g = np.clip(1.0 - (xx + yy) / (WORLD_SIZE * 1.90), 0.0, 1.0)[..., None] * 0.14
+    sun_g = np.clip(1.0 - (xx_f + yy_f) / (WORLD_SIZE * 1.90), 0.0, 1.0)[..., None] * 0.14
     sun_rgb = np.array(pal["sun_tint"], dtype=np.float32)
     rgb = rgb * (1.0 - sun_g) + sun_rgb * sun_g
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
+
+
+def _draw_scenic_north_horizon(
+    draw: ImageDraw.ImageDraw,
+    day: int,
+    raw_era: str,
+    season_name: str,
+    pal: dict[str, Any],
+    *,
+    is_snowy: bool = False,
+    is_volcano: bool = False,
+) -> None:
+    """Draws a layered scenic snow-capped mountain range, alpine waterfall, or erupting volcano along y=0..330."""
+    if season_name == "Moon Base":
+        # Rim-lit silver lunar craters across the entire surface for instant Moon Base identity!
+        mrng = random.Random(2103)
+        for _ in range(42):
+            cx_m = mrng.uniform(90, WORLD_SIZE - 90)
+            cy_m = mrng.uniform(90, WORLD_SIZE - 90)
+            if math.hypot(cx_m - PLAZA_X, cy_m - PLAZA_Y) < 280:
+                continue
+            r_m = mrng.uniform(22.0, 74.0)
+            draw.ellipse((cx_m - r_m, cy_m - r_m * 0.72, cx_m + r_m, cy_m + r_m * 0.72), fill=(84, 88, 98, 130), outline=(196, 202, 214, 150), width=3)
+            draw.ellipse((cx_m - r_m * 0.76, cy_m - r_m * 0.50, cx_m + r_m * 0.70, cy_m + r_m * 0.54), fill=(68, 72, 82, 115))
+        return
+
+    if season_name not in ("Earth", "Frostpunk Ice Age"):
+        return
+
+    re_name = str(raw_era or "Cave Era").strip()
+    is_cyber = (re_name == "Cyber Age")
+    is_space = (re_name == "Space Age")
+    if is_cyber:
+        rock_l, rock_r, cap_col = (56, 46, 98), (34, 28, 66), (176, 132, 236)
+    elif is_space:
+        rock_l, rock_r, cap_col = (68, 92, 118), (44, 64, 88), (186, 234, 250)
+    elif is_snowy:
+        rock_l, rock_r, cap_col = (138, 156, 178), (94, 114, 138), (244, 250, 255)
+    elif is_volcano:
+        rock_l, rock_r, cap_col = (88, 76, 72), (56, 48, 46), (124, 108, 100)
+    else:
+        rock_l, rock_r, cap_col = (118, 126, 118), (78, 86, 82), (236, 244, 250)
+
+    # Soft distant horizon shadow strip along base of northern ridge
+    draw.rectangle((0, 0, WORLD_SIZE, 205), fill=(*rock_r, 86))
+
+    peaks = [
+        (160, 285, 220, 48), (410, 295, 250, 26), (690, 290, 235, 36),
+        (955, 280, 215, 32), (1200, 272, 240, 18), (1465, 282, 220, 30),
+        (1735, 292, 245, 28), (2020, 290, 240, 40), (2260, 285, 210, 52),
+    ]
+    for idx_p, (px, base_y, half_w, top_y) in enumerate(peaks):
+        is_main_volc = is_volcano and idx_p in (3, 4)
+        # Ground cast shadow at foot of mountain
+        draw.ellipse((px - half_w * 0.92, base_y - 22, px + half_w * 0.96, base_y + 28), fill=(18, 26, 24, 58))
+        if is_main_volc:
+            # Flat-topped erupting volcanic cone with molten lava caldera & glowing magma veins!
+            draw.polygon([(px - half_w, base_y), (px - 36, top_y + 28), (px + 36, top_y + 28), (px + half_w, base_y)], fill=(64, 52, 48), outline=(34, 26, 24), width=3)
+            draw.polygon([(px, top_y + 28), (px + 36, top_y + 28), (px + half_w, base_y), (px + 18, base_y)], fill=(42, 34, 32))
+            draw.ellipse((px - 38, top_y + 18, px + 38, top_y + 42), fill=(255, 92, 24), outline=(255, 212, 74), width=3)
+            _draw_radial_glow(draw, px, top_y + 24, 130.0, (255, 98, 28), 145)
+            # Glowing branching lava rivers cascading down slope
+            for lv in (-16, 0, 14):
+                draw.line(
+                    [(px + lv, top_y + 38), (px + lv * 2.4, top_y + 112), (px + lv * 3.8 + 8, base_y - 38), (px + lv * 4.5, base_y - 6)],
+                    fill=(255, 118, 24, 235), width=7,
+                )
+                draw.line(
+                    [(px + lv, top_y + 38), (px + lv * 2.4, top_y + 112), (px + lv * 3.8 + 8, base_y - 38)],
+                    fill=(255, 226, 92, 220), width=3,
+                )
+        else:
+            # Left sunlit slope + right shadowed slope + jagged snowcap
+            draw.polygon([(px - half_w, base_y), (px, top_y), (px + half_w, base_y)], fill=rock_l, outline=(36, 42, 46, 175), width=3)
+            draw.polygon([(px, top_y), (px + half_w, base_y), (px + 16, base_y)], fill=rock_r)
+            cap_h = (base_y - top_y) * (0.62 if is_snowy else 0.42)
+            cw_l = half_w * (cap_h / max(1.0, base_y - top_y))
+            cy_c = top_y + cap_h
+            draw.polygon(
+                [(px, top_y), (px - cw_l, cy_c), (px - cw_l * 0.42, cy_c - 16), (px, cy_c + 12), (px + cw_l * 0.48, cy_c - 12), (px + cw_l, cy_c)],
+                fill=cap_col,
+            )
+
+    # Shimmering alpine waterfall cascading down the north-west mountain cliff into a sparkling glacial pool!
+    if not is_volcano:
+        wf_x, wf_y0, wf_y1 = 835.0, 152.0, 316.0
+        wf_col = (182, 224, 246, 225) if is_snowy else ((96, 232, 255, 215) if is_cyber else (84, 198, 232, 225))
+        draw.rounded_rectangle((wf_x - 20, wf_y0, wf_x + 20, wf_y1), radius=8, fill=wf_col, outline=(228, 248, 255, 190), width=2)
+        for sx_w in (-10, 0, 9):
+            draw.line((wf_x + sx_w, wf_y0 + 10, wf_x + sx_w, wf_y1 - 8), fill=(240, 252, 255, 185), width=3)
+        # Misty plunge pool framed with smooth mossy/snowy boulders
+        draw.ellipse((wf_x - 78, wf_y1 - 24, wf_x + 78, wf_y1 + 34), fill=(*pal["water_shallow"], 215), outline=(226, 246, 255, 195), width=3)
+        draw.ellipse((wf_x - 42, wf_y1 - 12, wf_x + 42, wf_y1 + 14), fill=(240, 252, 255, 155))
+        for bx_r, by_r, br_r in ((-68, 4, 14), (-48, 24, 11), (54, 22, 13), (72, 2, 12)):
+            b_fill = (218, 232, 244) if is_snowy else (118, 122, 116)
+            draw.ellipse((wf_x + bx_r - br_r, wf_y1 + by_r - br_r * 0.7, wf_x + bx_r + br_r, wf_y1 + by_r + br_r * 0.7), fill=b_fill, outline=(48, 52, 54), width=2)
 
 
 def _draw_iso_box(
@@ -1005,75 +1474,264 @@ def _draw_river_bridge(
     pal: dict[str, Any],
     era: str,
 ) -> None:
-    """Draws the solid era-accurate river bridge deck, railings, bollards & cast water shadow."""
-    era = _canonical_era(era)
-    if era == "Stone Age":
-        # Cast drop shadow onto the water under & east of the log bridge
+    """Draws the solid era-accurate river bridge deck, railings, bollards & cast water shadow across all 10 eras."""
+    raw = str(era or "Cave Era").strip()
+    c_era = _canonical_era(raw)
+    if c_era == "Stone Age":
         draw.rectangle((bx - 64, by - 96, bx + 72, by + 98), fill=(10, 28, 38, 76))
-        # Main heavy timber frame & log deck
         draw.rectangle((bx - 56, by - 118, bx + 56, by + 118), fill=(86, 54, 30, 255), outline=(36, 22, 12, 255), width=4)
         for py in range(int(by - 110), int(by + 112), 14):
             draw.rounded_rectangle((bx - 48, py, bx + 48, py + 11), radius=4, fill=(142, 96, 56, 255), outline=(72, 46, 24, 255), width=2)
             draw.line((bx - 42, py + 3, bx + 18, py + 3), fill=(176, 128, 82, 155), width=2)
-        # Rope-lashed side rail beams + timber corner posts
         for sx in (bx - 53, bx + 53):
             draw.rectangle((sx - 4, by - 116, sx + 4, by + 116), fill=(106, 68, 36, 255), outline=(36, 22, 12, 255), width=2)
             for post_y in (-112, -56, 0, 56, 112):
                 draw.ellipse((sx - 7, by + post_y - 7, sx + 7, by + post_y + 7), fill=(128, 84, 46, 255), outline=(36, 22, 12, 255), width=2)
+        return
+
+    draw.rectangle((bx - 74, by - 102, bx + 82, by + 104), fill=(10, 24, 36, 86))
+    half_h = 128 if raw in ("Industrial Age", "Modern Age", "Cyber Age", "Solarpunk Age", "Space Age") else 120
+    if raw == "Industrial Age":
+        # Dark steel truss railway-era bridge with diagonal iron cross-bracing
+        draw.rectangle((bx - 64, by - half_h, bx + 64, by + half_h), fill=(68, 70, 74, 255), outline=(28, 30, 34, 255), width=4)
+        draw.rectangle((bx - 50, by - half_h + 4, bx + 50, by + half_h - 4), fill=(104, 102, 98, 255))
+        for py in range(int(by - half_h + 12), int(by + half_h - 12), 28):
+            draw.line((bx - 58, py, bx - 50, py + 28), fill=(42, 44, 48, 255), width=4)
+            draw.line((bx + 58, py, bx + 50, py + 28), fill=(42, 44, 48, 255), width=4)
+            draw.line((bx - 48, py, bx + 48, py), fill=(76, 74, 72, 160), width=2)
+    elif raw == "Modern Age":
+        # Sleek 4-lane asphalt highway bridge with white/yellow lane stripes & concrete barriers
+        draw.rectangle((bx - 66, by - half_h, bx + 66, by + half_h), fill=(176, 182, 190, 255), outline=(44, 48, 56, 255), width=4)
+        draw.rectangle((bx - 54, by - half_h + 2, bx + 54, by + half_h - 2), fill=(64, 70, 80, 255))
+        for py in range(int(by - half_h + 12), int(by + half_h - 16), 34):
+            draw.rectangle((bx - 3, py, bx + 3, py + 20), fill=(246, 212, 86, 255))
+            draw.rectangle((bx - 28, py + 4, bx - 25, py + 16), fill=(238, 242, 248, 190))
+            draw.rectangle((bx + 25, py + 4, bx + 28, py + 16), fill=(238, 242, 248, 190))
+    elif raw == "Cyber Age":
+        # Illuminated dark magenta/cyan maglev bridge
+        draw.rectangle((bx - 66, by - half_h, bx + 66, by + half_h), fill=(26, 22, 52, 255), outline=(244, 82, 228, 255), width=4)
+        draw.rectangle((bx - 50, by - half_h + 4, bx + 50, by + half_h - 4), fill=(38, 32, 72, 255))
+        draw.line((bx - 22, by - half_h + 6, bx - 22, by + half_h - 6), fill=(72, 246, 255, 255), width=4)
+        draw.line((bx + 22, by - half_h + 6, bx + 22, by + half_h - 6), fill=(72, 246, 255, 255), width=4)
+        for py in range(int(by - half_h + 24), int(by + half_h - 12), 40):
+            draw.line((bx - 52, py, bx + 52, py), fill=(244, 82, 228, 185), width=3)
+    elif raw == "Solarpunk Age":
+        # White pearlescent eco-garden arch bridge lined with lush green planter boxes & golden lamps
+        draw.rectangle((bx - 64, by - half_h, bx + 64, by + half_h), fill=(232, 238, 226, 255), outline=(58, 142, 96, 255), width=4)
+        draw.rectangle((bx - 46, by - half_h + 4, bx + 46, by + half_h - 4), fill=(244, 248, 238, 255))
+        for sx in (bx - 55, bx + 55):
+            draw.rectangle((sx - 6, by - half_h + 8, sx + 6, by + half_h - 8), fill=(54, 168, 96, 255))
+            for post_y in (-96, -32, 32, 96):
+                draw.ellipse((sx - 7, by + post_y - 7, sx + 7, by + post_y + 7), fill=(252, 214, 78, 255), outline=(72, 118, 66, 255), width=2)
     else:
-        draw.rectangle((bx - 70, by - 96, bx + 78, by + 98), fill=(10, 28, 38, 82))
-        draw.rectangle((bx - 60, by - 118, bx + 60, by + 118), fill=(98, 72, 48, 255), outline=(42, 30, 18, 255), width=4)
-        draw.rectangle((bx - 48, by - 114, bx + 48, by + 114), fill=(*pal["plaza_a"], 255))
-        for py in range(int(by - 104), int(by + 106), 18):
-            draw.line((bx - 46, py, bx + 46, py), fill=(116, 92, 66, 130), width=2)
-        # Raised stone/metallic side parapets & bollards
+        # Bronze / Classical marble / Medieval stone / Renaissance gilded / Space orbital bridge
+        deck_col = (242, 236, 224, 255) if raw == "Classical Age" else ((*pal["plaza_a"], 255))
+        rail_col = (246, 198, 66, 255) if raw == "Renaissance" else ((*pal["road_edge"], 255))
+        draw.rectangle((bx - 60, by - half_h, bx + 60, by + half_h), fill=(98, 72, 48, 255) if raw != "Space Age" else (34, 52, 78, 255), outline=(42, 30, 18, 255) if raw != "Space Age" else (86, 238, 255, 255), width=4)
+        draw.rectangle((bx - 48, by - half_h + 4, bx + 48, by + half_h - 4), fill=deck_col)
+        for py in range(int(by - half_h + 14), int(by + half_h - 12), 18):
+            draw.line((bx - 46, py, bx + 46, py), fill=(116, 92, 66, 120) if raw != "Space Age" else (96, 238, 255, 165), width=2)
         for sx in (bx - 54, bx + 54):
-            draw.rectangle((sx - 6, by - 118, sx + 6, by + 118), fill=(*pal["road_edge"], 255), outline=(42, 30, 18, 255), width=2)
+            draw.rectangle((sx - 6, by - half_h, sx + 6, by + half_h), fill=rail_col, outline=(42, 30, 18, 255), width=2)
             for post_y in (-112, -56, 0, 56, 112):
                 draw.rounded_rectangle((sx - 8, by + post_y - 8, sx + 8, by + post_y + 8), radius=3, fill=(*pal["accent"], 255), outline=(42, 30, 18, 255), width=2)
 
 
 def _make_river_bridge_sprite(pal: dict[str, Any], era: str) -> Image.Image:
-    """Renders a transparent RGBA river bridge overlay sprite (`176x268`) composited OVER riverboats."""
-    w, h = 176, 268
+    """Renders a transparent RGBA river bridge overlay sprite (`184x284`) composited OVER riverboats."""
+    w, h = 184, 284
     img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
     d = ImageDraw.Draw(img, "RGBA")
     _draw_river_bridge(d, w * 0.5, h * 0.5, pal, era)
     return img
 
 
+def _draw_era_boat(
+    draw: ImageDraw.ImageDraw,
+    bsx: float,
+    bsy: float,
+    z: float,
+    dir_b: int,
+    raw_era: str,
+    shade_b: float = 1.0,
+    is_raider: bool = False,
+) -> None:
+    """Draws an era-authentic watercraft (sailboat -> galley -> galleon -> steamboat -> yacht -> skimmer -> hovercraft)."""
+    def _sc(rgb: tuple[int, int, int]) -> tuple[int, int, int]:
+        return (int(rgb[0] * shade_b), int(rgb[1] * shade_b), int(rgb[2] * shade_b))
+
+    re_name = str(raw_era or "Bronze Age").strip()
+    # Soft water shadow + wake
+    draw.ellipse((bsx - 28 * z, bsy + 3 * z, bsx + 28 * z, bsy + 12 * z), fill=(12, 34, 48, 86))
+    draw.line((bsx - dir_b * 28 * z, bsy + 5 * z, bsx - dir_b * 66 * z, bsy + 9 * z), fill=(228, 248, 255, int(135 * shade_b)), width=max(1, int(2.2 * z)))
+
+    if is_raider:
+        # Dark crimson-and-black Sea Raider pirate warship with horned prow & burning fire brazier!
+        hw, hh = 34.0 * z, 10.5 * z
+        draw.polygon([(bsx - hw, bsy - 2 * z), (bsx + hw, bsy - 2 * z), (bsx + hw * 0.72, bsy + hh), (bsx - hw * 0.72, bsy + hh)], fill=_sc((48, 30, 28)), outline=(18, 12, 10), width=2)
+        draw.line((bsx, bsy, bsx, bsy - 42 * z), fill=(36, 22, 18), width=max(2, int(3.2 * z)))
+        draw.polygon([(bsx - 22 * z, bsy - 36 * z), (bsx + 22 * z, bsy - 36 * z), (bsx + 18 * z, bsy - 10 * z), (bsx - 18 * z, bsy - 10 * z)], fill=_sc((168, 28, 32)), outline=(26, 12, 12), width=2)
+        draw.line((bsx - 10 * z, bsy - 29 * z, bsx + 10 * z, bsy - 17 * z), fill=(246, 234, 214), width=max(1, int(2.0 * z)))
+        draw.line((bsx + 10 * z, bsy - 29 * z, bsx - 10 * z, bsy - 17 * z), fill=(246, 234, 214), width=max(1, int(2.0 * z)))
+        # Burning prow brazier flame
+        draw.ellipse((bsx + dir_b * 24 * z - 5 * z, bsy - 14 * z, bsx + dir_b * 24 * z + 5 * z, bsy - 4 * z), fill=(255, 132, 32))
+        return
+
+    if re_name == "Space Age":
+        hw, hh = 30.0 * z, 9.0 * z
+        draw.ellipse((bsx - hw * 1.15, bsy + 1 * z, bsx + hw * 1.15, bsy + 14 * z), fill=(72, 238, 255, int(92 * shade_b)))
+        draw.polygon([(bsx - hw, bsy + 2 * z), (bsx + dir_b * hw * 1.15, bsy - 2 * z), (bsx + hw * 0.65, bsy - 12 * z), (bsx - hw * 0.85, bsy - 10 * z)], fill=_sc((228, 238, 248)), outline=(34, 54, 78), width=2)
+        draw.ellipse((bsx - 10 * z, bsy - 15 * z, bsx + 12 * z, bsy - 5 * z), fill=_sc((86, 238, 255)))
+    elif re_name == "Solarpunk Age":
+        # Sleek white catamaran with golden angled solar-sail wing
+        hw, hh = 30.0 * z, 8.0 * z
+        draw.polygon([(bsx - hw, bsy), (bsx + hw, bsy), (bsx + hw * 0.78, bsy + hh), (bsx - hw * 0.78, bsy + hh)], fill=_sc((242, 248, 238)), outline=(46, 122, 82), width=2)
+        draw.polygon([(bsx - 18 * z, bsy - 4 * z), (bsx + 16 * z, bsy - 4 * z), (bsx + dir_b * 8 * z, bsy - 26 * z), (bsx - 12 * z, bsy - 22 * z)], fill=_sc((248, 206, 68)), outline=(126, 98, 24), width=2)
+    elif re_name == "Cyber Age":
+        # Dark angular neon hydro-skimmer with glowing magenta/cyan trim
+        hw, hh = 30.0 * z, 8.0 * z
+        draw.ellipse((bsx - hw, bsy + 2 * z, bsx + hw, bsy + 12 * z), fill=(244, 72, 224, int(95 * shade_b)))
+        draw.polygon([(bsx - hw, bsy + 2 * z), (bsx + hw, bsy + 2 * z), (bsx + dir_b * hw * 0.65, bsy - 11 * z), (bsx - dir_b * hw * 0.8, bsy - 9 * z)], fill=_sc((36, 30, 68)), outline=(76, 246, 255), width=2)
+        draw.line((bsx - 20 * z, bsy - 2 * z, bsx + 20 * z, bsy - 2 * z), fill=(246, 86, 232), width=max(1, int(2.4 * z)))
+    elif re_name == "Modern Age":
+        # Sleek white yacht / speedboat with blue cabin glass
+        hw, hh = 29.0 * z, 8.5 * z
+        draw.polygon([(bsx - hw, bsy), (bsx + hw, bsy), (bsx + hw * 0.76, bsy + hh), (bsx - hw * 0.80, bsy + hh)], fill=_sc((244, 248, 252)), outline=(48, 66, 92), width=2)
+        draw.polygon([(bsx - 14 * z, bsy), (bsx + 12 * z, bsy), (bsx + 6 * z, bsy - 11 * z), (bsx - 12 * z, bsy - 11 * z)], fill=_sc((86, 178, 234)), outline=(42, 64, 92), width=1)
+    elif re_name == "Industrial Age":
+        # Paddlewheel steamboat with red/white deck & twin smokestacks + steam puff!
+        hw, hh = 32.0 * z, 9.5 * z
+        draw.polygon([(bsx - hw, bsy), (bsx + hw, bsy), (bsx + hw * 0.80, bsy + hh), (bsx - hw * 0.80, bsy + hh)], fill=_sc((78, 62, 54)), outline=(26, 20, 18), width=2)
+        draw.rectangle((bsx - 20 * z, bsy - 12 * z, bsx + 18 * z, bsy), fill=_sc((234, 224, 204)), outline=(58, 48, 42), width=1)
+        for sx_p in (-8, 6):
+            draw.rectangle((bsx + sx_p * z - 3 * z, bsy - 28 * z, bsx + sx_p * z + 3 * z, bsy - 12 * z), fill=_sc((44, 42, 44)))
+            draw.ellipse((bsx + (sx_p - dir_b * 7) * z - 6 * z, bsy - 36 * z, bsx + (sx_p - dir_b * 7) * z + 6 * z, bsy - 26 * z), fill=(216, 214, 212, int(150 * shade_b)))
+    elif re_name == "Renaissance":
+        # Grand 3-masted Golden Galleon!
+        hw, hh = 34.0 * z, 11.0 * z
+        draw.polygon([(bsx - hw, bsy - 3 * z), (bsx + hw, bsy - 3 * z), (bsx + hw * 0.72, bsy + hh), (bsx - hw * 0.72, bsy + hh)], fill=_sc((126, 76, 36)), outline=(46, 28, 14), width=2)
+        draw.line((bsx - hw * 0.8, bsy + 2 * z, bsx + hw * 0.8, bsy + 2 * z), fill=_sc((248, 204, 68)), width=max(1, int(2.0 * z)))
+        for mx, mh, sw in ((-16, 28, 10), (0, 40, 14), (16, 26, 9)):
+            draw.line((bsx + mx * z, bsy - 2 * z, bsx + mx * z, bsy - mh * z), fill=(74, 46, 24), width=max(1, int(2.2 * z)))
+            draw.rounded_rectangle((bsx + (mx - sw) * z, bsy - (mh - 4) * z, bsx + (mx + sw) * z, bsy - 11 * z), radius=2, fill=_sc((252, 242, 218)), outline=(116, 88, 52), width=1)
+        draw.polygon([(bsx, bsy - 40 * z), (bsx + dir_b * 12 * z, bsy - 36 * z), (bsx, bsy - 32 * z)], fill=_sc((218, 54, 48)))
+    elif re_name == "Classical Age":
+        # Trireme galley with crimson-striped sail & oars
+        hw, hh = 30.0 * z, 8.5 * z
+        draw.polygon([(bsx - hw, bsy), (bsx + hw, bsy), (bsx + hw * 0.76, bsy + hh), (bsx - hw * 0.76, bsy + hh)], fill=_sc((146, 94, 48)), outline=_CHIBI_OUTLINE, width=2)
+        for ox in range(-18, 20, 7):
+            draw.line((bsx + ox * z, bsy + 4 * z, bsx + (ox - dir_b * 4) * z, bsy + 13 * z), fill=(96, 62, 32), width=max(1, int(1.6 * z)))
+        draw.line((bsx, bsy, bsx, bsy - 34 * z), fill=(84, 52, 26), width=max(2, int(2.6 * z)))
+        draw.rectangle((bsx - 16 * z, bsy - 30 * z, bsx + 16 * z, bsy - 10 * z), fill=_sc((248, 240, 224)), outline=(96, 68, 42), width=1)
+        draw.rectangle((bsx - 16 * z, bsy - 23 * z, bsx + 16 * z, bsy - 17 * z), fill=_sc((198, 52, 44)))
+    else:
+        # Bronze / Medieval wooden sailboat
+        hw, hh = 26.0 * z, 8.5 * z
+        draw.polygon([(bsx - hw, bsy), (bsx + hw, bsy), (bsx + hw * 0.72, bsy + hh), (bsx - hw * 0.72, bsy + hh)], fill=_sc((128, 80, 40)), outline=_CHIBI_OUTLINE, width=2)
+        draw.line((bsx, bsy, bsx, bsy - 36 * z), fill=(84, 52, 26), width=max(2, int(3.0 * z)))
+        sail_c = (242, 226, 188) if re_name == "Medieval Age" else (248, 238, 210)
+        draw.polygon([(bsx, bsy - 34 * z), (bsx + dir_b * 24 * z, bsy - 10 * z), (bsx, bsy - 7 * z)], fill=_sc(sail_c), outline=(86, 68, 44), width=2)
+
+
+def _draw_era_docks(
+    draw: ImageDraw.ImageDraw,
+    raw_era: str,
+    pal: dict[str, Any],
+    is_flooded: bool = False,
+    meander: float = 88.0,
+) -> None:
+    """Draws era-matched harbor docks flanking the central river bridge."""
+    re_name = str(raw_era or "Bronze Age").strip()
+    if re_name in ("Classical Age", "Renaissance"):
+        deck_c, pier_c, trim_c = (234, 226, 206), (214, 206, 188), (246, 198, 66) if re_name == "Renaissance" else (126, 118, 102)
+    elif re_name == "Medieval Age":
+        deck_c, pier_c, trim_c = (156, 148, 134), (138, 128, 114), (72, 66, 58)
+    elif re_name == "Industrial Age":
+        deck_c, pier_c, trim_c = (102, 86, 78), (74, 72, 74), (218, 142, 54)
+    elif re_name == "Modern Age":
+        deck_c, pier_c, trim_c = (184, 190, 198), (156, 164, 174), (68, 164, 226)
+    elif re_name == "Cyber Age":
+        deck_c, pier_c, trim_c = (44, 36, 78), (32, 26, 62), (244, 82, 228)
+    elif re_name == "Solarpunk Age":
+        deck_c, pier_c, trim_c = (238, 244, 232), (212, 228, 210), (54, 176, 104)
+    elif re_name == "Space Age":
+        deck_c, pier_c, trim_c = (162, 182, 204), (96, 122, 152), (86, 238, 255)
+    else:
+        deck_c, pier_c, trim_c = (138, 92, 50), (152, 104, 58), (58, 36, 18)
+
+    alpha = 165 if is_flooded else 255
+    for side in (-1, 1):
+        dx = PLAZA_X + side * 195.0
+        dy_shore = river_center_y(dx, meander=meander) - 86.0
+        draw.rounded_rectangle((dx - 68, dy_shore - 14, dx + 68, dy_shore + 18), radius=6, fill=(*deck_c, alpha), outline=(*trim_c, alpha), width=3)
+        for px in (dx - 44, dx, dx + 44):
+            draw.rectangle((px - 10, dy_shore + 14, px + 10, dy_shore + 76), fill=(*pier_c, alpha), outline=(*trim_c, alpha), width=2)
+            draw.ellipse((px - 5, dy_shore + 70, px + 5, dy_shore + 79), fill=(*trim_c, alpha))
+        if is_flooded:
+            # Swirling floodwater washing right over the submerged wooden piers!
+            draw.ellipse((dx - 82, dy_shore - 22, dx + 82, dy_shore + 64), fill=(58, 122, 140, 128), outline=(214, 240, 245, 130), width=2)
+
+
 def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str) -> None:
-    era = _canonical_era(era)
+    raw = str(era or "Cave Era").strip()
+    c_era = _canonical_era(raw)
     pad_w = 48 + level * 5
     pad_d = 28 + level * 4
-    if era == "Stone Age":
-        draw.ellipse((x - pad_w, y - pad_d, x + pad_w, y + pad_d), fill=(142, 124, 82, 125), outline=(198, 178, 130, 95), width=2)
+    if c_era == "Stone Age":
+        draw.ellipse((x - pad_w, y - pad_d, x + pad_w, y + pad_d), fill=(142, 124, 82, 118), outline=(198, 178, 130, 88), width=2)
+    elif raw == "Cyber Age":
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(42, 32, 74, 175), outline=(236, 78, 224, 145))
+    elif raw == "Solarpunk Age":
+        draw.ellipse((x - pad_w, y - pad_d, x + pad_w, y + pad_d), fill=(214, 236, 208, 155), outline=(66, 178, 112, 135), width=2)
+    elif raw == "Space Age":
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(52, 82, 108, 175), outline=(88, 232, 255, 145))
+    elif raw in ("Classical Age", "Renaissance"):
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(212, 202, 176, 140), outline=(242, 224, 182, 125))
+    elif raw == "Industrial Age":
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(104, 98, 92, 145), outline=(64, 58, 54, 125))
+    elif raw == "Modern Age":
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(154, 162, 170, 145), outline=(218, 224, 230, 125))
     else:
-        draw.polygon(
-            [(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)],
-            fill=(152, 134, 92, 135) if era != "Space Age" else (52, 82, 108, 175),
-            outline=(232, 214, 168, 115),
-        )
+        draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(152, 134, 92, 130), outline=(232, 214, 168, 110))
 
 
 def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, status: str, pal: dict[str, Any], era: str) -> None:
-    """Draws strict era-accurate building geometry centered at anchor `(x, y)` (without yard pad)."""
-    era = _canonical_era(era)
+    """Draws distinct 4-tier architecture for ALL 10 eras, plus soft era-matched dormant ruins & fallen cairns."""
+    raw = str(era or "Cave Era").strip()
+    c_era = _canonical_era(raw)
     level = max(1, min(4, int(level)))
-    if status == "ruined":
-        _draw_iso_box(draw, x - 6, y + 2, 24, 14, 14, (96, 88, 82), (68, 62, 58), (82, 76, 70))
-        _draw_iso_box(draw, x + 14, y - 4, 14, 9, 9, (84, 78, 72), (58, 52, 48), (72, 66, 62))
-        for rx, ry in ((-22, 10), (18, 14), (-8, 18), (24, 2)):
-            draw.ellipse((x + rx - 6, y + ry - 4, x + rx + 6, y + ry + 4), fill=(76, 70, 64))
-        return
-
     wl, wr = pal["wall_l"], pal["wall_r"]
     rl, rr, rhi = pal["roof_l"], pal["roof_r"], pal["roof_hi"]
     win = pal["window"]
 
-    if era == "Stone Age":
+    if status in ("ruined", "fallen"):
+        # Soft era-matched dormant/weathered building (NO more ugly uniform brown rubble flooding late eras!)
+        dim = lambda c: _lerp_rgb(c, (86, 92, 98) if raw not in ("Cyber Age", "Space Age") else (42, 48, 72), 0.56)
+        dwl, dwr, drl = dim(wl), dim(wr), dim(rl)
+        h_d = 18 if level == 1 else (24 if level == 2 else 30)
+        if c_era == "Stone Age":
+            draw.polygon([(x - 22, y + 6), (x, y + 14), (x, y - 24)], fill=dim((196, 168, 124)), outline=(54, 42, 30, 180))
+            draw.polygon([(x, y + 14), (x + 22, y + 6), (x, y - 24)], fill=dim((152, 124, 86)), outline=(54, 42, 30, 180))
+        elif raw in ("Space Age", "Solarpunk Age"):
+            draw.pieslice((x - 26, y - 26, x + 26, y + 16), 180, 360, fill=dwl, outline=drl, width=2)
+            draw.ellipse((x - 26, y - 10, x + 26, y + 14), fill=dwr, outline=drl, width=1)
+        elif raw == "Cyber Age":
+            _draw_iso_box(draw, x, y + 2, 24, 14, h_d + 6, dwl, dwr, drl, outline=(126, 68, 142, 165))
+            draw.line((x - 14, y - h_d + 8, x - 4, y - h_d + 13), fill=(116, 152, 178), width=2)
+        else:
+            _draw_iso_box(draw, x, y + 2, 24, 14, h_d, dwl, dwr, drl)
+            draw.rectangle((x - 10, y - 8, x - 3, y + 2), fill=(46, 44, 48))
+        if status == "fallen":
+            # Crisp miniature warrior memorial stone + crossed golden/crimson pennant beside the home!
+            mx, my = x + 24, y + 12
+            draw.rounded_rectangle((mx - 7, my - 16, mx + 7, my + 2), radius=4, fill=(214, 210, 200), outline=(52, 48, 44), width=2)
+            draw.line((mx, my - 26, mx, my - 10), fill=(246, 206, 82), width=2)
+            draw.polygon([(mx, my - 26), (mx + 12, my - 21), (mx, my - 16)], fill=(212, 48, 52))
+        return
+
+    # 1. CAVE ERA (hide teepee -> straw dome hut -> timber longhouse -> megalith brazier watchtower)
+    if c_era == "Stone Age":
         if level == 1:
-            # Hide teepee tent with crossed wooden poles & ochre trim
             draw.polygon([(x - 24, y + 5), (x + 42, y + 14), (x + 26, y - 6)], fill=(18, 22, 16, 72))
             draw.polygon([(x - 28, y + 6), (x, y + 16), (x, y - 38)], fill=(216, 184, 136), outline=(66, 44, 24, 195))
             draw.polygon([(x, y + 16), (x + 28, y + 6), (x, y - 38)], fill=(172, 136, 92), outline=(66, 44, 24, 195))
@@ -1083,66 +1741,226 @@ def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: in
             draw.line((x + 7, y - 47, x - 4, y - 30), fill=(96, 64, 34), width=3)
             draw.polygon([(x - 7, y + 13), (x + 3, y + 15), (x - 2, y - 3)], fill=(58, 34, 20))
         elif level == 2:
-            # Rounded mud-brick & thatched-straw dome hut
             draw.ellipse((x - 26, y - 4, x + 48, y + 22), fill=(18, 22, 16, 74))
             draw.pieslice((x - 32, y - 28, x + 32, y + 22), 0, 180, fill=(168, 130, 88), outline=(68, 46, 26), width=2)
             draw.rectangle((x - 32, y - 14, x + 32, y + 6), fill=(186, 148, 104), outline=(68, 46, 26), width=2)
             draw.rectangle((x, y - 14, x + 32, y + 6), fill=(156, 120, 80))
-            # Layered golden straw thatched conical roof
             draw.polygon([(x - 39, y - 12), (x, y - 48), (x + 39, y - 12)], fill=(208, 158, 66), outline=(88, 60, 22), width=2)
             draw.polygon([(x, y - 48), (x + 39, y - 12), (x, y - 6)], fill=(168, 122, 44))
             draw.ellipse((x - 8, y - 6, x + 6, y + 14), fill=(62, 36, 18))
             draw.ellipse((x - 5, y + 2, x + 3, y + 10), fill=(255, 164, 52, 180))
         elif level == 3:
-            # Tribal timber & thatch longhouse with hide awning & bone totems
             draw.polygon([(x - 34, y + 8), (x + 56, y + 20), (x + 38, y - 12)], fill=(18, 22, 16, 74))
             _draw_iso_box(draw, x, y + 6, 40, 22, 24, (162, 118, 72), (124, 86, 50), (146, 102, 60), shadow=False)
             _draw_pitched_roof(draw, x, y + 6, 42, 23, 24, 28, (206, 152, 58), (156, 110, 38))
-            # Ridge poles & small smoke vent
             draw.line((x - 20, y - 34, x + 20, y - 34), fill=(104, 68, 34), width=5)
-            draw.ellipse((x - 7, y - 55, x + 7, y - 44), fill=(76, 52, 30))
             draw.rectangle((x - 22, y - 8, x - 12, y + 2), fill=(255, 186, 72))
             draw.rectangle((x + 10, y - 10, x + 20, y + 2), fill=(58, 36, 20))
         else:
-            # Level 4 Stone Age: Stacked megalith stone watch-totem tower with blazing fire brazier!
             draw.polygon([(x - 28, y + 8), (x + 68, y + 22), (x + 48, y - 10)], fill=(18, 22, 16, 82))
-            # Wide rough boulder base
             _draw_iso_box(draw, x, y + 8, 38, 22, 24, (148, 138, 122), (108, 100, 88), (168, 158, 140), shadow=False)
-            # Mid rough-hewn stone tier with carved ochre/gold tribal bands
             _draw_iso_box(draw, x, y - 12, 28, 16, 36, (162, 152, 136), (118, 110, 96), (178, 168, 150), shadow=False)
             draw.line((x - 26, y - 24, x, y - 10), fill=(214, 152, 46), width=4)
             draw.line((x, y - 10, x + 26, y - 24), fill=(168, 112, 28), width=4)
-            # Upper timber & megalith lookout platform
             _draw_iso_box(draw, x, y - 46, 24, 14, 24, (138, 98, 58), (102, 70, 40), (166, 124, 76), shadow=False)
-            # Stone fire bowl + glowing embers on crown (live flame flicker drawn in frame loop!)
             draw.ellipse((x - 16, y - 82, x + 16, y - 66), fill=(72, 64, 56), outline=(44, 38, 32), width=2)
-            draw.ellipse((x - 11, y - 79, x + 11, y - 69), fill=(255, 142, 32))
             draw.polygon([(x - 8, y - 74), (x, y - 96), (x + 8, y - 74)], fill=(255, 222, 86))
         return
 
-    if era == "Bronze & Iron Age":
-        # Flat-roofed sun-baked clay brick houses, courtyard villas, bronze-capped obelisk tower
+    # 2. BRONZE AGE (flat ochre mud-brick -> stepped adobe -> Mesopotamian ziggurat -> bronze obelisk tower)
+    if raw in ("Bronze Age", "Bronze & Iron Age"):
         if level == 1:
-            _draw_iso_box(draw, x, y + 2, 26, 15, 24, wl, wr, (218, 192, 148))
-            draw.rectangle((x - 14, y - 12, x - 6, y - 3), fill=win)
+            _draw_iso_box(draw, x, y + 2, 26, 15, 22, wl, wr, (218, 188, 132))
+            draw.rectangle((x - 15, y - 12, x - 7, y - 3), fill=win)
             draw.rectangle((x + 8, y - 10, x + 16, y + 1), fill=(86, 54, 30))
         elif level == 2:
-            _draw_iso_box(draw, x, y + 4, 34, 20, 30, wl, wr, (224, 198, 154))
-            _draw_iso_box(draw, x - 6, y - 22, 18, 11, 14, wl, wr, rl, shadow=False)
+            _draw_iso_box(draw, x, y + 4, 34, 20, 26, wl, wr, (224, 194, 140))
+            _draw_iso_box(draw, x - 6, y - 19, 19, 11, 14, wl, wr, rl, shadow=False)
             draw.rectangle((x - 22, y - 14, x - 12, y - 4), fill=win)
-            draw.rectangle((x - 8, y - 8, x, y + 2), fill=win)
         elif level == 3:
-            _draw_iso_box(draw, x, y + 6, 42, 24, 32, wl, wr, (226, 202, 160))
-            _draw_iso_box(draw, x, y - 22, 28, 16, 26, wl, wr, rl, shadow=False)
-            draw.rectangle((x - 28, y - 12, x - 18, y - 2), fill=win)
-            draw.rectangle((x - 12, y - 36, x - 4, y - 26), fill=win)
+            # 3-tier stepped mud-brick Ziggurat manor!
+            _draw_iso_box(draw, x, y + 6, 42, 24, 18, wl, wr, (216, 182, 124))
+            _draw_iso_box(draw, x, y - 12, 31, 18, 18, wl, wr, rl, shadow=False)
+            _draw_iso_box(draw, x, y - 30, 19, 11, 14, wl, wr, rhi, shadow=False)
         else:
-            _draw_iso_box(draw, x, y + 6, 38, 22, 28, wl, wr, (224, 198, 154))
-            _draw_iso_box(draw, x, y - 18, 26, 15, 56, wl, wr, rhi, shadow=False)
-            draw.polygon([(x - 22, y - 74), (x, y - 116), (x + 22, y - 74)], fill=(238, 188, 56), outline=(124, 86, 18), width=2)
+            _draw_iso_box(draw, x, y + 6, 38, 22, 26, wl, wr, (224, 192, 136))
+            _draw_iso_box(draw, x, y - 18, 25, 14, 54, wl, wr, rhi, shadow=False)
+            draw.polygon([(x - 22, y - 72), (x, y - 114), (x + 22, y - 72)], fill=(242, 192, 54), outline=(124, 86, 18), width=2)
         return
 
-    if era == "Space Age":
+    # 3. CLASSICAL AGE (white marble peristyle homes, red terracotta Roman roofs, columns & pediment temples!)
+    if raw == "Classical Age":
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 27, 15, 22, (246, 242, 232), (202, 196, 182), rl)
+            _draw_pitched_roof(draw, x, y + 2, 29, 16, 22, 13, (198, 86, 54), (148, 58, 36))
+            for cx_p in (-18, -8, 8, 18):
+                draw.line((x + cx_p, y - 16, x + cx_p, y + 6), fill=(252, 250, 244), width=3)
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 36, 20, 26, (246, 242, 232), (202, 196, 182), rl)
+            _draw_pitched_roof(draw, x, y + 4, 38, 21, 26, 16, (198, 86, 54), (148, 58, 36))
+            for cx_p in (-26, -15, -4, 10, 22):
+                draw.line((x + cx_p, y - 18, x + cx_p, y + 8), fill=(254, 252, 246), width=3)
+        elif level == 3:
+            # Marble colonnade temple villa
+            _draw_iso_box(draw, x, y + 8, 42, 24, 8, (214, 208, 194), (176, 170, 158), (236, 232, 222))
+            _draw_iso_box(draw, x, y, 36, 20, 32, (248, 244, 236), (208, 202, 188), rl, shadow=False)
+            _draw_pitched_roof(draw, x, y, 40, 22, 32, 20, (206, 92, 58), (152, 62, 38))
+            for cx_p in (-28, -18, -8, 8, 18, 28):
+                draw.line((x + cx_p, y - 28, x + cx_p, y + 2), fill=(255, 253, 248), width=4)
+        else:
+            # Fluted white marble Corinthian rotunda tower with terracotta dome & gold finial!
+            _draw_iso_box(draw, x, y + 6, 36, 20, 24, (244, 240, 230), (198, 192, 178), (232, 226, 212))
+            draw.rectangle((x - 24, y - 74, x + 24, y - 14), fill=(248, 244, 236), outline=(126, 120, 108), width=2)
+            for cx_p in (-16, -6, 4, 14):
+                draw.line((x + cx_p, y - 72, x + cx_p, y - 16), fill=(214, 208, 196), width=2)
+            draw.pieslice((x - 28, y - 104, x + 28, y - 52), 180, 360, fill=(198, 86, 54), outline=(104, 42, 26), width=2)
+            draw.ellipse((x - 5, y - 114, x + 5, y - 102), fill=(248, 208, 76), outline=(122, 88, 20), width=1)
+        return
+
+    # 4. RENAISSANCE (warm Venetian stucco palazzos, arched windows, gilded terracotta domes & clocktowers!)
+    if raw == "Renaissance":
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 27, 15, 24, wl, wr, rl)
+            _draw_pitched_roof(draw, x, y + 2, 29, 16, 24, 15, (214, 106, 52), (162, 74, 34))
+            draw.pieslice((x - 16, y - 14, x - 6, y - 2), 180, 360, fill=win, outline=(96, 62, 34))
+            draw.rectangle((x - 16, y - 8, x - 6, y - 2), fill=win)
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 34, 20, 32, wl, wr, rl)
+            draw.pieslice((x - 24, y - 52, x + 24, y - 14), 180, 360, fill=(214, 106, 52), outline=(112, 54, 24), width=2)
+            draw.ellipse((x - 4, y - 58, x + 4, y - 48), fill=(252, 212, 76))
+            for wx in (-22, -10, 8, 19):
+                draw.rectangle((x + wx, y - 16, x + wx + 6, y - 5), fill=win)
+        elif level == 3:
+            # Grand Venetian dome basilica villa with golden rib dome!
+            _draw_iso_box(draw, x, y + 6, 40, 23, 36, wl, wr, (226, 198, 148))
+            draw.pieslice((x - 30, y - 72, x + 30, y - 18), 180, 360, fill=(218, 96, 48), outline=(108, 48, 20), width=2)
+            draw.arc((x - 16, y - 70, x + 16, y - 20), 180, 360, fill=(252, 212, 82), width=3)
+            draw.rectangle((x - 4, y - 84, x + 4, y - 70), fill=(252, 212, 76))
+            for wx in (-26, -14, 8, 20):
+                draw.rectangle((x + wx, y - 20, x + wx + 7, y - 6), fill=win)
+        else:
+            # Tall gilded Renaissance Campanile Clocktower!
+            _draw_iso_box(draw, x, y + 6, 36, 20, 26, wl, wr, rl)
+            _draw_iso_box(draw, x, y - 16, 22, 13, 66, wl, wr, rhi, shadow=False)
+            draw.ellipse((x - 11, y - 76, x + 11, y - 54), fill=(252, 248, 232), outline=(196, 148, 38), width=3)
+            draw.line((x, y - 65, x, y - 72), fill=(36, 28, 22), width=2)
+            draw.line((x, y - 65, x + 6, y - 63), fill=(36, 28, 22), width=2)
+            draw.pieslice((x - 24, y - 112, x + 24, y - 72), 180, 360, fill=(248, 204, 68), outline=(136, 94, 18), width=2)
+            draw.line((x, y - 126, x, y - 110), fill=(255, 224, 96), width=3)
+        return
+
+    # 5. INDUSTRIAL AGE (red brick rowhouses, sawtooth factories, tall iron smokestacks & glowing furnace windows!)
+    if raw == "Industrial Age":
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 26, 15, 26, wl, wr, rl)
+            draw.rectangle((x + 10, y - 42, x + 18, y - 24), fill=(72, 64, 60), outline=(28, 24, 22))
+            draw.rectangle((x - 16, y - 14, x - 7, y - 4), fill=win)
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 34, 20, 34, wl, wr, rl)
+            draw.rectangle((x + 12, y - 56, x + 22, y - 30), fill=(86, 56, 46), outline=(28, 22, 20), width=2)
+            draw.ellipse((x + 14, y - 66, x + 28, y - 56), fill=(196, 192, 188, 145))
+            for wx in (-22, -10, 6):
+                draw.rectangle((x + wx, y - 18, x + wx + 7, y - 7), fill=win)
+        elif level == 3:
+            # Red-brick millhouse with twin tall iron smokestacks
+            _draw_iso_box(draw, x, y + 6, 40, 23, 38, wl, wr, rl)
+            for sx_c in (-16, 14):
+                draw.rectangle((x + sx_c - 5, y - 74, x + sx_c + 5, y - 34), fill=(96, 54, 44), outline=(32, 22, 18), width=2)
+                draw.rectangle((x + sx_c - 7, y - 76, x + sx_c + 7, y - 70), fill=(48, 48, 52))
+                draw.ellipse((x + sx_c - 2, y - 88, x + sx_c + 18, y - 74), fill=(182, 178, 174, 138))
+            for wx in (-28, -15, -2, 12, 24):
+                draw.rectangle((x + wx, y - 18, x + wx + 7, y - 6), fill=win)
+        else:
+            # Towering brick foundry & steel smokestack complex
+            _draw_iso_box(draw, x, y + 6, 38, 22, 54, wl, wr, rl)
+            draw.rectangle((x - 12, y - 114, x + 10, y - 48), fill=(118, 56, 42), outline=(32, 22, 18), width=2)
+            draw.rectangle((x - 16, y - 116, x + 14, y - 108), fill=(52, 52, 56))
+            draw.ellipse((x - 4, y - 128, x + 24, y - 112), fill=(172, 168, 166, 142))
+            for wy in (-36, -18):
+                for wx in (-26, -12, 8, 20):
+                    draw.rectangle((x + wx, y + wy, x + wx + 7, y + wy + 10), fill=(255, 196, 72))
+        return
+
+    # 6. MODERN AGE (bright steel-and-glass condos, balcony apartments & gleaming sapphire skyscrapers!)
+    if raw == "Modern Age":
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 26, 15, 24, (226, 232, 238), (174, 186, 198), (112, 132, 152))
+            draw.rectangle((x - 18, y - 14, x - 4, y - 3), fill=(122, 212, 248))
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 32, 19, 44, (206, 222, 236), (138, 166, 192), (96, 118, 142))
+            for wy in (-32, -18, -4):
+                draw.line((x - 28, y + wy, x - 2, y + wy + 13), fill=(242, 248, 255), width=3)
+                draw.line((x + 2, y + wy + 13, x + 28, y + wy), fill=(154, 224, 252), width=3)
+        elif level == 3:
+            _draw_iso_box(draw, x - 8, y + 4, 30, 17, 68, wl, wr, rhi)
+            _draw_iso_box(draw, x + 16, y + 8, 20, 12, 46, (214, 228, 240), (142, 168, 192), (98, 122, 146), shadow=False)
+            for wy in (-54, -40, -26, -12):
+                for wx in (-28, -16, 4):
+                    draw.rectangle((x + wx, y + wy, x + wx + 7, y + wy + 8), fill=win)
+        else:
+            # Gleaming glass skyscraper with rooftop helipad & beacon spire
+            _draw_iso_box(draw, x, y + 6, 34, 20, 100, (166, 212, 242), (88, 134, 178), (112, 168, 214))
+            for wy in (-84, -68, -52, -36, -20, -4):
+                draw.line((x - 30, y + wy, x - 2, y + wy + 14), fill=(214, 246, 255), width=4)
+                draw.line((x + 2, y + wy + 14, x + 30, y + wy), fill=(138, 214, 248), width=3)
+            draw.ellipse((x - 14, y - 102, x + 14, y - 86), fill=(72, 86, 104), outline=(246, 226, 98), width=2)
+            draw.line((x, y - 126, x, y - 96), fill=(224, 236, 248), width=3)
+            draw.ellipse((x - 4, y - 130, x + 4, y - 122), fill=(255, 68, 72))
+        return
+
+    # 7. CYBER AGE (dark neon-lit pods, magenta/cyan holo-apartments, data monoliths & electric spires!)
+    if raw == "Cyber Age":
+        if level == 1:
+            _draw_iso_box(draw, x, y + 2, 26, 15, 28, wl, wr, rl, outline=(244, 82, 228, 235))
+            draw.line((x - 20, y - 14, x - 4, y - 6), fill=(72, 246, 255), width=4)
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 32, 19, 48, wl, wr, (92, 42, 138), outline=(76, 244, 255, 235))
+            for wy in (-34, -20, -6):
+                draw.line((x - 26, y + wy, x - 4, y + wy + 11), fill=(246, 86, 232) if wy == -20 else (72, 246, 255), width=3)
+        elif level == 3:
+            _draw_iso_box(draw, x, y + 6, 36, 21, 70, (48, 42, 88), (28, 24, 58), (186, 52, 218), outline=(72, 246, 255, 245))
+            for vx in (-22, -10, 10, 22):
+                draw.line((x + vx, y - 58, x + vx, y - 4), fill=(72, 246, 255) if vx < 0 else (246, 86, 232), width=3)
+            draw.rectangle((x - 20, y - 82, x + 20, y - 68), fill=(244, 72, 224, 175), outline=(255, 224, 255), width=2)
+        else:
+            _draw_iso_box(draw, x, y + 6, 34, 20, 96, (44, 36, 84), (24, 20, 52), (214, 62, 232), outline=(244, 92, 232, 255))
+            draw.ellipse((x - 42, y - 84, x + 42, y - 60), outline=(72, 246, 255), width=4)
+            draw.ellipse((x - 32, y - 56, x + 32, y - 38), outline=(246, 86, 232), width=3)
+            draw.polygon([(x, y - 130), (x - 11, y - 92), (x + 11, y - 92)], fill=(72, 246, 255), outline=(244, 86, 232), width=2)
+        return
+
+    # 8. SOLARPUNK AGE (white curved eco-cottages w/ green turf roofs, vertical forest towers & golden solar petals!)
+    if raw == "Solarpunk Age":
+        if level == 1:
+            draw.ellipse((x - 28, y - 6, x + 36, y + 18), fill=(18, 48, 32, 68))
+            draw.pieslice((x - 28, y - 30, x + 28, y + 16), 180, 360, fill=(244, 248, 240), outline=(46, 134, 86), width=2)
+            draw.pieslice((x - 28, y - 30, x + 28, y + 4), 195, 345, fill=(58, 178, 96))
+            draw.ellipse((x - 10, y - 10, x + 10, y + 8), fill=(122, 242, 228))
+        elif level == 2:
+            _draw_iso_box(draw, x, y + 4, 34, 19, 32, (244, 248, 240), (194, 214, 198), (58, 178, 96), outline=(42, 118, 76, 210))
+            draw.ellipse((x - 24, y - 40, x + 24, y - 18), fill=(68, 194, 106), outline=(34, 112, 62), width=2)
+            draw.rectangle((x - 12, y - 36, x + 12, y - 24), fill=(250, 206, 68), outline=(146, 112, 24), width=1)
+        elif level == 3:
+            # White-and-emerald vertical forest tower!
+            _draw_iso_box(draw, x, y + 6, 36, 21, 58, (244, 248, 240), (196, 216, 200), (62, 184, 102), outline=(38, 112, 68, 210))
+            for wy in (-44, -26, -8):
+                draw.line((x - 32, y + wy, x, y + wy + 16, x + 32, y + wy), fill=(52, 176, 94), width=7)
+            draw.ellipse((x - 20, y - 74, x + 20, y - 48), fill=(72, 198, 108), outline=(32, 106, 58), width=2)
+        else:
+            # Gleaming golden solar-petal eco arcology spire!
+            _draw_iso_box(draw, x, y + 6, 34, 20, 80, (246, 250, 242), (198, 218, 202), (62, 184, 102), outline=(38, 112, 68, 220))
+            for wy in (-62, -40, -18):
+                draw.line((x - 30, y + wy, x, y + wy + 15, x + 30, y + wy), fill=(56, 182, 98), width=6)
+            # Crown of golden solar petals blooming at top
+            for ang in range(0, 360, 60):
+                rad = math.radians(ang)
+                px_s, py_s = x + math.cos(rad) * 28, y - 82 + math.sin(rad) * 14
+                draw.ellipse((px_s - 12, py_s - 7, px_s + 12, py_s + 7), fill=(252, 212, 72), outline=(146, 108, 22), width=2)
+            draw.ellipse((x - 10, y - 92, x + 10, y - 72), fill=(118, 242, 226), outline=(255, 250, 228), width=2)
+        return
+
+    # 9. SPACE AGE (pressurized lunar-prep hab pods, biodomes & luminous chrome orbital spires!)
+    if raw == "Space Age":
         if level == 1:
             draw.ellipse((x - 28, y - 10, x + 36, y + 18), fill=(12, 24, 38, 90))
             draw.pieslice((x - 30, y - 34, x + 30, y + 18), 180, 360, fill=wl, outline=rhi, width=2)
@@ -1160,40 +1978,34 @@ def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: in
             draw.polygon([(x, y - 122), (x - 14, y - 76), (x + 14, y - 76)], fill=rhi)
         return
 
-    # Medieval & Renaissance / Industrial & Modern
+    # 10. MEDIEVAL AGE (half-timber wattle cottages, steep terracotta townhouses, fortified keeps & castle towers!)
     if level == 1:
         _draw_iso_box(draw, x, y + 2, 26, 15, 22, wl, wr, rl)
-        _draw_pitched_roof(draw, x, y + 2, 26, 15, 22, 18, rl, rr)
+        _draw_pitched_roof(draw, x, y + 2, 26, 15, 22, 20, rl, rr)
+        draw.line((x - 24, y - 10, x, y + 2), fill=(92, 62, 36), width=3)
         draw.rectangle((x - 15, y - 12, x - 7, y - 4), fill=win)
     elif level == 2:
         _draw_iso_box(draw, x, y + 4, 34, 20, 30, wl, wr, rl)
-        _draw_pitched_roof(draw, x, y + 4, 34, 20, 30, 24, rl, rr)
+        _draw_pitched_roof(draw, x, y + 4, 34, 20, 30, 25, rl, rr)
         draw.rectangle((x + 12, y - 48, x + 20, y - 28), fill=(116, 86, 68), outline=(42, 30, 22))
         draw.rectangle((x - 22, y - 16, x - 12, y - 6), fill=win)
         draw.rectangle((x - 9, y - 9, x - 1, y + 1), fill=win)
     elif level == 3:
         _draw_iso_box(draw, x - 10, y + 4, 34, 20, 42, wl, wr, rhi)
-        _draw_pitched_roof(draw, x - 10, y + 4, 34, 20, 42, 24, rhi, rr)
+        _draw_pitched_roof(draw, x - 10, y + 4, 34, 20, 42, 24, rl, rr)
         _draw_iso_box(draw, x + 18, y + 8, 22, 14, 32, wl, wr, rl)
         _draw_pitched_roof(draw, x + 18, y + 8, 22, 14, 32, 18, rl, rr)
         for wx, wy in ((-28, -26), (-16, -20), (-28, -10), (-16, -4), (10, -14)):
             draw.rectangle((x + wx, y + wy, x + wx + 7, y + wy + 8), fill=win)
     else:
-        if era == "Industrial & Modern":
-            _draw_iso_box(draw, x, y + 6, 36, 21, 90, wl, wr, rhi)
-            for wy in (-74, -58, -42, -26, -10):
-                for wx in (-24, -12, 8, 20):
-                    draw.rectangle((x + wx, y + wy, x + wx + 6, y + wy + 9), fill=rhi if wy % 32 == 0 else win)
-            draw.line((x, y - 118, x, y - 88), fill=(214, 226, 238), width=3)
-        else:
-            _draw_iso_box(draw, x, y + 6, 38, 22, 34, wl, wr, rhi)
-            _draw_iso_box(draw, x, y - 2, 24, 14, 74, wl, wr, rhi)
-            _draw_pitched_roof(draw, x, y - 2, 26, 15, 74, 30, rhi, rr)
-            for wy in (-62, -46, -30, -14):
-                draw.rectangle((x - 14, y + wy, x - 6, y + wy + 9), fill=win)
-                draw.rectangle((x + 6, y + wy, x + 14, y + wy + 9), fill=win)
-            draw.line((x, y - 122, x, y - 100), fill=(255, 228, 128), width=3)
-            draw.polygon([(x, y - 122), (x + 22, y - 115), (x, y - 108)], fill=(238, 68, 62))
+        _draw_iso_box(draw, x, y + 6, 38, 22, 34, (192, 186, 174), (144, 138, 128), (168, 162, 152))
+        _draw_iso_box(draw, x, y - 2, 24, 14, 74, (202, 196, 184), (152, 146, 136), (178, 172, 160))
+        _draw_pitched_roof(draw, x, y - 2, 26, 15, 74, 30, (168, 52, 46), (118, 34, 30))
+        for wy in (-62, -46, -30, -14):
+            draw.rectangle((x - 14, y + wy, x - 6, y + wy + 9), fill=win)
+            draw.rectangle((x + 6, y + wy, x + 14, y + wy + 9), fill=win)
+        draw.line((x, y - 122, x, y - 100), fill=(255, 228, 128), width=3)
+        draw.polygon([(x, y - 122), (x + 22, y - 115), (x, y - 108)], fill=(238, 68, 62))
 
 
 def _make_building_sprite(level: int, status: str, pal: dict[str, Any], era: str, is_frosted: bool = False) -> Image.Image:
@@ -1858,8 +2670,9 @@ def bake_world_canvas(
     dynamic_citizen_ids: set[int],
     is_ice_age_active: bool | None = None,
     out_trees: list[tuple[float, float, float, int]] | None = None,
+    disaster_name_override: str | None = None,
 ) -> Image.Image:
-    """Pre-bakes the 2400x2400 progressive era & biome world canvas."""
+    """Pre-bakes the 2400x2400 progressive 10-era & multi-planet biome world canvas."""
     era = str(state.get("era") or "Cave Era")
     c_era = _canonical_era(era)
     season = int(state.get("season", 1))
@@ -1874,35 +2687,86 @@ def bake_world_canvas(
     has_docks = (era_index >= 1) or ("bronze_docks" in unlocked)
     has_walls = (day >= 11) or ("bronze_walls" in unlocked)
 
-    if is_ice_age_active is None:
+    if disaster_name_override is not None:
+        dis_today = str(disaster_name_override)
+    else:
         last_dis = (state.get("disasters") or [{}])[-1] if state.get("disasters") else {}
         dis_today = str(last_dis.get("name") or "") if int(last_dis.get("day", -1)) == day else ""
+
+    if is_ice_age_active is None:
         ice_active = _is_ice_age_active(day, season_name, is_ice_warning=(day == 6 and season_name == "Earth"), disaster_name=dis_today)
     else:
         ice_active = bool(is_ice_age_active)
 
+    # Determine Cave Era snow -> fire-melt green patch -> spring thaw -> Ice Age full white snow mode!
+    snow_mode = "none"
+    if season_name == "Frostpunk Ice Age":
+        snow_mode = "ice_age"
+    elif season_name == "Earth":
+        if ice_active:
+            snow_mode = "ice_age"
+        elif day == 1:
+            snow_mode = "day1_snow"
+        elif day == 2:
+            snow_mode = "day2_melt"
+        elif day == 3:
+            snow_mode = "day3_thaw"
+
+    is_volcano_day = (season_name == "Earth") and (day in (20, 21) or "volcan" in dis_today.lower() or "ash" in dis_today.lower())
+    rprof = _river_profile(day=day, raw_era=era, season_name=season_name, disaster_name=dis_today, is_ice_active=ice_active)
+
     pal = _resolve_world_palette(era, season_name, era_index)
-    world = _build_terrain_base(pal, seed=42 + season * 31)
+    world = _build_terrain_base(
+        pal,
+        seed=42 + season * 31,
+        day=day,
+        raw_era=era,
+        season_name=season_name,
+        snow_mode=snow_mode,
+        disaster_name=dis_today,
+        is_ice_active=ice_active,
+    )
     draw = ImageDraw.Draw(world, "RGBA")
 
     _draw_biome_environment(draw, season_name, era_index, pal, has_huts)
+    _draw_scenic_north_horizon(
+        draw,
+        day=day,
+        raw_era=era,
+        season_name=season_name,
+        pal=pal,
+        is_snowy=(snow_mode in ("day1_snow", "day2_melt", "ice_age")),
+        is_volcano=is_volcano_day,
+    )
 
-    # Apply subtle cool icy-slate terrain grade (~22%) + frosted white snow patches during Earth Ice Age (Days 6-7).
-    if ice_active and season_name != "Frostpunk Ice Age":
-        arr_w = np.asarray(world, dtype=np.float32)
-        frost_tint = np.array([170.0, 214.0, 240.0], dtype=np.float32)
-        arr_w = np.clip(arr_w * 0.76 + frost_tint * 0.24, 0.0, 255.0).astype(np.uint8)
-        world = Image.fromarray(arr_w, mode="RGB")
-        draw = ImageDraw.Draw(world, "RGBA")
+    # Soft ground snowdrift highlights during Day 1 snow or full white Ice Age!
+    if snow_mode in ("day1_snow", "ice_age"):
         frng = random.Random(607 + season * 29 + day)
-        for _ in range(110):
+        for _ in range(95):
             fx = frng.uniform(70, WORLD_SIZE - 70)
-            fy = frng.uniform(70, WORLD_SIZE - 70)
-            if abs(fy - river_center_y(fx)) < 96:
+            fy = frng.uniform(310, WORLD_SIZE - 70)
+            if abs(fy - river_center_y(fx)) < 98:
                 continue
-            rx_s = frng.uniform(28.0, 92.0)
-            ry_s = rx_s * frng.uniform(0.38, 0.62)
-            draw.ellipse((fx - rx_s, fy - ry_s, fx + rx_s, fy + ry_s), fill=(236, 248, 255, frng.randint(58, 112)))
+            rx_s = frng.uniform(32.0, 98.0)
+            ry_s = rx_s * frng.uniform(0.36, 0.58)
+            draw.ellipse((fx - rx_s, fy - ry_s, fx + rx_s, fy + ry_s), fill=(246, 251, 255, frng.randint(72, 132)))
+
+    # Standing Great Flood water pools spilling north into the lower village streets on Days 13-14!
+    if rprof["is_flood"] and season_name == "Earth":
+        flood_pools = [
+            (720, 1740, 175, 68), (1010, 1765, 165, 64), (1395, 1735, 185, 70),
+            (1680, 1705, 170, 66), (860, 1615, 135, 48), (1535, 1595, 145, 52),
+            (1190, 1645, 160, 56), (620, 1580, 120, 46), (1790, 1550, 125, 48),
+        ]
+        pool_a = 158 if day == 14 else 108
+        for px_f, py_f, rx_f, ry_f in flood_pools:
+            draw.ellipse((px_f - rx_f, py_f - ry_f, px_f + rx_f, py_f + ry_f), fill=(48, 114, 134, pool_a), outline=(212, 240, 246, min(220, pool_a + 36)), width=3)
+            draw.ellipse((px_f - rx_f * 0.55, py_f - ry_f * 0.45, px_f + rx_f * 0.55, py_f + ry_f * 0.45), fill=(86, 154, 170, int(pool_a * 0.65)))
+        # Stacked tan sandbag levees along the flooded south avenue edge
+        for sx_sb in range(960, 1440, 28):
+            if abs(sx_sb - PLAZA_X) < 58:
+                continue
+            draw.rounded_rectangle((sx_sb - 11, 1690, sx_sb + 11, 1706), radius=5, fill=(198, 172, 122), outline=(92, 74, 46), width=2)
 
     citizens = list((state.get("citizens") or {}).values())
     if len(citizens) <= 850:
@@ -1932,51 +2796,73 @@ def bake_world_canvas(
 
     if has_huts:
         _draw_roads_and_plaza(draw, pal, c_era)
-        # Draw short capped (<=185px) local lane connectors strictly UNDERNEATH docks, walls, districts, buildings & cave!
+        # Re-paint river bridge using exact 10-era geometry (marble/venetian/truss/highway/maglev/eco/orbital)
+        if season_name in ("Earth", "Frostpunk Ice Age"):
+            _draw_river_bridge(draw, float(PLAZA_X), river_center_y(PLAZA_X, meander=rprof["meander"]), pal, era)
         _draw_local_road_connectors(draw, baked_citizens, pal, season_name)
         if has_docks and season_name == "Earth":
-            # Wooden Bronze Age river docks & mooring piers flanking the central bridge
-            for side in (-1, 1):
-                dx = PLAZA_X + side * 195.0
-                dy_shore = river_center_y(dx) - 86.0
-                draw.rounded_rectangle((dx - 68, dy_shore - 14, dx + 68, dy_shore + 18), radius=6, fill=(138, 92, 50), outline=(58, 36, 18), width=3)
-                for px in (dx - 44, dx, dx + 44):
-                    draw.rectangle((px - 10, dy_shore + 14, px + 10, dy_shore + 76), fill=(152, 104, 58), outline=(58, 36, 18), width=2)
-                    for py in range(int(dy_shore + 22), int(dy_shore + 74), 10):
-                        draw.line((px - 9, py, px + 9, py), fill=(92, 58, 28), width=2)
-                    draw.ellipse((px - 6, dy_shore + 70, px + 6, dy_shore + 80), fill=(92, 60, 32), outline=(42, 26, 14), width=2)
-                draw.rectangle((dx - 48, dy_shore - 10, dx - 32, dy_shore + 4), fill=(196, 148, 72), outline=(66, 44, 22), width=2)
-                draw.ellipse((dx + 28, dy_shore - 9, dx + 42, dy_shore + 5), fill=(194, 98, 58), outline=(66, 34, 18), width=2)
-                draw.ellipse((dx + 44, dy_shore - 6, dx + 56, dy_shore + 6), fill=(210, 114, 72), outline=(66, 34, 18), width=2)
+            _draw_era_docks(draw, era, pal, is_flooded=rprof["is_flood"], meander=rprof["meander"])
         if has_walls and season_name == "Earth":
-            # Defensive perimeter bronze-crested stone wall ring with 4 cardinal gate openings
             wr = 490.0
+            wall_outer = (52, 42, 92) if era == "Cyber Age" else ((52, 134, 88) if era == "Solarpunk Age" else ((48, 76, 108) if era == "Space Age" else (96, 84, 68)))
+            wall_inner = (236, 78, 224) if era == "Cyber Age" else ((238, 246, 232) if era == "Solarpunk Age" else ((146, 184, 214) if era == "Space Age" else (198, 178, 142)))
             for start_a, end_a in ((14, 76), (104, 166), (194, 256), (284, 346)):
                 pts = [
                     (PLAZA_X + wr * math.cos(math.radians(a)), PLAZA_Y + wr * math.sin(math.radians(a)))
                     for a in range(start_a, end_a + 1, 6)
                 ]
-                draw.line(pts, fill=(96, 84, 68), width=22)
-                draw.line(pts, fill=(198, 178, 142), width=14)
-                draw.line(pts, fill=(214, 164, 64), width=4)
+                draw.line(pts, fill=wall_outer, width=22)
+                draw.line(pts, fill=wall_inner, width=14)
+                draw.line(pts, fill=pal["accent"], width=4)
                 for gx, gy in (pts[0], pts[-1]):
-                    draw.ellipse((gx - 18, gy - 18, gx + 18, gy + 18), fill=(186, 166, 132), outline=(66, 54, 40), width=3)
-                    draw.ellipse((gx - 8, gy - 8, gx + 8, gy + 8), fill=(226, 178, 66))
+                    draw.ellipse((gx - 18, gy - 18, gx + 18, gy + 18), fill=wall_inner, outline=wall_outer, width=3)
+                    draw.ellipse((gx - 8, gy - 8, gx + 8, gy + 8), fill=pal["accent"])
         if has_aqueduct and season_name == "Earth":
-            # Classical Age elevated white marble Aqueduct spanning the northern valley!
             aq_y = 485
             draw.rectangle((140, aq_y + 18, WORLD_SIZE - 140, aq_y + 38), fill=(22, 26, 20, 68))
-            draw.rectangle((140, aq_y - 42, WORLD_SIZE - 140, aq_y + 16), fill=(232, 226, 212), outline=(104, 98, 86), width=3)
+            aq_stone = (72, 62, 118) if era == "Cyber Age" else ((238, 246, 234) if era == "Solarpunk Age" else (232, 226, 212))
+            draw.rectangle((140, aq_y - 42, WORLD_SIZE - 140, aq_y + 16), fill=aq_stone, outline=(104, 98, 86), width=3)
             for ax in range(172, WORLD_SIZE - 172, 68):
-                draw.pieslice((ax - 22, aq_y - 24, ax + 22, aq_y + 22), 180, 360, fill=(84, 92, 78))
-                draw.rectangle((ax - 22, aq_y - 1, ax + 22, aq_y + 16), fill=(84, 92, 78))
-            # Flowing turquoise water channel along top of aqueduct
+                draw.pieslice((ax - 22, aq_y - 24, ax + 22, aq_y + 22), 180, 360, fill=(64, 72, 68))
+                draw.rectangle((ax - 22, aq_y - 1, ax + 22, aq_y + 16), fill=(64, 72, 68))
             draw.rectangle((140, aq_y - 48, WORLD_SIZE - 140, aq_y - 36), fill=(244, 240, 228), outline=(112, 106, 94), width=2)
-            draw.rectangle((144, aq_y - 45, WORLD_SIZE - 144, aq_y - 39), fill=(58, 188, 216))
-    else:
-        # Days 1-3: wild bare valley with a soft worn dirt clearing outside the cave mouth (NO roads/plaza/huts!).
+            draw.rectangle((144, aq_y - 45, WORLD_SIZE - 144, aq_y - 39), fill=(72, 246, 255) if era in ("Cyber Age", "Space Age") else (58, 188, 216))
+
+        # Progressive Weeks 4-10 signature horizontal infrastructure & era landmarks!
         if season_name == "Earth":
-            draw.ellipse((CAVE_X - 185, CAVE_Y - 10, CAVE_X + 185, PLAZA_Y + 115), fill=(138, 122, 84, 112))
+            if day >= 37:
+                # Industrial+ Steam Railway / Maglev / Eco-Rail corridor across southern belt (y=1668)
+                ry_t = 1668
+                rail_bed = (48, 36, 86) if era == "Cyber Age" else ((214, 234, 212) if era == "Solarpunk Age" else (96, 88, 78))
+                rail_c = (72, 246, 255) if era in ("Cyber Age", "Space Age") else ((62, 178, 106) if era == "Solarpunk Age" else (188, 194, 202))
+                draw.rectangle((80, ry_t - 12, WORLD_SIZE - 80, ry_t + 12), fill=rail_bed, outline=(42, 38, 36), width=2)
+                for tx_r in range(96, WORLD_SIZE - 96, 22):
+                    draw.rectangle((tx_r - 2, ry_t - 10, tx_r + 2, ry_t + 10), fill=(68, 52, 38))
+                draw.line((80, ry_t - 6, WORLD_SIZE - 80, ry_t - 6), fill=rail_c, width=3)
+                draw.line((80, ry_t + 6, WORLD_SIZE - 80, ry_t + 6), fill=rail_c, width=3)
+                # Sleek locomotive / maglev train gliding west-to-east based on day
+                tr_x = 680 + ((day * 173) % 980)
+                tr_col = (244, 82, 228) if era == "Cyber Age" else ((246, 250, 242) if era in ("Solarpunk Age", "Space Age", "Modern Age") else (168, 48, 42))
+                draw.rounded_rectangle((tr_x - 62, ry_t - 18, tr_x + 62, ry_t + 6), radius=6, fill=tr_col, outline=(24, 24, 28), width=2)
+                draw.rectangle((tr_x - 48, ry_t - 14, tr_x + 48, ry_t - 5), fill=(138, 236, 255) if era in ("Modern Age", "Cyber Age", "Solarpunk Age", "Space Age") else (255, 216, 98))
+            if day >= 52 and era in ("Cyber Age", "Space Age"):
+                # Glowing Cyber/Space Holographic Archway framing the south plaza entrance
+                arch_c = (244, 82, 228) if era == "Cyber Age" else (86, 238, 255)
+                draw.arc((PLAZA_X - 115, PLAZA_Y + 145, PLAZA_X + 115, PLAZA_Y + 295), 180, 360, fill=arch_c, width=10)
+                draw.arc((PLAZA_X - 108, PLAZA_Y + 152, PLAZA_X + 108, PLAZA_Y + 288), 180, 360, fill=(255, 244, 255), width=3)
+            if day >= 58 and era in ("Solarpunk Age", "Space Age"):
+                # Clean white Solarpunk Wind Turbines & Golden Solar Petal Arrays flanking the riverbanks!
+                for wx_t, wy_t in ((695, 1790), (835, 1780), (1565, 1755), (1705, 1745)):
+                    draw.line((wx_t, wy_t, wx_t, wy_t - 76), fill=(242, 248, 244), width=6)
+                    for k_b in range(3):
+                        ang_b = math.radians(k_b * 120 + day * 25)
+                        draw.line((wx_t, wy_t - 76, wx_t + math.cos(ang_b) * 34, wy_t - 76 + math.sin(ang_b) * 34), fill=(252, 254, 252), width=4)
+                    draw.ellipse((wx_t - 5, wy_t - 81, wx_t + 5, wy_t - 71), fill=(250, 212, 72))
+    else:
+        # Days 1-3: wild bare valley with soft clearing outside cave (snow-dusted on Day 1, warm thawed earth on Day 2+!)
+        if season_name == "Earth":
+            clr_fill = (206, 222, 238, 128) if snow_mode == "day1_snow" else (138, 122, 84, 112)
+            draw.ellipse((CAVE_X - 185, CAVE_Y - 10, CAVE_X + 185, PLAZA_Y + 115), fill=clr_fill)
         if has_fire:
             _draw_bare_campfire_ring(draw, PLAZA_X, PLAZA_Y)
 
@@ -1995,7 +2881,6 @@ def bake_world_canvas(
         avoid.append((rmx, rmy, 108.0))
     for d in districts:
         avoid.append((float(d["x"]), float(d["y"]), 155.0))
-    # Keep trees and rocks completely clear of every wildlife actor's roaming corridor!
     has_dog_baked = ("dog_tamed" in unlocked) or (day >= 3) or (era_index >= 1)
     for w_act in _build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_baked, districts=districts):
         w_sp = str(w_act.get("species") or "")
@@ -2014,14 +2899,15 @@ def bake_world_canvas(
             cx_p, cy_p = float(c["x"]), float(c["y"])
             if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0:
                 continue
-            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), c_era)
+            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era)
 
     rng = random.Random(2026 + season * 17)
     render_queue: list[tuple[float, str, Any]] = []
-    tree_count = 440 if season_name not in ("Ocean World", "Sky Islands") else 180
+    tree_count = 440 if season_name not in ("Ocean World", "Sky Islands", "Moon Base") else 140
+    min_tree_y = 308.0 if season_name in ("Earth", "Frostpunk Ice Age") else 70.0
     for i in range(tree_count):
         tx = rng.uniform(70, WORLD_SIZE - 70)
-        ty = rng.uniform(70, WORLD_SIZE - 70)
+        ty = rng.uniform(min_tree_y, WORLD_SIZE - 70)
         if has_huts and (abs(tx - PLAZA_X) < 76 or abs(ty - PLAZA_Y) < 76):
             continue
         if has_aqueduct and abs(ty - 485.0) < 75:
@@ -2036,7 +2922,7 @@ def bake_world_canvas(
             continue
         if math.hypot(tx - PLAZA_X, ty - PLAZA_Y) < 520 and rng.random() < (0.42 if not has_huts else 0.52):
             continue
-        if season_name == "Mars Colony" and era_index < 3:
+        if season_name == "Moon Base" or (season_name == "Mars Colony" and era_index < 3):
             render_queue.append((ty, "mars_rock", (tx, ty, rng.uniform(0.8, 1.5), i)))
         else:
             t_entry = (tx, ty, rng.uniform(0.78, 1.42), i)
@@ -2044,7 +2930,6 @@ def bake_world_canvas(
             if out_trees is not None:
                 out_trees.append(t_entry)
 
-    # Always keep the central Rocky Cave / biome starter in the world (Days 1-6 direct; Day 7+ via `original_cave` monument).
     has_orig_cave_mon = any(str(m.get("kind")) == "original_cave" for m in monuments)
     if not has_orig_cave_mon:
         render_queue.append((float(CAVE_Y), "cave", (CAVE_X, CAVE_Y)))
@@ -2058,7 +2943,7 @@ def bake_world_canvas(
                 continue
             if int(c["id"]) not in dynamic_citizen_ids:
                 render_queue.append((cy_b, "building", c))
-            if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") != "ruined" and int(c["id"]) % 3 == 1:
+            if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") == "active" and int(c["id"]) % 3 == 1:
                 cx_w, cy_w = cx_b + 52.0, cy_b + 18.0
                 if math.hypot(cx_w - CAVE_X, cy_w - CAVE_Y) >= 165.0:
                     render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
@@ -2066,7 +2951,6 @@ def bake_world_canvas(
             render_queue.append((float(PLAZA_Y + 72.0), "cart", (PLAZA_X - 148.0, PLAZA_Y + 72.0, 1)))
             render_queue.append((float(PLAZA_Y + 76.0), "cart", (PLAZA_X + 152.0, PLAZA_Y + 76.0, -1)))
         if has_colosseum and season_name == "Earth":
-            # Classical Age Marble Colosseum amphitheater (drawn slightly elevated above nearby plots)
             col_x, col_y = 1585.0, 1345.0
             draw.ellipse((col_x - 134, col_y - 68, col_x + 152, col_y + 94), fill=(20, 24, 18, 86))
             draw.ellipse((col_x - 128, col_y - 62, col_x + 128, col_y + 84), fill=(196, 186, 168), outline=(72, 64, 52), width=4)
@@ -2078,6 +2962,14 @@ def bake_world_canvas(
                 ax = col_x + 114 * math.cos(ang)
                 ay = col_y + 16 + 56 * math.sin(ang)
                 draw.rounded_rectangle((ax - 5, ay - 12, ax + 5, ay + 6), radius=3, fill=(84, 74, 62))
+        if day >= 24 and season_name == "Earth" and era in ("Medieval Age", "Renaissance"):
+            # Iconic Medieval Abbey / Renaissance Gilded Observatory flanking the western plaza!
+            ox_r, oy_r = 815.0, 1020.0
+            draw.ellipse((ox_r - 78, oy_r - 44, ox_r + 78, oy_r + 44), fill=(214, 202, 174), outline=pal["accent"], width=4)
+            _draw_iso_box(draw, ox_r, oy_r + 8, 46, 26, 48, pal["wall_l"], pal["wall_r"], pal["roof_l"])
+            dome_c = (248, 204, 68) if era == "Renaissance" else (168, 56, 48)
+            draw.pieslice((ox_r - 36, oy_r - 86, ox_r + 36, oy_r - 22), 180, 360, fill=dome_c, outline=(72, 46, 22), width=3)
+            draw.line((ox_r, oy_r - 108, ox_r, oy_r - 84), fill=(255, 224, 92), width=4)
 
     for m in monuments:
         rmx, rmy = _resolve_monument_pos(m)
@@ -2087,23 +2979,30 @@ def bake_world_canvas(
     render_queue.sort(key=lambda item: item[0])
     for _, kind, obj in render_queue:
         if kind == "tree":
-            _draw_tree(draw, obj[0], obj[1], obj[2], pal, obj[3], is_frosted=ice_active)
+            t_fr = ice_active or (snow_mode == "day1_snow") or (snow_mode == "day2_melt" and math.hypot(obj[0] - PLAZA_X, obj[1] - PLAZA_Y) > 255.0)
+            _draw_tree(draw, obj[0], obj[1], obj[2], pal, obj[3], is_frosted=t_fr)
         elif kind == "mars_rock":
             rx, ry, rsc, rvar = obj
             rw, rh = 14.0 * rsc, 9.5 * rsc
-            col_r = (144, 68, 44) if rvar % 2 == 0 else (118, 56, 38)
-            draw.ellipse((rx - rw, ry - rh, rx + rw, ry + rh), fill=col_r, outline=(68, 30, 20), width=2)
+            if season_name == "Moon Base":
+                col_r = (138, 144, 156) if rvar % 2 == 0 else (106, 112, 124)
+                out_r = (56, 60, 70)
+            else:
+                col_r = (144, 68, 44) if rvar % 2 == 0 else (118, 56, 38)
+                out_r = (68, 30, 20)
+            draw.ellipse((rx - rw, ry - rh, rx + rw, ry + rh), fill=col_r, outline=out_r, width=2)
         elif kind == "cave":
-            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire, is_frosted=ice_active)
+            cave_fr = ice_active or (snow_mode == "day1_snow")
+            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire, is_frosted=cave_fr)
         elif kind == "cart":
             _draw_wooden_cart(draw, obj[0], obj[1], facing=obj[2])
         elif kind == "building":
             bx_o, by_o = float(obj["x"]), float(obj["y"])
             blvl_o = int(obj.get("building_level", 1))
             bst_o = str(obj.get("status") or "active")
-            _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, c_era)
+            _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, era)
             if ice_active:
-                _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, c_era)
+                _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, era)
         elif kind == "monument":
             if str(obj.get("kind")) == "original_cave":
                 _draw_rocky_cave(draw, float(obj["x"]), float(obj["y"]), season_name=season_name, is_preserved=True, has_fire=True, is_frosted=ice_active)
@@ -4007,6 +4906,8 @@ def _format_og_badge(is_og: bool, legacy_badges: list[str] | None, season: int) 
 
 
 def _cave_starter_label(season_name: str) -> str:
+    if season_name == "Moon Base":
+        return "LUNAR LANDER"
     if season_name == "Mars Colony":
         return "CRASHED POD"
     if season_name == "Ocean World":
@@ -4326,6 +5227,573 @@ def _draw_finale_rocket(
     draw.ellipse((rx - 7 * zoom, ry - bh * 0.66 - 7 * zoom, rx + 7 * zoom, ry - bh * 0.66 + 7 * zoom), fill=(86, 232, 255), outline=_CHIBI_OUTLINE, width=2)
 
 
+def _draw_lunar_rocket_stage(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    day: int,
+    season_length: int = 70,
+    t_s: float = 1.4,
+) -> None:
+    """Draws the progressive final-week Lunar launchpad, gantry tower & rocket assembly (Day s_len-6 -> Blast Off!)."""
+    days_left = max(0, int(season_length) - int(day))
+    if days_left <= 0:
+        _draw_finale_rocket(draw, sx, sy, zoom, t_s)
+        return
+
+    # Stage 1 (T-6 / Day 64+): octagonal concrete blast pad + hazard rim + glowing cyan guidance ring
+    pad_r = 52.0 * zoom
+    draw.ellipse((sx - pad_r, sy - pad_r * 0.50, sx + pad_r, sy + pad_r * 0.50), fill=(48, 58, 74, 232), outline=(244, 194, 52, 225), width=max(2, int(3 * zoom)))
+    inner_r = 36.0 * zoom
+    draw.ellipse((sx - inner_r, sy - inner_r * 0.48, sx + inner_r, sy + inner_r * 0.48), fill=(32, 40, 52, 240), outline=(86, 236, 255, 225), width=max(2, int(2.4 * zoom)))
+
+    # Stage 2 (T-5 / Day 65+): tall red-and-white steel lattice gantry tower + top crane arm
+    if days_left <= 5:
+        gx = sx - 38.0 * zoom
+        gw = 10.0 * zoom
+        gh = 108.0 * zoom
+        draw.rectangle((gx - gw, sy - gh, gx + gw, sy - 4 * zoom), fill=(112, 124, 142, 220), outline=(28, 34, 44), width=max(1, int(2 * zoom)))
+        for st_i in range(6):
+            y0_g = sy - 8 * zoom - st_i * (gh / 6.2)
+            y1_g = y0_g - (gh / 6.2)
+            col_s = (224, 68, 56, 235) if st_i % 2 == 0 else (238, 242, 248, 235)
+            draw.line((gx - gw, y0_g, gx + gw, y1_g), fill=col_s, width=max(1, int(2.2 * zoom)))
+            draw.line((gx + gw, y0_g, gx - gw, y1_g), fill=col_s, width=max(1, int(2.2 * zoom)))
+        # Horizontal service crane arm
+        draw.line((gx, sy - gh + 8 * zoom, sx + 18 * zoom, sy - gh + 8 * zoom), fill=(244, 194, 52, 240), width=max(2, int(3.2 * zoom)))
+
+    # Stage 3 (T-4 / Day 66+): first-stage white/slate booster hull vertical on the pad
+    if days_left <= 4:
+        bw = 16.0 * zoom
+        bh_1 = 50.0 * zoom
+        draw.polygon([(sx - bw, sy - 4 * zoom), (sx - bw * 1.85, sy + 11 * zoom), (sx - bw, sy - 24 * zoom)], fill=(218, 60, 52), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.polygon([(sx + bw, sy - 4 * zoom), (sx + bw * 1.85, sy + 11 * zoom), (sx + bw, sy - 24 * zoom)], fill=(174, 42, 36), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.rounded_rectangle((sx - bw, sy - bh_1, sx + bw, sy), radius=max(2, int(5 * zoom)), fill=(232, 238, 248), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.rectangle((sx, sy - bh_1, sx + bw, sy), fill=(190, 202, 220))
+        # Umbilical walkway from gantry to booster
+        draw.line((sx - 28 * zoom, sy - 34 * zoom, sx - bw, sy - 34 * zoom), fill=(210, 220, 234), width=max(2, int(3 * zoom)))
+
+    # Stage 4 (T-3 / Day 67+): upper lunar stage, porthole, crimson nose cone & escape spire
+    if days_left <= 3:
+        bw = 15.0 * zoom
+        bh_full = 84.0 * zoom
+        draw.rounded_rectangle((sx - bw, sy - bh_full, sx + bw, sy - 46 * zoom), radius=max(2, int(5 * zoom)), fill=(242, 246, 254), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.rectangle((sx, sy - bh_full, sx + bw, sy - 46 * zoom), fill=(198, 210, 226))
+        draw.polygon([(sx - bw, sy - bh_full + 4 * zoom), (sx, sy - bh_full - 34 * zoom), (sx + bw, sy - bh_full + 4 * zoom)], fill=(228, 66, 56), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.line((sx, sy - bh_full - 34 * zoom, sx, sy - bh_full - 48 * zoom), fill=(246, 250, 255), width=max(1, int(2.2 * zoom)))
+        draw.ellipse((sx - 6.5 * zoom, sy - 64 * zoom - 6.5 * zoom, sx + 6.5 * zoom, sy - 64 * zoom + 6.5 * zoom), fill=(86, 232, 255), outline=_CHIBI_OUTLINE, width=max(1, int(2 * zoom)))
+        draw.line((sx - 28 * zoom, sy - 68 * zoom, sx - bw, sy - 68 * zoom), fill=(210, 220, 234), width=max(2, int(2.8 * zoom)))
+
+    # Stage 5 (T-2 / Day 68+): cryogenic fueling cyan glow + venting LOX steam plumes
+    if days_left <= 2:
+        pulse = 0.78 + 0.22 * math.sin(t_s * 5.2)
+        _draw_radial_glow(draw, sx, sy - 10 * zoom, 62.0 * zoom * pulse, (86, 232, 255), 115)
+        for v_i in range(4):
+            vx = sx + (18 + v_i * 11) * zoom + math.sin(t_s * 3.0 + v_i) * 4 * zoom
+            vy = sy - (46 + v_i * 7) * zoom
+            vr = (6.5 + v_i * 3.2) * zoom
+            draw.ellipse((vx - vr, vy - vr * 0.7, vx + vr, vy + vr * 0.7), fill=(228, 246, 255, max(35, 130 - v_i * 25)))
+
+    # Stage 6 (T-1 / Day 69): pre-ignition amber/cyan floodlights + heavy steam + blinking tower beacon
+    if days_left == 1:
+        flk = 0.82 + 0.18 * math.sin(t_s * 14.0)
+        _draw_radial_glow(draw, sx, sy + 2 * zoom, 56.0 * zoom * flk, (255, 168, 52), 145)
+        for k in range(5):
+            cx_s = sx + (k - 2) * 18.0 * zoom
+            cy_s = sy + (4 + (k % 2) * 5) * zoom
+            sr = (12.0 + (k % 3) * 4.5) * zoom
+            draw.ellipse((cx_s - sr, cy_s - sr * 0.65, cx_s + sr, cy_s + sr * 0.65), fill=(238, 242, 248, 155))
+        _draw_radial_glow(draw, sx - 38.0 * zoom, sy - 112.0 * zoom, 16.0 * zoom * flk, (255, 72, 62), 210)
+
+
+def _draw_disaster_scene(
+    draw: ImageDraw.ImageDraw,
+    w: int,
+    h: int,
+    to_screen: Any,
+    zoom: float,
+    day: int,
+    raw_era: str,
+    season_name: str,
+    disaster_name: str,
+    t_s: float = 1.0,
+    is_ice_warning: bool = False,
+    is_flood_warning: bool = False,
+    is_solar_flare: bool = False,
+    fade: float = 1.0,
+    meander: float = 88.0,
+    draw_raider_ships: bool = False,
+) -> bool:
+    """Renders dramatic, unmistakable in-village visual effects for all 10 disasters + aurora + Day 1 snow.
+    Returns True if a crisis/weather/winter effect was drawn so callers can skip conflicting clear-sky overlays."""
+    dl = str(disaster_name or "").lower()
+    f = _clamp(float(fade), 0.0, 1.0)
+    sc_w = w / float(OUT_W)
+
+    is_ice = is_ice_warning or ("ice" in dl) or ("blizzard" in dl) or (season_name == "Frostpunk Ice Age")
+    is_flood = is_flood_warning or ("flood" in dl) or ("deluge" in dl)
+    is_volcano = ("volcan" in dl) or ("ash" in dl) or (season_name == "Earth" and day in (20, 21) and not dl)
+    is_plague = ("plague" in dl) or ("pestilence" in dl)
+    is_raider = ("raider" in dl) or ("armada" in dl) or ("pirate" in dl)
+    is_smog = ("smog" in dl)
+    is_superstorm = ("superstorm" in dl) or ("hurricane" in dl) or ("storm" in dl and not is_smog)
+    is_emp = ("emp" in dl) or ("blackout" in dl) or ("cyber" in dl)
+    is_drought = ("drought" in dl) or ("heatwave" in dl)
+    is_aurora = is_solar_flare or ("flare" in dl) or ("aurora" in dl) or (season_name == "Earth" and day == 69)
+
+    if is_ice:
+        base_a = 54 if season_name != "Frostpunk Ice Age" else 34
+        tint_a = min(74, int((base_a + (18 if "ice" in dl else 0)) * max(0.75, f)))
+        draw.rectangle((0, 0, w, h), fill=(116, 184, 236, tint_a))
+        # Slanted wind-driven blizzard streaks
+        if "ice" in dl or is_ice_warning:
+            st_col = (232, 248, 255, int(162 * max(0.55, f)))
+            for s_i in range(32):
+                sx_l = ((s_i * 197 * sc_w + t_s * 720 * sc_w) % (w + 180 * sc_w)) - 90 * sc_w
+                sy_l = ((s_i * 263 * sc_w + t_s * 1020 * sc_w) % (h + 180 * sc_w)) - 90 * sc_w
+                draw.line((sx_l, sy_l, sx_l - 34 * sc_w, sy_l + 58 * sc_w), fill=st_col, width=max(1, int(2.2 * sc_w)))
+        for s_i in range(ICE_SNOW_PARTICLE_COUNT):
+            drift_vx = (92.0 + (s_i % 5) * 24.0) * sc_w
+            fall_vy = (148.0 + (s_i % 6) * 28.0) * sc_w
+            sway_x = math.sin(t_s * (1.8 + (s_i % 4) * 0.45) + s_i * 1.13) * (14.0 + (s_i % 3) * 6.0) * sc_w
+            sx_f = ((s_i * 193 * sc_w + t_s * drift_vx + sway_x) % (w + 40)) - 20.0
+            sy_f = ((s_i * 229 * sc_w + t_s * fall_vy) % (h + 40)) - 20.0
+            fr = (2.4 + (s_i % 4) * 1.2) * sc_w
+            hr = fr * 1.85
+            draw.ellipse((sx_f - hr, sy_f - hr, sx_f + hr, sy_f + hr), fill=(208, 238, 255, 92))
+            draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(252, 254, 255, 228 if s_i % 2 == 0 else 196))
+        return True
+
+    if is_flood:
+        heavy = ("flood" in dl) or ("deluge" in dl)
+        draw.rectangle((0, 0, w, h), fill=(36, 98, 158, int((52 if heavy else 32) * max(0.7, f))))
+        # Swirling floodwater whitecaps & drifting wooden crates/debris along swollen river & lower village!
+        for c_i in range(14 if heavy else 8):
+            wx_c = 560.0 + ((c_i * 112.0 + t_s * (44.0 + (c_i % 3) * 16.0)) % 1320.0)
+            wy_c = river_center_y(wx_c, meander=meander) + (-105.0 if (heavy and c_i % 3 == 0) else ((c_i * 37) % 130 - 65))
+            csx, csy = to_screen(wx_c, wy_c)
+            if -60 <= csx <= w + 60 and -40 <= csy <= h + 40:
+                wl = (24.0 + (c_i % 3) * 10.0) * zoom
+                draw.arc((csx - wl, csy - 6 * zoom, csx + wl, csy + 8 * zoom), 190, 350, fill=(224, 246, 255, int(195 * max(0.6, f))), width=max(1, int(2.6 * zoom)))
+                if heavy and c_i % 3 == 1:
+                    # Floating timber log
+                    draw.rounded_rectangle((csx - 14 * zoom, csy - 3 * zoom, csx + 14 * zoom, csy + 3 * zoom), radius=2, fill=(104, 68, 36, 220), outline=(46, 28, 14, 200), width=1)
+        # Expanding splash ripples across standing street puddles on Day 14 Great Flood
+        if heavy:
+            for p_i, (px_w, py_w) in enumerate(((880, 1740), (1080, 1690), (1320, 1715), (1495, 1745), (960, 1620), (1410, 1605))):
+                psx, psy = to_screen(px_w, py_w)
+                cyc = (t_s * 1.1 + p_i * 0.21) % 1.0
+                rr = (10.0 + cyc * 34.0) * zoom
+                draw.ellipse((psx - rr, psy - rr * 0.44, psx + rr, psy + rr * 0.44), outline=(218, 246, 255, int(185 * (1.0 - cyc))), width=max(1, int(2.2 * zoom)))
+        # Dense slanted rain sheets
+        rain_n = 64 if heavy else 38
+        r_col = (214, 242, 255, int((185 if heavy else 140) * max(0.65, f)))
+        for s_i in range(rain_n):
+            srx = ((s_i * 157 * sc_w + t_s * 540 * sc_w) % (w + 140 * sc_w)) - 70 * sc_w
+            sry = ((s_i * 211 * sc_w + t_s * 1380 * sc_w) % (h + 140 * sc_w)) - 70 * sc_w
+            draw.line((srx, sry, srx - 24 * sc_w, sry + 52 * sc_w), fill=r_col, width=max(1, int((2.4 if heavy else 1.8) * sc_w)))
+        return True
+
+    if is_volcano:
+        is_peak = ("volcan" in dl) or ("ash" in dl) or (day == 21)
+        # Dark fiery pyroclastic sky haze + warm magma under-glow
+        draw.rectangle((0, 0, w, h), fill=(58, 34, 26, int((62 if is_peak else 34) * max(0.7, f))))
+        draw.rectangle((0, 0, w, int(h * 0.34)), fill=(32, 24, 24, int((108 if is_peak else 58) * max(0.7, f))))
+        # Billowing dark charcoal eruption plumes + glowing lava glow rising right out of the 2 volcano craters!
+        for vx_w, vy_w in ((955.0, 56.0), (1200.0, 42.0)):
+            vsx, vsy = to_screen(vx_w, vy_w)
+            _draw_radial_glow(draw, vsx, vsy + 18 * zoom, (185.0 if is_peak else 125.0) * zoom, (255, 88, 22), int((178 if is_peak else 120) * max(0.7, f)))
+            for p_i in range(7 if is_peak else 4):
+                drift = math.sin(t_s * 1.4 + p_i * 0.9) * 18.0 * zoom + (p_i - 2.5) * 32.0 * zoom
+                px_c = vsx + drift
+                py_c = vsy + (p_i * 14.0 - 18.0) * zoom
+                pr_c = (46.0 + p_i * 16.0) * zoom
+                draw.ellipse((px_c - pr_c, py_c - pr_c * 0.56, px_c + pr_c, py_c + pr_c * 0.56), fill=(38, 32, 32, max(40, int((156 - p_i * 14) * max(0.65, f)))))
+            # Glowing volcanic lava bombs arcing out
+            if is_peak:
+                for b_i in range(5):
+                    bu = (t_s * 0.9 + b_i * 0.21) % 1.0
+                    bx_b = vsx + (b_i - 2) * (62.0 * bu) * zoom
+                    by_b = vsy + (165.0 * bu * bu - 28.0 * bu) * zoom
+                    draw.ellipse((bx_b - 5 * zoom, by_b - 5 * zoom, bx_b + 5 * zoom, by_b + 5 * zoom), fill=(255, 206, 68, 235))
+        # Dark falling ash flakes + glowing orange magma embers across the whole city!
+        for a_i in range(48 if is_peak else 26):
+            ax_f = ((a_i * 173 * sc_w + t_s * 74 * sc_w + math.sin(t_s * 1.9 + a_i) * 16 * sc_w) % (w + 30)) - 15
+            ay_f = ((a_i * 227 * sc_w + t_s * (115 + (a_i % 4) * 28) * sc_w) % (h + 30)) - 15
+            if a_i % 3 == 0:
+                er = (2.8 + (a_i % 3) * 1.3) * sc_w
+                draw.ellipse((ax_f - er * 1.9, ay_f - er * 1.9, ax_f + er * 1.9, ay_f + er * 1.9), fill=(255, 96, 22, 95))
+                draw.ellipse((ax_f - er, ay_f - er, ax_f + er, ay_f + er), fill=(255, 202, 76, 238))
+            else:
+                ar = (2.6 + (a_i % 4) * 1.0) * sc_w
+                draw.ellipse((ax_f - ar, ay_f - ar * 0.72, ax_f + ar, ay_f + ar * 0.72), fill=(52, 46, 44, 198))
+        return True
+
+    if is_plague:
+        # Eerie desaturated sickly emerald-olive veil
+        draw.rectangle((0, 0, w, h), fill=(56, 94, 42, int(68 * max(0.75, f))))
+        # Rolling toxic green miasma fog pools drifting across city districts & streets!
+        fog_spots = (
+            (860, 920, 210), (1490, 960, 225), (960, 1340, 240), (1440, 1410, 230),
+            (1190, 1180, 215), (780, 1560, 200), (1560, 1620, 210), (1180, 1680, 235),
+        )
+        for fi, (fx_w, fy_w, fr_w) in enumerate(fog_spots):
+            swx = fx_w + math.sin(t_s * 0.7 + fi * 1.3) * 34.0
+            swy = fy_w + math.cos(t_s * 0.55 + fi * 1.1) * 16.0
+            fsx, fsy = to_screen(swx, swy)
+            rr = fr_w * zoom
+            draw.ellipse((fsx - rr, fsy - rr * 0.52, fsx + rr, fsy + rr * 0.52), fill=(92, 168, 66, int(66 * max(0.7, f))))
+            draw.ellipse((fsx - rr * 0.62, fsy - rr * 0.34, fsx + rr * 0.62, fsy + rr * 0.34), fill=(148, 224, 96, int(52 * max(0.7, f))))
+        # 5 glowing quarantine braziers placed around the plaza & avenues
+        for bi, (bx_w, by_w) in enumerate(((1020, 1080), (1380, 1080), (980, 1360), (1420, 1360), (1200, 1520))):
+            bsx, bsy = to_screen(bx_w, by_w)
+            flk = 0.85 + 0.15 * math.sin(t_s * 12.0 + bi * 2.1)
+            _draw_radial_glow(draw, bsx, bsy - 8 * zoom, 56.0 * zoom * flk, (255, 148, 36), 140)
+            draw.rectangle((bsx - 10 * zoom, bsy - 6 * zoom, bsx + 10 * zoom, bsy + 8 * zoom), fill=(52, 46, 42), outline=(22, 18, 16), width=1)
+            draw.polygon([(bsx - 11 * zoom, bsy - 5 * zoom), (bsx, bsy - 32 * zoom * flk), (bsx + 11 * zoom, bsy - 5 * zoom)], fill=(255, 114, 24, 245))
+            draw.polygon([(bsx - 6 * zoom, bsy - 5 * zoom), (bsx, bsy - 21 * zoom * flk), (bsx + 6 * zoom, bsy - 5 * zoom)], fill=(255, 232, 98, 250))
+        # Dark circling crows soaring overhead across the stricken village
+        for ci in range(11):
+            ang = t_s * (0.65 + (ci % 3) * 0.18) + ci * 0.58
+            cx_w = PLAZA_X + math.cos(ang) * (180.0 + (ci % 4) * 125.0)
+            cy_w = (PLAZA_Y + 40.0) + math.sin(ang) * (110.0 + (ci % 3) * 115.0)
+            csx, csy = to_screen(cx_w, cy_w)
+            flap = math.sin(t_s * 8.5 + ci * 1.7) * 5.0 * sc_w
+            sp_c = (13.0 - (ci % 3) * 1.5) * sc_w
+            draw.line([(csx - sp_c, csy + flap), (csx, csy - 2 * sc_w), (csx + sp_c, csy + flap)], fill=(18, 22, 18, 228), width=max(2, int(3.0 * sc_w)))
+        return True
+
+    if is_raider:
+        # Smoky crimson-amber coastal siege atmosphere
+        draw.rectangle((0, 0, w, h), fill=(118, 44, 26, int(52 * max(0.75, f))))
+        if draw_raider_ships:
+            for b_idx, bx_w in enumerate((640.0, 860.0, 1045.0, 1380.0, 1650.0)):
+                by_w = river_center_y(bx_w, meander=meander) + (-16.0 if b_idx % 2 == 0 else 14.0)
+                bsx, bsy = to_screen(bx_w, by_w)
+                _draw_era_boat(draw, bsx, bsy, zoom, 1 if b_idx % 2 == 0 else -1, raw_era=raw_era, is_raider=True)
+        # 5 roaring shore fire plumes + billowing black smoke along the riverfront & docks!
+        for fi, fx_w in enumerate((760.0, 965.0, 1110.0, 1340.0, 1585.0)):
+            fy_w = river_center_y(fx_w, meander=meander) - 108.0 - (fi % 2) * 34.0
+            fsx, fsy = to_screen(fx_w, fy_w)
+            flk = 0.86 + 0.18 * math.sin(t_s * 13.0 + fi * 1.8)
+            for sm_k in range(4):
+                sx_s = fsx + (sm_k * 12 + math.sin(t_s * 2.2 + fi + sm_k) * 8) * zoom
+                sy_s = fsy - (38 + sm_k * 28) * zoom
+                sr_s = (20 + sm_k * 10) * zoom
+                draw.ellipse((sx_s - sr_s, sy_s - sr_s * 0.72, sx_s + sr_s, sy_s + sr_s * 0.72), fill=(32, 26, 24, max(35, 148 - sm_k * 28)))
+            _draw_radial_glow(draw, fsx, fsy - 16 * zoom, 78.0 * zoom * flk, (255, 106, 24), 175)
+            draw.polygon([(fsx - 24 * zoom, fsy + 8 * zoom), (fsx, fsy - 64 * zoom * flk), (fsx + 24 * zoom, fsy + 8 * zoom)], fill=(255, 86, 18, 246))
+            draw.polygon([(fsx - 13 * zoom, fsy + 6 * zoom), (fsx, fsy - 42 * zoom * flk), (fsx + 13 * zoom, fsy + 6 * zoom)], fill=(255, 224, 86, 252))
+        # Flaming arrow volleys arcing northward from the pirate fleet into the village!
+        for ai in range(6):
+            sx_w = 700.0 + ai * 185.0
+            sy_w = river_center_y(sx_w, meander=meander) - 12.0
+            ex_w = sx_w + (60.0 if ai % 2 == 0 else -55.0)
+            ey_w = sy_w - 390.0 - (ai % 3) * 75.0
+            pts = []
+            for st in range(9):
+                u = st / 8.0
+                px_a = sx_w + (ex_w - sx_w) * u
+                py_a = sy_w + (ey_w - sy_w) * u - 145.0 * math.sin(u * math.pi)
+                pts.append(to_screen(px_a, py_a))
+            draw.line(pts, fill=(255, 148, 42, 165), width=max(1, int(2.6 * zoom)))
+            tip_u = (0.35 + (t_s * 0.85 + ai * 0.19) % 0.60)
+            tx_a = sx_w + (ex_w - sx_w) * tip_u
+            ty_a = sy_w + (ey_w - sy_w) * tip_u - 145.0 * math.sin(tip_u * math.pi)
+            tsx, tsy = to_screen(tx_a, ty_a)
+            _draw_radial_glow(draw, tsx, tsy, 22.0 * zoom, (255, 136, 32), 205)
+            draw.ellipse((tsx - 5 * zoom, tsy - 5 * zoom, tsx + 5 * zoom, tsy + 5 * zoom), fill=(255, 244, 152, 252))
+        return True
+
+    if is_smog:
+        # Heavy amber-ochre Industrial smog haze + dark factory smoke banks + glowing streetlamps + acid rain!
+        draw.rectangle((0, 0, w, h), fill=(116, 86, 36, int(92 * max(0.75, f))))
+        for ci in range(10):
+            cx_s = ((ci * 185 * sc_w + t_s * (32 + (ci % 3) * 12) * sc_w) % (w + 260 * sc_w)) - 130 * sc_w
+            cy_s = (160 + (ci % 5) * 215) * sc_w + math.sin(t_s * 0.8 + ci) * 18 * sc_w
+            cr_x = (175 + (ci % 3) * 55) * sc_w
+            cr_y = (78 + (ci % 2) * 28) * sc_w
+            draw.ellipse((cx_s - cr_x, cy_s - cr_y, cx_s + cr_x, cy_s + cr_y), fill=(48, 42, 34, int(96 * max(0.7, f))))
+        # Warm glowing gas streetlamps piercing through the thick smog
+        for lx_w, ly_w in ((920, 1020), (1480, 1020), (880, 1340), (1520, 1340), (1200, 1200), (1050, 1620), (1350, 1620)):
+            lsx, lsy = to_screen(lx_w, ly_w)
+            _draw_radial_glow(draw, lsx, lsy, 84.0 * zoom, (255, 194, 76), 132)
+            draw.ellipse((lsx - 5 * zoom, lsy - 5 * zoom, lsx + 5 * zoom, lsy + 5 * zoom), fill=(255, 244, 186, 240))
+        # Yellow-grey acid rain drizzle
+        for ri in range(44):
+            rx_a = ((ri * 163 * sc_w + t_s * 340 * sc_w) % (w + 100 * sc_w)) - 50 * sc_w
+            ry_a = ((ri * 223 * sc_w + t_s * 1040 * sc_w) % (h + 100 * sc_w)) - 50 * sc_w
+            draw.line((rx_a, ry_a, rx_a - 16 * sc_w, ry_a + 38 * sc_w), fill=(214, 206, 124, 135), width=max(1, int(1.9 * sc_w)))
+        return True
+
+    if is_superstorm:
+        # Dark bruised indigo superstorm sky + branching white-cyan lightning bolts + torrential wind rain!
+        draw.rectangle((0, 0, w, h), fill=(18, 30, 56, int(112 * max(0.75, f))))
+        draw.rectangle((0, 0, w, int(h * 0.30)), fill=(12, 18, 34, int(105 * max(0.75, f))))
+        # 2 dramatic jagged branching lightning bolts with wide electric flash glow!
+        bolt_specs = [
+            (w * 0.29, h * 0.08, h * 0.56, 1.0),
+            (w * 0.72, h * 0.10, h * 0.50, -1.0),
+        ]
+        for bi, (bx0, by0, by1, side_b) in enumerate(bolt_specs):
+            # Subtle flash pulse in video while always crisp & striking on still frames
+            flash_k = 0.72 + 0.28 * abs(math.sin(t_s * 5.2 + bi * 1.9))
+            pts = [(bx0, by0)]
+            segs = 8
+            cur_x = bx0
+            for si in range(1, segs + 1):
+                u = si / float(segs)
+                cur_x += side_b * (28.0 if si % 2 == 1 else -22.0) * sc_w + math.sin(si * 2.3 + bi) * 14.0 * sc_w
+                pts.append((cur_x, by0 + (by1 - by0) * u))
+            _draw_radial_glow(draw, pts[0][0], pts[0][1] + 20 * sc_w, 165.0 * sc_w, (148, 224, 255), int(118 * flash_k))
+            _draw_radial_glow(draw, pts[-1][0], pts[-1][1], 115.0 * sc_w, (176, 236, 255), int(142 * flash_k))
+            draw.line(pts, fill=(96, 198, 255, int(138 * flash_k)), width=max(4, int(14 * sc_w)))
+            draw.line(pts, fill=(214, 246, 255, int(230 * flash_k)), width=max(2, int(6 * sc_w)))
+            draw.line(pts, fill=(255, 255, 255, 255), width=max(1, int(2.6 * sc_w)))
+            # Side fork branch
+            mid_p = pts[4]
+            fork = [mid_p, (mid_p[0] - side_b * 46 * sc_w, mid_p[1] + 54 * sc_w), (mid_p[0] - side_b * 76 * sc_w, mid_p[1] + 118 * sc_w)]
+            draw.line(fork, fill=(138, 222, 255, int(185 * flash_k)), width=max(2, int(4.5 * sc_w)))
+            draw.line(fork, fill=(255, 255, 255, 240), width=max(1, int(1.8 * sc_w)))
+        # Torrential diagonal rain sheets
+        for s_i in range(72):
+            srx = ((s_i * 149 * sc_w + t_s * 960 * sc_w) % (w + 180 * sc_w)) - 90 * sc_w
+            sry = ((s_i * 199 * sc_w + t_s * 1640 * sc_w) % (h + 180 * sc_w)) - 90 * sc_w
+            draw.line((srx, sry, srx - 38 * sc_w, sry + 68 * sc_w), fill=(208, 238, 255, 178), width=max(1, int(2.4 * sc_w)))
+        return True
+
+    if is_emp:
+        # Deep midnight power-loss wash contrasting with crackling blue-violet EMP arcs & red emergency beacons!
+        draw.rectangle((0, 0, w, h), fill=(8, 10, 26, int(134 * max(0.8, f))))
+        # Subtle digital static glitch bars
+        for gi in range(6):
+            gy = int(((gi * 217 + t_s * 180) % (h - 240)) + 160)
+            gh = max(2, int((4 + (gi % 3) * 3) * sc_w))
+            draw.rectangle((0, gy, w, gy + gh), fill=(72, 224, 255, 42) if gi % 2 == 0 else (238, 66, 224, 36))
+        # Crackling blue-violet electric EMP arcs leaping between cyber towers & plaza!
+        arc_pairs = [
+            ((780, 960), (1200, 1180)),
+            ((1200, 1180), (1610, 990)),
+            ((860, 1460), (1200, 1180)),
+            ((1200, 1180), (1540, 1490)),
+            ((940, 1680), (1460, 1660)),
+        ]
+        for ai, (p0_w, p1_w) in enumerate(arc_pairs):
+            x0_s, y0_s = to_screen(p0_w[0], p0_w[1])
+            x1_s, y1_s = to_screen(p1_w[0], p1_w[1])
+            pts = []
+            for st in range(8):
+                u = st / 7.0
+                jit = 0.0 if st in (0, 7) else math.sin(st * 3.1 + ai * 1.7 + t_s * 16.0) * 26.0 * sc_w
+                pts.append((x0_s + (x1_s - x0_s) * u + jit * 0.55, y0_s + (y1_s - y0_s) * u + jit))
+            draw.line(pts, fill=(134, 78, 255, 168), width=max(3, int(9 * sc_w)))
+            draw.line(pts, fill=(92, 240, 255, 240), width=max(2, int(3.8 * sc_w)))
+            draw.line(pts, fill=(246, 252, 255, 252), width=max(1, int(1.6 * sc_w)))
+        # Pulsing red emergency beacons across darkened districts
+        pulse_r = 0.68 + 0.32 * math.sin(t_s * 7.5)
+        for rx_w, ry_w in ((880, 1020), (1520, 1040), (1200, 1180), (940, 1440), (1460, 1450), (1200, 1690)):
+            rsx, rsy = to_screen(rx_w, ry_w)
+            _draw_radial_glow(draw, rsx, rsy, 54.0 * zoom * pulse_r, (255, 42, 54), 178)
+            draw.ellipse((rsx - 6 * zoom, rsy - 6 * zoom, rsx + 6 * zoom, rsy + 6 * zoom), fill=(255, 132, 132, 250))
+        return True
+
+    if is_drought:
+        # Blazing scorched golden heatwave wash + bright sun flare at top + shimmering waves + cyan solar-shield domes!
+        draw.rectangle((0, 0, w, h), fill=(224, 132, 28, int(68 * max(0.75, f))))
+        _draw_radial_glow(draw, w * 0.5, h * 0.14, w * 0.58, (255, 224, 108), 112)
+        # 3 translucent glowing cyan solar-shield energy domes protecting central Solarpunk districts!
+        for dx_w, dy_w, dr_w in ((1200.0, 1200.0, 225.0), (885.0, 1310.0, 145.0), (1515.0, 1310.0, 145.0)):
+            dsx, dsy = to_screen(dx_w, dy_w)
+            rr = dr_w * zoom
+            draw.ellipse((dsx - rr, dsy - rr * 0.68, dsx + rr, dsy + rr * 0.54), fill=(72, 232, 246, 48), outline=(146, 250, 255, 218), width=max(2, int(3.2 * zoom)))
+            draw.arc((dsx - rr * 0.82, dsy - rr * 0.56, dsx + rr * 0.82, dsy + rr * 0.42), 205, 335, fill=(232, 255, 255, 195), width=max(1, int(2.4 * zoom)))
+        # Horizontal wavy heat shimmer bands across dry sandbars & valley
+        for hi in range(10):
+            hy_s = (340 + hi * 135) * sc_w
+            pts = [
+                (x_i * (w / 10.0), hy_s + math.sin(x_i * 1.1 + t_s * 3.8 + hi) * 5.0 * sc_w)
+                for x_i in range(11)
+            ]
+            draw.line(pts, fill=(255, 242, 186, 72), width=max(1, int(2.4 * sc_w)))
+        return True
+
+    if is_aurora:
+        # Vivid pulsing magenta / emerald / cyan Coronal Solar Flare aurora ribbons sweeping across sky & upper city!
+        draw.rectangle((0, 0, w, h), fill=(18, 16, 46, int(62 * max(0.75, f))))
+        ribbons = [
+            (0.14, (62, 255, 178), 124, 58.0),
+            (0.22, (238, 72, 236), 116, 66.0),
+            (0.30, (78, 228, 255), 108, 52.0),
+            (0.39, (92, 255, 198), 82, 44.0),
+        ]
+        for r_idx, (yf, rgb, alpha_r, amp_r) in enumerate(ribbons):
+            top_pts = []
+            bot_pts = []
+            for st in range(17):
+                u = st / 16.0
+                xp = u * w
+                wave = math.sin(u * 4.4 + t_s * 1.15 + r_idx * 1.3) * amp_r * sc_w
+                wave2 = math.cos(u * 7.2 - t_s * 0.8 + r_idx) * (amp_r * 0.35) * sc_w
+                yc = h * yf + wave + wave2
+                thick = (54.0 + 24.0 * math.sin(u * math.pi)) * sc_w
+                top_pts.append((xp, yc - thick * 0.5))
+                bot_pts.append((xp, yc + thick * 0.5))
+            draw.polygon(top_pts + list(reversed(bot_pts)), fill=(*rgb, alpha_r))
+            draw.line(top_pts, fill=(min(255, rgb[0] + 60), min(255, rgb[1] + 60), min(255, rgb[2] + 60), min(255, alpha_r + 75)), width=max(2, int(3.2 * sc_w)))
+        # Sparkling ionized solar-flare motes
+        for m_i in range(34):
+            mx = ((m_i * 181 * sc_w + t_s * 34 * sc_w) % w)
+            my = ((m_i * 127 * sc_w + math.sin(t_s * 2.0 + m_i) * 18 * sc_w) % (h * 0.62))
+            mr = (2.2 + (m_i % 3) * 1.1) * sc_w
+            mcol = (128, 255, 214, 215) if m_i % 3 == 0 else ((255, 138, 246, 205) if m_i % 3 == 1 else (156, 242, 255, 215))
+            draw.ellipse((mx - mr, my - mr, mx + mr, my + mr), fill=mcol)
+        return True
+
+    if season_name == "Earth" and day == 1:
+        # Crisp cold snowy winter valley atmosphere with gentle drifting snowflakes (before Day 2 fire melts a patch!)
+        draw.rectangle((0, 0, w, h), fill=(18, 34, 68, 42))
+        for s_i in range(34):
+            sx_f = ((s_i * 179 * sc_w + t_s * 42 * sc_w + math.sin(t_s * 1.4 + s_i) * 10 * sc_w) % (w + 24)) - 12
+            sy_f = ((s_i * 233 * sc_w + t_s * (68 + (s_i % 4) * 18) * sc_w) % (h + 24)) - 12
+            fr = (1.8 + (s_i % 3) * 0.9) * sc_w
+            draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(246, 252, 255, 198))
+        return True
+
+    if dl:
+        # Generic fallback for any custom future crisis label
+        draw.rectangle((0, 0, w, h), fill=(235, 86, 42, int(48 * max(0.7, f))))
+        for s_i in range(36):
+            sx_l = ((s_i * 197 * sc_w + t_s * 920 * sc_w) % (w + 180 * sc_w)) - 90 * sc_w
+            sy_l = ((s_i * 263 * sc_w + t_s * 1380 * sc_w) % (h + 180 * sc_w)) - 90 * sc_w
+            draw.line((sx_l, sy_l, sx_l - 34 * sc_w, sy_l + 60 * sc_w), fill=(255, 196, 86, int(175 * max(0.65, f))), width=max(1, int(2.6 * sc_w)))
+        return True
+
+    return False
+
+
+def _draw_faction_battle_scene(
+    draw: ImageDraw.ImageDraw,
+    to_screen: Any,
+    zoom: float,
+    battle: dict[str, Any],
+    t_s: float = 1.0,
+    font_pill: Any = None,
+) -> None:
+    """Draws a dramatic old-era Kings Clash / group battle right in the south-central valley avenue:
+    Crown Guard (Crimson/Gold) vs Iron Vanguard (Royal Blue/Silver) with shields, spears, banners, arrows & clash sparks."""
+    cx_w, cy_w = float(PLAZA_X), float(PLAZA_Y + 260.0)
+    csx, csy = to_screen(cx_w, cy_w)
+
+    # Kicked-up dusty battlefield footprint so the two clashing armies pop cleanly over city streets
+    rx_b, ry_b = 205.0 * zoom, 78.0 * zoom
+    draw.ellipse((csx - rx_b, csy - ry_b, csx + rx_b, csy + ry_b), fill=(92, 74, 52, 148), outline=(44, 30, 18, 165), width=max(1, int(2.5 * zoom)))
+    for d_i in range(6):
+        dx_p = csx + (d_i - 2.5) * 44.0 * zoom + math.sin(t_s * 2.8 + d_i) * 8.0 * zoom
+        dy_p = csy + (24.0 if d_i % 2 == 0 else -16.0) * zoom
+        dr_p = (22.0 + (d_i % 3) * 8.0) * zoom
+        draw.ellipse((dx_p - dr_p, dy_p - dr_p * 0.56, dx_p + dr_p, dy_p + dr_p * 0.56), fill=(212, 192, 158, 92))
+
+    # Tall waving faction war banners behind each army
+    wave_l = math.sin(t_s * 6.5) * 6.0 * zoom
+    wave_r = math.sin(t_s * 6.5 + 1.6) * 6.0 * zoom
+    # Left banner: Crown Guard (Crimson & Gold)
+    blx, bly = csx - 148.0 * zoom, csy - 14.0 * zoom
+    draw.line((blx, bly + 14 * zoom, blx, bly - 72 * zoom), fill=(62, 40, 22), width=max(2, int(3.2 * zoom)))
+    draw.polygon(
+        [(blx, bly - 70 * zoom), (blx - 46 * zoom, bly - 58 * zoom + wave_l), (blx - 36 * zoom, bly - 48 * zoom + wave_l * 0.5), (blx - 48 * zoom, bly - 38 * zoom + wave_l), (blx, bly - 36 * zoom)],
+        fill=(198, 28, 38), outline=(255, 206, 56), width=max(1, int(2.0 * zoom)),
+    )
+    # Right banner: Iron Vanguard (Royal Blue & Silver)
+    brx, bry = csx + 148.0 * zoom, csy - 14.0 * zoom
+    draw.line((brx, bry + 14 * zoom, brx, bry - 72 * zoom), fill=(52, 58, 68), width=max(2, int(3.2 * zoom)))
+    draw.polygon(
+        [(brx, bry - 70 * zoom), (brx + 46 * zoom, bry - 58 * zoom + wave_r), (brx + 36 * zoom, bry - 48 * zoom + wave_r * 0.5), (brx + 48 * zoom, bry - 38 * zoom + wave_r), (brx, bry - 36 * zoom)],
+        fill=(34, 96, 212), outline=(226, 236, 248), width=max(1, int(2.0 * zoom)),
+    )
+
+    def _draw_mini_warrior(wx: float, wy: float, side: int, is_king: bool = False, phase: float = 0.0) -> None:
+        sc = zoom * (1.38 if is_king else 0.96)
+        lunge = math.sin(t_s * 8.5 + phase) * (3.5 * sc) * side
+        wx += lunge
+        tunic = (204, 34, 42) if side > 0 else (38, 102, 214)
+        trim = (255, 208, 62) if side > 0 else (218, 230, 244)
+        if is_king:
+            _draw_radial_glow(draw, wx, wy - 12 * sc, 28.0 * sc, trim, 155)
+        # Shadow
+        draw.ellipse((wx - 9 * sc, wy - 2 * sc, wx + 9 * sc, wy + 5 * sc), fill=(18, 14, 10, 118))
+        # Armored torso / cloak
+        draw.rounded_rectangle((wx - 7 * sc, wy - 19 * sc, wx + 7 * sc, wy), radius=max(2, int(3 * sc)), fill=tunic, outline=_CHIBI_OUTLINE, width=max(1, int(1.6 * sc)))
+        # Helmeted head
+        draw.ellipse((wx - 6.2 * sc, wy - 30 * sc, wx + 6.2 * sc, wy - 18 * sc), fill=(242, 208, 174), outline=_CHIBI_OUTLINE, width=max(1, int(1.4 * sc)))
+        draw.chord((wx - 6.8 * sc, wy - 32 * sc, wx + 6.8 * sc, wy - 20 * sc), 180, 360, fill=(138, 146, 158) if not is_king else trim, outline=_CHIBI_OUTLINE, width=1)
+        if is_king:
+            # Tiny 3-point battle crown
+            draw.polygon([(wx - 6 * sc, wy - 31 * sc), (wx - 5 * sc, wy - 38 * sc), (wx - 1.5 * sc, wy - 33 * sc), (wx, wy - 40 * sc), (wx + 1.5 * sc, wy - 33 * sc), (wx + 5 * sc, wy - 38 * sc), (wx + 6 * sc, wy - 31 * sc)], fill=(255, 214, 62), outline=(38, 24, 8), width=1)
+        # Raised spear / sword thrusting inward
+        sw_ang = math.sin(t_s * 11.0 + phase) * 5.0 * sc
+        draw.line((wx + side * 4 * sc, wy - 14 * sc, wx + side * (24 if is_king else 20) * sc, wy - 26 * sc + sw_ang), fill=(238, 244, 252), width=max(2, int(2.6 * sc)))
+        # Round / kite battle shield
+        sh_x = wx + side * 7 * sc
+        sh_y = wy - 10 * sc
+        draw.ellipse((sh_x - 5.5 * sc, sh_y - 7 * sc, sh_x + 5.5 * sc, sh_y + 7 * sc), fill=tunic, outline=trim, width=max(1, int(2.0 * sc)))
+
+    # 8 supporting Crown Guard warriors (left) & 8 Iron Vanguard warriors (right)
+    left_offsets = [
+        (-112, -26), (-86, -34), (-56, -24), (-118, 6), (-84, 10), (-54, 18), (-102, 34), (-64, 38),
+    ]
+    right_offsets = [
+        (112, -26), (86, -34), (56, -24), (118, 6), (84, 10), (54, 18), (102, 34), (64, 38),
+    ]
+    for i, (ox, oy) in enumerate(left_offsets):
+        _draw_mini_warrior(csx + ox * zoom, csy + oy * zoom, side=1, is_king=False, phase=i * 0.9)
+    for i, (ox, oy) in enumerate(right_offsets):
+        _draw_mini_warrior(csx + ox * zoom, csy + oy * zoom, side=-1, is_king=False, phase=i * 0.9 + 1.4)
+
+    # Center headline duel: King #1 vs Challenger #2!
+    _draw_mini_warrior(csx - 24.0 * zoom, csy + 4.0 * zoom, side=1, is_king=True, phase=0.2)
+    _draw_mini_warrior(csx + 24.0 * zoom, csy + 4.0 * zoom, side=-1, is_king=True, phase=1.8)
+
+    # Fallen warrior shields resting near losing faction side
+    lose_side = 1 if str(battle.get("loser_faction") or "") == "Iron Vanguard" else -1
+    lose_col = (38, 102, 214) if lose_side > 0 else (204, 34, 42)
+    for fi, (fox, foy) in enumerate(((72, 48), (106, 44), (132, 26))):
+        fx_s = csx + lose_side * fox * zoom
+        fy_s = csy + foy * zoom
+        draw.ellipse((fx_s - 8 * zoom, fy_s - 4 * zoom, fx_s + 8 * zoom, fy_s + 4 * zoom), fill=lose_col, outline=(228, 224, 210), width=1)
+
+    # Bright golden crossed-blade spark burst directly between the two kings!
+    sp_x, sp_y = csx, csy - 26.0 * zoom
+    sp_p = 0.80 + 0.25 * math.sin(t_s * 18.0)
+    _draw_radial_glow(draw, sp_x, sp_y, 38.0 * zoom * sp_p, (255, 224, 88), 220)
+    for k in range(8):
+        ang = k * (math.pi / 4.0) + t_s * 2.2
+        r_len = (16.0 if k % 2 == 0 else 10.0) * zoom * sp_p
+        draw.line((sp_x, sp_y, sp_x + math.cos(ang) * r_len, sp_y + math.sin(ang) * r_len), fill=(255, 250, 206, 252), width=max(1, int(2.4 * zoom)))
+
+    # 3 arcing volley arrows soaring between the armies
+    for ai, (x_a, x_b, peak_h) in enumerate(((-135, 118, 92), (128, -108, 108), (-96, 136, 76))):
+        pts = []
+        for st in range(9):
+            u = st / 8.0
+            px_a = csx + (x_a + (x_b - x_a) * u) * zoom
+            py_a = csy - 18 * zoom - peak_h * math.sin(u * math.pi) * zoom
+            pts.append((px_a, py_a))
+        draw.line(pts, fill=(255, 240, 200, 155), width=max(1, int(1.8 * zoom)))
+
+    # Compact duel caption pill directly below battlefield
+    if font_pill is not None:
+        ka = str(battle.get("king_a") or "King")[:10]
+        kb = str(battle.get("king_b") or "Rival")[:10]
+        fc = int(battle.get("fallen_count", 0))
+        lbl = f"{ka} vs {kb} • {fc} FELL"
+        tw_p, th_p = _measure_text(draw, lbl, font_pill)
+        pw_p = tw_p + 20.0
+        py_c = csy + ry_b + 14.0 * zoom
+        draw.rounded_rectangle((csx - pw_p * 0.5, py_c - 12, csx + pw_p * 0.5, py_c + 12), radius=9, fill=(78, 16, 20, 232), outline=(255, 208, 68, 245), width=2)
+        draw.text((csx, py_c), lbl, fill=(255, 246, 214), font=font_pill, anchor="mm")
+
+
 def save_day1_snapshot(
     world: Image.Image,
     state: dict[str, Any],
@@ -4403,6 +5871,7 @@ def save_timelapse_keyframe(
     season = int(plan.get("season", state.get("season", 1)))
     season_name = str(plan.get("season_name") or state.get("season_name") or "Earth")
     day = int(plan.get("day", state.get("day", 1)))
+    season_len = int(plan.get("season_length") or state.get("season_length") or (70 if season == 1 else (35 if season == 2 else 49)))
     year_lbl = str(plan.get("year_label") or "")
 
     zoom = 1.02 if not has_huts else 0.88
@@ -4417,13 +5886,12 @@ def save_timelapse_keyframe(
     sy_s = kh / vh
 
     if has_huts:
-        c_era = _canonical_era(era)
         for c in sorted((state.get("citizens") or {}).values(), key=lambda item: float(item["y"])):
             if dynamic_citizen_ids is not None and int(c["id"]) not in dynamic_citizen_ids:
                 continue
             bx, by = float(c["x"]), float(c["y"])
             if x0 - 120 <= bx <= x0 + vw + 120 and y0 - 120 <= by <= y0 + vh + 120:
-                sp = _make_building_sprite(int(c.get("building_level", 1)), str(c.get("status") or "active"), pal, c_era)
+                sp = _make_building_sprite(int(c.get("building_level", 1)), str(c.get("status") or "active"), pal, era)
                 es = sx_s
                 sw, sh = max(6, int(round(SPRITE_W * es))), max(6, int(round(SPRITE_H * es)))
                 scaled = sp.resize((sw, sh), Image.Resampling.BILINEAR)
@@ -4449,7 +5917,7 @@ def save_timelapse_keyframe(
     draw.rounded_rectangle((22, 38, kw - 22, 114), radius=16, fill=(14, 18, 24, 224), outline=(*accent, 230), width=2)
     f_hi = fonts.get("timelapse_title") or _load_font(20)
     f_lo = fonts.get("timelapse_sub") or _load_font(14)
-    draw.text((kw // 2, 64), f"S{season} {season_name.upper()}  •  DAY {day}/49", fill=(255, 250, 236), font=f_hi, anchor="mm")
+    draw.text((kw // 2, 64), f"S{season} {season_name.upper()}  •  DAY {day}/{season_len}", fill=(255, 250, 236), font=f_hi, anchor="mm")
     draw.text((kw // 2, 92), f"{year_lbl}  •  {era.upper()}  •  POP {int(plan.get('total_population', len(walkers)))}", fill=accent, font=f_lo, anchor="mm")
 
     tmp_p = safe_p.with_suffix(".tmp.png")
@@ -4542,6 +6010,7 @@ def render_episode(
     season = int(plan.get("season", state.get("season", 1)))
     season_name = str(plan.get("season_name") or state.get("season_name") or "Earth")
     day = int(plan.get("day", state.get("day", 1)))
+    season_len = int(plan.get("season_length") or state.get("season_length") or (70 if season == 1 else (35 if season == 2 else 49)))
     era = str(plan.get("era") or state.get("era") or "Cave Era")
     c_era = _canonical_era(era)
     era_index = int(plan.get("era_index", state.get("era_index", max(0, (day - 1) // 7))))
@@ -4557,7 +6026,9 @@ def render_episode(
     is_ice_warning = bool(plan.get("is_ice_age_warning"))
     is_flood_warning = bool(plan.get("is_flood_warning"))
     is_plague = bool(plan.get("is_plague_crisis"))
-    is_finale = bool(plan.get("is_season_finale"))
+    is_solar_flare = bool(plan.get("is_solar_flare"))
+    is_finale = bool(plan.get("is_season_finale")) or (day >= season_len)
+    battle = plan.get("battle") if isinstance(plan.get("battle"), dict) else None
     has_river_boats = (day >= 10) or ("river_boats" in unlocked)
 
     pal = _resolve_world_palette(era, season_name, era_index)
@@ -4640,8 +6111,9 @@ def render_episode(
     sprite_cache: dict[tuple[int, str], Image.Image] = {}
     if has_huts:
         for lvl in (1, 2, 3, 4):
-            sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, c_era, is_frosted=is_ice_age_active)
-        sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, c_era, is_frosted=is_ice_age_active)
+            sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, era, is_frosted=is_ice_age_active)
+        sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, era, is_frosted=is_ice_age_active)
+        sprite_cache[(1, "fallen")] = _make_building_sprite(1, "fallen", pal, era, is_frosted=is_ice_age_active)
 
     dynamic_buildings: list[dict[str, Any]] = []
     building_label_plots: list[tuple[int, str, float, float, bool]] = []
@@ -4679,7 +6151,17 @@ def render_episode(
                 "up_t": up_t,
             })
 
-    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/49, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
+    rprof = _river_profile(
+        day=day,
+        raw_era=era,
+        season_name=season_name,
+        disaster_name=disaster_name,
+        is_ice_active=is_ice_age_active,
+    )
+    meander = float(rprof["meander"])
+    is_raider_day = "raider" in disaster_name.lower()
+
+    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/{season_len}, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
     t_bake = time.time()
     placed_trees: list[tuple[float, float, float, int]] = []
     world = bake_world_canvas(
@@ -4687,9 +6169,10 @@ def render_episode(
         dynamic_citizen_ids=dynamic_ids,
         is_ice_age_active=is_ice_age_active,
         out_trees=placed_trees,
+        disaster_name_override=disaster_name,
     )
     bridge_sprite: Image.Image | None = (
-        _make_river_bridge_sprite(pal, c_era)
+        _make_river_bridge_sprite(pal, era)
         if (has_huts and season_name in ("Earth", "Frostpunk Ice Age"))
         else None
     )
@@ -4754,14 +6237,14 @@ def render_episode(
     priority_w_ids = set(all_focus_ids) | set(top3_ids.keys()) | ({gw_id} if gw_id >= 0 else set())
     for c in citizens:
         cid = int(c["id"])
-        if cid in priority_w_ids and cid not in seen_w_ids and c.get("status") != "ruined":
+        if cid in priority_w_ids and cid not in seen_w_ids and str(c.get("status") or "active") == "active":
             walker_source.append(c)
             seen_w_ids.add(cid)
     for c in citizens:
         if len(walker_source) >= 120:
             break
         cid = int(c["id"])
-        if cid not in seen_w_ids and c.get("status") != "ruined":
+        if cid not in seen_w_ids and str(c.get("status") or "active") == "active":
             walker_source.append(c)
             seen_w_ids.add(cid)
 
@@ -4952,7 +6435,7 @@ def render_episode(
 
     # Horizontal river shimmer ripple streaks.
     river_streaks = [
-        (float(80 + i * 74), river_center_y(80 + i * 74) + ((i * 29) % 108 - 54), 34.0 + (i % 4) * 14.0, 18.0 + (i % 3) * 8.0, i * 0.71)
+        (float(80 + i * 74), ((i * 29) % 108 - 54), 34.0 + (i % 4) * 14.0, 18.0 + (i % 3) * 8.0, i * 0.71)
         for i in range(32)
     ]
 
@@ -5031,11 +6514,12 @@ def render_episode(
                         draw.ellipse((csx - crx, csy - cry, csx + crx, csy + cry), fill=(12, 20, 14, 15))
                         draw.ellipse((csx - crx * 0.65, csy - cry * 0.62, csx + crx * 0.65, csy + cry * 0.62), fill=(12, 20, 14, 11))
 
-            # 1. Subtle horizontal animated shimmer/ripple lines on the river (Earth/Ocean/Frostpunk).
-            if season_name not in ("Mars Colony", "Sky Islands") or era_index >= 4:
-                for rx0, ry0, rlen, rspd, rph in river_streaks:
+            # 1. Subtle horizontal animated shimmer/ripple lines on open liquid rivers.
+            if (not rprof["is_frozen"]) and (season_name not in ("Mars Colony", "Moon Base", "Sky Islands") or era_index >= 4):
+                max_off_y = max(14.0, float(rprof["width"]) * 0.55)
+                for rx0, ry_off, rlen, rspd, rph in river_streaks:
                     gx = ((rx0 + t_s * rspd) % (WORLD_SIZE - 120)) + 60.0
-                    gy = river_center_y(gx) + (ry0 - river_center_y(rx0))
+                    gy = river_center_y(gx, meander=meander) + _clamp(ry_off, -max_off_y, max_off_y)
                     if x0 - 90 <= gx <= x1 + 90 and y0 - 40 <= gy <= y1 + 40:
                         shimmer = 0.45 + 0.55 * math.sin(t_s * 3.4 + rph)
                         sx, sy = to_screen(gx, gy)
@@ -5044,34 +6528,26 @@ def render_episode(
                         draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
                         draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
 
-            # 1b. Animated wooden Bronze Age river sailboats (Day 10+ `river_boats` unlock!) — drawn UNDER the bridge!
-            if has_river_boats and season_name == "Earth":
-                for b_idx in range(3):
+            # 1b. Animated era-authentic watercraft (or 5 Sea Raider warships on Day 35) — drawn strictly UNDER the bridge!
+            if season_name == "Earth" and (not rprof["is_frozen"]) and (has_river_boats or is_raider_day):
+                boat_count = 5 if is_raider_day else 3
+                for b_idx in range(boat_count):
                     dir_b = 1 if b_idx % 2 == 0 else -1
-                    bx_w = ((420.0 + b_idx * 740.0 + dir_b * t_s * (46.0 + b_idx * 10.0)) % (WORLD_SIZE - 260)) + 130.0
-                    by_w = river_center_y(bx_w) + (-18.0 if b_idx == 0 else (16.0 if b_idx == 1 else -4.0))
+                    bx_w = ((340.0 + b_idx * (420.0 if is_raider_day else 740.0) + dir_b * t_s * (46.0 + b_idx * 9.0)) % (WORLD_SIZE - 260)) + 130.0
+                    by_w = river_center_y(bx_w, meander=meander) + (-18.0, 16.0, -4.0, 14.0, -14.0)[b_idx % 5]
                     if x0 - 110 <= bx_w <= x1 + 110 and y0 - 80 <= by_w <= y1 + 80:
                         bsx, bsy = to_screen(bx_w, by_w)
-                        bob_b = math.sin(t_s * 3.8 + b_idx * 2.1) * 2.2 * zoom
-                        bsy += bob_b
-                        # Subtle shadow darkening as the boat glides under the river bridge shadow apron
+                        bsy += math.sin(t_s * 3.8 + b_idx * 2.1) * 2.2 * zoom
                         in_br_shadow = has_huts and abs(bx_w - PLAZA_X) < 78.0
-                        shade_b = 0.68 if in_br_shadow else 1.0
-                        hull_col = (int(128 * shade_b), int(80 * shade_b), int(40 * shade_b))
-                        sail_col = (int(248 * shade_b), int(238 * shade_b), int(210 * shade_b))
-                        # Soft water shadow under hull + trailing white wake
-                        draw.ellipse((bsx - 24 * zoom, bsy + 3 * zoom, bsx + 24 * zoom, bsy + 12 * zoom), fill=(12, 34, 48, 86))
-                        draw.line((bsx - dir_b * 26 * zoom, bsy + 5 * zoom, bsx - dir_b * 62 * zoom, bsy + 9 * zoom), fill=(228, 248, 255, int(130 * shade_b)), width=max(2, int(2.2 * zoom)))
-                        # Wooden hull
-                        hw_b, hh_b = 26.0 * zoom, 8.5 * zoom
-                        draw.polygon([(bsx - hw_b, bsy), (bsx + hw_b, bsy), (bsx + hw_b * 0.72, bsy + hh_b), (bsx - hw_b * 0.72, bsy + hh_b)], fill=hull_col, outline=_CHIBI_OUTLINE, width=2)
-                        # Mast + billowed cream triangular sail
-                        draw.line((bsx, bsy, bsx, bsy - 36 * zoom), fill=(84, 52, 26), width=max(2, int(3.0 * zoom)))
-                        draw.polygon([(bsx, bsy - 34 * zoom), (bsx + dir_b * 24 * zoom, bsy - 10 * zoom), (bsx, bsy - 7 * zoom)], fill=sail_col, outline=(86, 68, 44), width=2)
+                        _draw_era_boat(
+                            draw, bsx, bsy, zoom, dir_b, raw_era=era,
+                            shade_b=(0.68 if in_br_shadow else 1.0),
+                            is_raider=is_raider_day,
+                        )
 
             # 1b-overlay. Composite solid river bridge deck & railings OVER boats/ripples (and UNDER walking citizens!).
             if bridge_sprite is not None:
-                br_wy = river_center_y(PLAZA_X)
+                br_wy = river_center_y(PLAZA_X, meander=meander)
                 if x0 - 120 <= PLAZA_X <= x1 + 120 and y0 - 160 <= br_wy <= y1 + 160:
                     br_sx, br_sy = to_screen(PLAZA_X, br_wy)
                     bw_s = max(8, int(round(bridge_sprite.width * zoom)))
@@ -5167,12 +6643,17 @@ def render_episode(
                         draw.line((sx, sy, sx + blen * math.cos(ang), sy + blen * math.sin(ang)), fill=(252, 244, 224, 240), width=max(3, int(5 * zoom)))
                     draw.ellipse((sx - 5 * zoom, sy - 5 * zoom, sx + 5 * zoom, sy + 5 * zoom), fill=(116, 62, 34))
 
-            # 4b. Day 49 Space Age Finale rocket launch!
-            if is_finale:
+            # 4b. Old-era faction clash / Kings Duel (Days 11, 18, 25, 32 or #WAR vote!).
+            if battle is not None:
+                if x0 - 240 <= PLAZA_X <= x1 + 240 and y0 - 160 <= PLAZA_Y + 260.0 <= y1 + 160:
+                    _draw_faction_battle_scene(draw, to_screen, zoom, battle, t_s=t_s, font_pill=fonts["plot_label"])
+
+            # 4c. Final-week staged Lunar launchpad/gantry/rocket assembly -> Day 70 Blast Off!
+            if day >= season_len - 6:
                 r_wx, r_wy = PLAZA_X + 185.0, PLAZA_Y - 115.0
                 if x0 - 180 <= r_wx <= x1 + 180:
                     rsx, rsy = to_screen(r_wx, r_wy)
-                    _draw_finale_rocket(draw, rsx, rsy, zoom, t_s)
+                    _draw_lunar_rocket_stage(draw, rsx, rsy, zoom, day=day, season_length=season_len, t_s=t_s)
 
             # 5. Unified 2.5D Y-sorted pass: dynamic buildings + foreground occluding houses/trees + citizens + wildlife + tamed dog!
             wp_idx = next((i for i, item in enumerate(waypoints) if item is wp), 0)
@@ -5288,7 +6769,7 @@ def render_episode(
                         inner_ry = ring_ry * 0.68
                         draw.ellipse((sx - inner_rx, sy - inner_ry, sx + inner_rx, sy + inner_ry), outline=(255, 248, 198, int(ra * 0.7)), width=max(2, int(2.5 * zoom)))
 
-                    sp_key = (1, "ruined") if db["status"] == "ruined" else (draw_lvl, "active")
+                    sp_key = (1, "ruined") if db["status"] == "ruined" else ((1, "fallen") if db["status"] == "fallen" else (draw_lvl, "active"))
                     sp = sprite_cache[sp_key]
                     eff_scale = zoom * b_scale
                     sw = max(8, int(round(SPRITE_W * eff_scale)))
@@ -5317,7 +6798,7 @@ def render_episode(
                 if ent_kind == "fg_building":
                     bx_i, by_i, blvl_i, bst_i = payload
                     bsx, bsy = to_screen(bx_i, by_i)
-                    sp_key = (1, "ruined") if bst_i == "ruined" else (blvl_i, "active")
+                    sp_key = (1, "ruined") if bst_i == "ruined" else ((1, "fallen") if bst_i == "fallen" else (blvl_i, "active"))
                     sp = sprite_cache.get(sp_key)
                     if sp is not None:
                         sw = max(8, int(round(SPRITE_W * zoom)))
@@ -5446,9 +6927,9 @@ def render_episode(
                         b_prio = dist_center - (220.0 if is_vip else 0.0)
                         bubble_candidates.append((b_prio, sx, steady_top_y, b_icon, b_pop, zoom))
 
-            # 5b. Subtle cool twilight lighting on Day 1 before fire is discovered (keeps cave mood mysterious!).
-            if not has_fire and season_name == "Earth":
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(14, 24, 52, 68))
+            # 5b. Subtle cool twilight lighting before fire is discovered (Day 1 snow wash is applied in step 7).
+            if (not has_fire) and season_name == "Earth" and day > 1:
+                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(14, 24, 52, 56))
 
             # Evaluate mini RPG Shoutout Card visibility (delays past t > 1.65s on Beat 1 if Day 1 PiP is active).
             wp_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
@@ -5598,58 +7079,27 @@ def render_episode(
                 if _draw_micro_speech_bubble(draw, bsx, btop_y, b_icon, b_pop, bzoom, placed_boxes):
                     bubbles_drawn += 1
 
-            # 7. Weather, crisis, Ice Age frost/snow & empty-cave launch overlays.
-            if is_ice_age_active:
-                # Cool icy-blue/cyan color grade (~22% alpha on Earth Days 6-7) + 56 falling snow particles ALL episode!
-                base_tint_a = 56 if season_name != "Frostpunk Ice Age" else 34
-                if has_disaster and t_s < 6.5:
-                    gust_fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
-                    tint_a = min(72, int(base_tint_a + 18 * gust_fade))
-                else:
-                    gust_fade = 0.0
-                    tint_a = base_tint_a
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(116, 184, 236, tint_a))
-                if gust_fade > 0.01:
-                    streak_col = (228, 248, 255, int(158 * gust_fade))
-                    for s_i in range(28):
-                        sx_l = ((s_i * 197 + int(t_s * 760)) % (OUT_W + 240)) - 120
-                        sy_l = ((s_i * 263 + int(t_s * 1080)) % (OUT_H + 240)) - 120
-                        draw.line((sx_l, sy_l, sx_l - 34, sy_l + 60), fill=streak_col, width=2)
-                for s_i in range(ICE_SNOW_PARTICLE_COUNT):
-                    drift_vx = 92.0 + (s_i % 5) * 24.0
-                    fall_vy = 148.0 + (s_i % 6) * 28.0
-                    sway_x = math.sin(t_s * (1.8 + (s_i % 4) * 0.45) + s_i * 1.13) * (14.0 + (s_i % 3) * 6.0)
-                    sx_f = ((s_i * 193 + t_s * drift_vx + sway_x) % (OUT_W + 48)) - 24.0
-                    sy_f = ((s_i * 229 + t_s * fall_vy) % (OUT_H + 48)) - 24.0
-                    fr = 2.4 + (s_i % 4) * 1.25
-                    halo_r = fr * 1.85
-                    draw.ellipse((sx_f - halo_r, sy_f - halo_r, sx_f + halo_r, sy_f + halo_r), fill=(208, 238, 255, 86))
-                    draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(250, 253, 255, 224 if s_i % 2 == 0 else 192))
-            elif has_disaster and t_s < 6.5:
-                fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
-                dl = disaster_name.lower()
-                is_wet = "storm" in dl or "flood" in dl
-                if is_plague or "plague" in dl:
-                    tint = (84, 128, 62, int(44 * fade))
-                    streak_col = (188, 232, 134, int(145 * fade))
-                elif is_wet:
-                    tint = (116, 188, 248, int(48 * fade))
-                    streak_col = (224, 246, 255, int(172 * fade))
-                else:
-                    tint = (255, 86, 42, int(48 * fade))
-                    streak_col = (255, 196, 86, int(175 * fade))
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=tint)
-                for s_i in range(38):
-                    sx_l = ((s_i * 197 + int(t_s * 980)) % (OUT_W + 240)) - 120
-                    sy_l = ((s_i * 263 + int(t_s * 1450)) % (OUT_H + 240)) - 120
-                    draw.line((sx_l, sy_l, sx_l - 38, sy_l + 68), fill=streak_col, width=3)
-            elif is_flood_warning:
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(32, 92, 146, 30))
-                for s_i in range(34):
-                    sx_r = ((s_i * 191 + int(t_s * 420)) % (OUT_W + 120)) - 60
-                    sy_r = ((s_i * 251 + int(t_s * 1120)) % (OUT_H + 120)) - 60
-                    draw.line((sx_r, sy_r, sx_r - 16, sy_r + 38), fill=(196, 234, 255, 135), width=2)
-            elif is_empty_launch:
+            # 7. Weather, crisis, Ice Age frost/snow, aurora & empty-cave launch overlays.
+            crisis_fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.55, 1.0) if has_disaster else 1.0
+            drew_weather = _draw_disaster_scene(
+                draw,
+                OUT_W,
+                OUT_H,
+                to_screen,
+                zoom,
+                day=day,
+                raw_era=era,
+                season_name=season_name,
+                disaster_name=disaster_name if (has_disaster or is_plague) else "",
+                t_s=t_s,
+                is_ice_warning=is_ice_warning or is_ice_age_active,
+                is_flood_warning=is_flood_warning,
+                is_solar_flare=is_solar_flare,
+                fade=crisis_fade,
+                meander=meander,
+                draw_raider_ships=False,
+            )
+            if is_empty_launch:
                 # Subtle cool moonlight mist bands, drifting wind wisps & glowing twilight fireflies!
                 draw.polygon([(0, 0), (540, 0), (260, 1280), (0, 960)], fill=(142, 184, 242, 14))
                 draw.polygon([(260, 0), (760, 0), (490, 1360), (90, 1180)], fill=(156, 198, 250, 10))
@@ -5670,7 +7120,7 @@ def render_episode(
                     wx_s = ((w_i * 317 + t_s * (155.0 + w_i * 16.0)) % (OUT_W + 320)) - 160
                     wy_s = 440.0 + w_i * 145.0 + math.sin(t_s * 1.5 + w_i) * 20.0
                     draw.line((wx_s, wy_s, wx_s + 125.0, wy_s - 10.0), fill=(208, 226, 248, 44), width=2)
-            elif has_fire and season_name in ("Earth", "Ocean World", "Sky Islands"):
+            elif (not drew_weather) and has_fire and season_name in ("Earth", "Ocean World", "Sky Islands"):
                 # Subtle warm golden-hour diagonal sunbeams + soft gliding valley birds for cinematic depth!
                 beam_shift = math.sin(t_s * 0.25) * 18.0
                 draw.polygon([(0, 0), (420 + beam_shift, 0), (140 + beam_shift, 1220), (0, 880)], fill=(255, 240, 192, 15))
