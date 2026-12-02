@@ -878,7 +878,15 @@ def _draw_pitched_roof(
     draw.polygon([(cx + oh, y0), (cx, y0 - od), peak], fill=col_l, outline=outline)
 
 
-def _draw_tree(draw: ImageDraw.ImageDraw, x: float, y: float, scale: float, pal: dict[str, Any], variant: int) -> None:
+def _draw_tree(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    y: float,
+    scale: float,
+    pal: dict[str, Any],
+    variant: int,
+    is_frosted: bool = False,
+) -> None:
     r = 16 * scale
     draw.ellipse((x - r * 0.2, y - r * 0.2, x + r * 2.1, y + r * 0.9), fill=(18, 28, 16, 62))
     draw.rectangle((x - 3 * scale, y - 10 * scale, x + 3 * scale, y + 3 * scale), fill=(88, 58, 36))
@@ -886,10 +894,18 @@ def _draw_tree(draw: ImageDraw.ImageDraw, x: float, y: float, scale: float, pal:
         for ty, tw, th, col in ((-8, 1.15, 1.35, pal["tree_a"]), (-18, 0.92, 1.25, pal["tree_b"]), (-27, 0.65, 1.10, pal["tree_hi"])):
             by = y + ty * scale
             draw.polygon([(x - r * tw, by), (x + r * tw, by), (x, by - r * th)], fill=col, outline=(22, 42, 22, 110))
+            if is_frosted:
+                draw.polygon(
+                    [(x - r * tw * 0.56, by - r * th * 0.44), (x + r * tw * 0.56, by - r * th * 0.44), (x, by - r * th)],
+                    fill=(242, 250, 255, 222),
+                )
     else:
         draw.ellipse((x - r * 1.05, y - r * 2.0, x + r * 1.05, y - r * 0.15), fill=pal["tree_a"])
         draw.ellipse((x - r * 0.95, y - r * 2.25, x + r * 0.72, y - r * 0.55), fill=pal["tree_b"])
         draw.ellipse((x - r * 0.70, y - r * 2.15, x + r * 0.22, y - r * 1.22), fill=pal["tree_hi"])
+        if is_frosted:
+            draw.ellipse((x - r * 0.88, y - r * 2.22, x + r * 0.74, y - r * 1.26), fill=(240, 249, 255, 218))
+            draw.ellipse((x - r * 0.58, y - r * 2.26, x + r * 0.26, y - r * 1.62), fill=(250, 254, 255, 232))
 
 
 def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: str) -> None:
@@ -1118,11 +1134,13 @@ def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: in
             draw.polygon([(x, y - 122), (x + 22, y - 115), (x, y - 108)], fill=(238, 68, 62))
 
 
-def _make_building_sprite(level: int, status: str, pal: dict[str, Any], era: str) -> Image.Image:
+def _make_building_sprite(level: int, status: str, pal: dict[str, Any], era: str, is_frosted: bool = False) -> Image.Image:
     """Renders a building body onto a reusable transparent RGBA sprite for smooth pop-in scaling."""
     img = Image.new("RGBA", (SPRITE_W, SPRITE_H), (0, 0, 0, 0))
     d = ImageDraw.Draw(img, "RGBA")
     _draw_building_body(d, SPRITE_AX, SPRITE_AY, level, status, pal, era)
+    if is_frosted:
+        _draw_roof_frost(d, SPRITE_AX, SPRITE_AY, level, status, era)
     return img
 
 
@@ -1320,6 +1338,7 @@ def _draw_rocky_cave(
     season_name: str = "Earth",
     is_preserved: bool = False,
     has_fire: bool = False,
+    is_frosted: bool = False,
 ) -> None:
     """Draws the iconic Day 1 starter landmark (Earth rocky cave or seasonal biome hub)."""
     if season_name == "Mars Colony":
@@ -1430,10 +1449,12 @@ def _draw_rocky_cave(
     draw.line((x + 32, y - 66, x + 88, y - 42), fill=(60, 56, 50), width=3)
     draw.line((x - 44, y - 92, x + 12, y - 82), fill=(172, 166, 154), width=3)
 
-    # Mossy turf tufts crowning the top ridge
+    # Mossy turf tufts crowning the top ridge (snow-dusted during Ice Age!)
     for mx, my, mr in ((-52, -92, 19), (-16, -108, 22), (24, -101, 18), (62, -88, 15)):
         draw.ellipse((x + mx - mr, y + my - mr * 0.52, x + mx + mr, y + my + mr * 0.52), fill=(62, 104, 48), outline=(36, 62, 28), width=2)
         draw.ellipse((x + mx - mr * 0.65, y + my - mr * 0.45, x + mx + mr * 0.25, y + my + mr * 0.12), fill=(92, 134, 62))
+        if is_frosted:
+            draw.ellipse((x + mx - mr * 0.92, y + my - mr * 0.54, x + mx + mr * 0.88, y + my + mr * 0.10), fill=(244, 251, 255, 228))
 
     # Recessed dark stone archway mouth (deep cavernous interior!)
     arch_outer = (x - 56, y - 48, x + 56, y + 66)
@@ -1459,8 +1480,10 @@ def _draw_rocky_cave(
         (46, -22, 13, 10, (112, 106, 96)),
     ):
         draw.ellipse((x + bx - rx, y + by - ry, x + bx + rx, y + by + ry), fill=col, outline=(42, 38, 34), width=2)
+        if is_frosted:
+            draw.ellipse((x + bx - rx * 0.78, y + by - ry * 0.92, x + bx + rx * 0.72, y + by - ry * 0.10), fill=(242, 250, 255, 212))
 
-    # Preserved historical heritage border & gold stanchions (Day 7-49 `THE ORIGINAL CAVE`!)
+    # Preserved historical heritage border, gold stanchions & bronze plaque (Day 7-49 `THE ORIGINAL CAVE`!)
     if is_preserved:
         draw.arc((x - 128, y - 18, x + 128, y + 76), 0, 180, fill=(*GOLD_HIGHLIGHT, 230), width=4)
         for ang_d in (18, 52, 90, 128, 162):
@@ -1469,6 +1492,10 @@ def _draw_rocky_cave(
             py = y + 29 + 47 * math.sin(rad)
             draw.rectangle((px - 3, py - 14, px + 3, py + 2), fill=(116, 86, 42), outline=(42, 30, 18), width=1)
             draw.ellipse((px - 4, py - 18, px + 4, py - 10), fill=GOLD_HIGHLIGHT, outline=(62, 44, 16), width=1)
+        # Mounted miniature bronze-and-gold monument plaque at front center pedestal
+        draw.rounded_rectangle((x - 36, y + 54, x + 36, y + 72), radius=5, fill=(44, 34, 22), outline=GOLD_HIGHLIGHT, width=3)
+        draw.line((x - 24, y + 61, x + 24, y + 61), fill=GOLD_HIGHLIGHT, width=2)
+        draw.line((x - 16, y + 66, x + 16, y + 66), fill=(248, 232, 168), width=2)
 
 
 def _draw_landing_pad(draw: ImageDraw.ImageDraw, x: float, y: float, season_name: str, pal: dict[str, Any]) -> None:
@@ -1600,7 +1627,159 @@ def _draw_biome_environment(
             draw.ellipse((ix - rx * 0.86, iy - ry * 0.84, ix + rx * 0.86, iy + ry * 0.84), fill=(116, 176, 82))
 
 
-def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> Image.Image:
+MIN_CAVE_MONUMENT_CLEARANCE = 220.0
+MAX_ROAD_SEG_LEN = 185.0
+
+
+def _is_ice_age_active(
+    day: int,
+    season_name: str,
+    is_ice_warning: bool = False,
+    disaster_name: str = "",
+) -> bool:
+    """Returns True whenever an Ice Age crisis/warning (Days 6-7 Earth) or Frostpunk Ice Age biome is active."""
+    if is_ice_warning or season_name == "Frostpunk Ice Age":
+        return True
+    if season_name == "Earth" and day in (6, 7):
+        return True
+    dl = disaster_name.lower()
+    return any(tok in dl for tok in ("ice", "blizzard", "frost", "freeze"))
+
+
+def _resolve_monument_pos(m: dict[str, Any]) -> tuple[float, float]:
+    """Locks `original_cave` at (CAVE_X, CAVE_Y) and guarantees >=220px clearance for every other monument."""
+    if str(m.get("kind")) == "original_cave":
+        return float(CAVE_X), float(CAVE_Y)
+    mx = float(m.get("x", PLAZA_X))
+    my = float(m.get("y", PLAZA_Y))
+    dx = mx - float(CAVE_X)
+    dy = my - float(CAVE_Y)
+    dist = math.hypot(dx, dy)
+    if dist < MIN_CAVE_MONUMENT_CLEARANCE:
+        push_r = 265.0
+        if dist < 1e-3:
+            return float(CAVE_X), float(CAVE_Y) - push_r
+        scale = push_r / dist
+        return float(CAVE_X) + dx * scale, float(CAVE_Y) + dy * scale
+    return mx, my
+
+
+def _segment_clear_of_hazards(
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    season_name: str,
+) -> bool:
+    """Rejects road connector segments that intrude on the Original Cave or cut across the southern river."""
+    check_river = season_name in ("Earth", "Frostpunk Ice Age")
+    for k in range(1, 6):
+        f = k / 5.0
+        mx = x0 + (x1 - x0) * f
+        my = y0 + (y1 - y0) * f
+        if (mx - CAVE_X) ** 2 + (my - CAVE_Y) ** 2 < 158.0 * 158.0:
+            return False
+        if check_river and abs(my - river_center_y(mx)) < 98.0:
+            return False
+    return True
+
+
+def _draw_local_road_connectors(
+    draw: ImageDraw.ImageDraw,
+    baked_citizens: list[dict[str, Any]],
+    pal: dict[str, Any],
+    season_name: str,
+    max_seg_len: float = MAX_ROAD_SEG_LEN,
+) -> list[tuple[float, float, float, float]]:
+    """Draws clean, short (<=185px) local path connectors strictly underneath all buildings, cave & citizens."""
+    connected_nodes: list[tuple[float, float]] = [
+        (PLAZA_X + 232.0 * math.cos(a * (2.0 * math.pi / 24.0)), PLAZA_Y + 232.0 * math.sin(a * (2.0 * math.pi / 24.0)))
+        for a in range(24)
+    ]
+    ordered = sorted(
+        baked_citizens[:380],
+        key=lambda c: (float(c["x"]) - PLAZA_X) ** 2 + (float(c["y"]) - PLAZA_Y) ** 2,
+    )
+    segments: list[tuple[float, float, float, float]] = []
+    for c in ordered:
+        cx, cy = float(c["x"]), float(c["y"])
+        if math.hypot(cx - PLAZA_X, cy - PLAZA_Y) < 236.0:
+            continue
+        if math.hypot(cx - CAVE_X, cy - CAVE_Y) < 180.0:
+            continue
+        best_target: tuple[float, float] | None = None
+        best_dist = max_seg_len + 0.001
+
+        # 1. Clean short orthogonal tap into N-S or E-W cardinal avenue (only if within max_seg_len!).
+        d_ns = abs(cx - PLAZA_X)
+        if 40.0 < d_ns < best_dist and _segment_clear_of_hazards(cx, cy, float(PLAZA_X), cy, season_name):
+            best_dist = d_ns
+            best_target = (float(PLAZA_X), cy)
+        d_ew = abs(cy - PLAZA_Y)
+        if 40.0 < d_ew < best_dist and _segment_clear_of_hazards(cx, cy, cx, float(PLAZA_Y), season_name):
+            best_dist = d_ew
+            best_target = (cx, float(PLAZA_Y))
+
+        # 2. Shortest direct lane to an adjacent already-connected plaza rim or neighbor plot (<= max_seg_len).
+        for nx, ny in connected_nodes:
+            d_n = math.hypot(cx - nx, cy - ny)
+            if 18.0 < d_n < best_dist and _segment_clear_of_hazards(cx, cy, nx, ny, season_name):
+                best_dist = d_n
+                best_target = (nx, ny)
+
+        if best_target is not None and best_dist <= max_seg_len:
+            segments.append((cx, cy, best_target[0], best_target[1]))
+            connected_nodes.append((cx, cy))
+
+    edge_col = (*pal["road_edge"], 142)
+    fill_col = (*pal["road"], 168)
+    for x0, y0, x1, y1 in segments:
+        draw.line((x0, y0, x1, y1), fill=edge_col, width=14)
+    for x0, y0, x1, y1 in segments:
+        draw.line((x0, y0, x1, y1), fill=fill_col, width=10)
+        draw.ellipse((x0 - 5, y0 - 5, x0 + 5, y0 + 5), fill=fill_col)
+        draw.ellipse((x1 - 5, y1 - 5, x1 + 5, y1 + 5), fill=fill_col)
+    return segments
+
+
+def _draw_roof_frost(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    y: float,
+    level: int,
+    status: str,
+    era: str,
+) -> None:
+    """Adds crisp pale frosted snow highlights on building roofs during Ice Age / Frostpunk episodes."""
+    if status == "ruined":
+        draw.ellipse((x - 16, y - 12, x + 12, y - 4), fill=(238, 248, 255, 200))
+        return
+    c_era = _canonical_era(era)
+    lvl = max(1, min(4, int(level)))
+    snow_hi = (244, 251, 255, 224)
+    snow_sh = (204, 230, 248, 175)
+    if c_era == "Stone Age":
+        if lvl == 1:
+            draw.polygon([(x - 14, y - 16), (x, y - 38), (x + 12, y - 18), (x, y - 12)], fill=snow_hi)
+        elif lvl == 2:
+            draw.polygon([(x - 24, y - 26), (x, y - 48), (x + 22, y - 26), (x, y - 20)], fill=snow_hi)
+            draw.arc((x - 32, y - 24, x + 32, y - 8), 10, 170, fill=snow_sh, width=4)
+        elif lvl == 3:
+            draw.ellipse((x - 28, y - 46, x + 28, y - 26), fill=snow_hi)
+            draw.ellipse((x - 18, y - 50, x + 18, y - 34), fill=(250, 254, 255, 232))
+        else:
+            draw.ellipse((x - 26, y - 54, x + 26, y - 40), fill=snow_hi)
+    else:
+        ry_off = 28 + lvl * 12
+        rw = 18 + lvl * 4
+        draw.ellipse((x - rw, y - ry_off - 8, x + rw, y - ry_off + 6), fill=snow_hi)
+
+
+def bake_world_canvas(
+    state: dict[str, Any],
+    dynamic_citizen_ids: set[int],
+    is_ice_age_active: bool | None = None,
+) -> Image.Image:
     """Pre-bakes the 2400x2400 progressive era & biome world canvas."""
     era = str(state.get("era") or "Cave Era")
     c_era = _canonical_era(era)
@@ -1616,11 +1795,35 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
     has_docks = (era_index >= 1) or ("bronze_docks" in unlocked)
     has_walls = (day >= 11) or ("bronze_walls" in unlocked)
 
+    if is_ice_age_active is None:
+        last_dis = (state.get("disasters") or [{}])[-1] if state.get("disasters") else {}
+        dis_today = str(last_dis.get("name") or "") if int(last_dis.get("day", -1)) == day else ""
+        ice_active = _is_ice_age_active(day, season_name, is_ice_warning=(day == 6 and season_name == "Earth"), disaster_name=dis_today)
+    else:
+        ice_active = bool(is_ice_age_active)
+
     pal = _resolve_world_palette(era, season_name, era_index)
     world = _build_terrain_base(pal, seed=42 + season * 31)
     draw = ImageDraw.Draw(world, "RGBA")
 
     _draw_biome_environment(draw, season_name, era_index, pal, has_huts)
+
+    # Apply subtle cool icy-slate terrain grade (~22%) + frosted white snow patches during Earth Ice Age (Days 6-7).
+    if ice_active and season_name != "Frostpunk Ice Age":
+        arr_w = np.asarray(world, dtype=np.float32)
+        frost_tint = np.array([170.0, 214.0, 240.0], dtype=np.float32)
+        arr_w = np.clip(arr_w * 0.76 + frost_tint * 0.24, 0.0, 255.0).astype(np.uint8)
+        world = Image.fromarray(arr_w, mode="RGB")
+        draw = ImageDraw.Draw(world, "RGBA")
+        frng = random.Random(607 + season * 29 + day)
+        for _ in range(110):
+            fx = frng.uniform(70, WORLD_SIZE - 70)
+            fy = frng.uniform(70, WORLD_SIZE - 70)
+            if abs(fy - river_center_y(fx)) < 96:
+                continue
+            rx_s = frng.uniform(28.0, 92.0)
+            ry_s = rx_s * frng.uniform(0.38, 0.62)
+            draw.ellipse((fx - rx_s, fy - ry_s, fx + rx_s, fy + ry_s), fill=(236, 248, 255, frng.randint(58, 112)))
 
     citizens = list((state.get("citizens") or {}).values())
     if len(citizens) <= 850:
@@ -1650,6 +1853,8 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
 
     if has_huts:
         _draw_roads_and_plaza(draw, pal, c_era)
+        # Draw short capped (<=185px) local lane connectors strictly UNDERNEATH docks, walls, districts, buildings & cave!
+        _draw_local_road_connectors(draw, baked_citizens, pal, season_name)
         if has_docks and season_name == "Earth":
             # Wooden Bronze Age river docks & mooring piers flanking the central bridge
             for side in (-1, 1):
@@ -1689,12 +1894,6 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
             # Flowing turquoise water channel along top of aqueduct
             draw.rectangle((140, aq_y - 48, WORLD_SIZE - 140, aq_y - 36), fill=(244, 240, 228), outline=(112, 106, 94), width=2)
             draw.rectangle((144, aq_y - 45, WORLD_SIZE - 144, aq_y - 39), fill=(58, 188, 216))
-        for c in baked_citizens[:380]:
-            cx, cy = float(c["x"]), float(c["y"])
-            if abs(cx - PLAZA_X) < abs(cy - PLAZA_Y):
-                draw.line((cx, cy, PLAZA_X, cy), fill=(*pal["road"], 172), width=16)
-            else:
-                draw.line((cx, cy, cx, PLAZA_Y), fill=(*pal["road"], 172), width=16)
     else:
         # Days 1-3: wild bare valley with a soft worn dirt clearing outside the cave mouth (NO roads/plaza/huts!).
         if season_name == "Earth":
@@ -1704,8 +1903,8 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
 
     avoid: list[tuple[float, float, float]] = [
         (PLAZA_X, PLAZA_Y, 275.0 if has_huts else 195.0),
-        (CAVE_X, CAVE_Y, 195.0),
-        (PLAZA_X, PLAZA_Y - 305.0, 110.0),
+        (CAVE_X, CAVE_Y, 205.0),
+        (PLAZA_X, PLAZA_Y - 400.0, 115.0),
     ]
     if has_colosseum and season_name == "Earth":
         avoid.append((1585.0, 1345.0, 165.0))
@@ -1713,7 +1912,8 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
         for c in baked_citizens[:420]:
             avoid.append((float(c["x"]), float(c["y"]), 88.0))
     for m in monuments:
-        avoid.append((float(m["x"]), float(m["y"]), 105.0))
+        rmx, rmy = _resolve_monument_pos(m)
+        avoid.append((rmx, rmy, 108.0))
     for d in districts:
         avoid.append((float(d["x"]), float(d["y"]), 155.0))
 
@@ -1722,7 +1922,10 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
 
     if has_huts:
         for c in baked_citizens:
-            _draw_plot_pad(draw, float(c["x"]), float(c["y"]), int(c.get("building_level", 1)), c_era)
+            cx_p, cy_p = float(c["x"]), float(c["y"])
+            if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0:
+                continue
+            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), c_era)
 
     rng = random.Random(2026 + season * 17)
     render_queue: list[tuple[float, str, Any]] = []
@@ -1756,13 +1959,17 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
 
     if has_huts:
         for idx_bc, c in enumerate(baked_citizens):
-            if has_colosseum and season_name == "Earth" and math.hypot(float(c["x"]) - 1585.0, float(c["y"]) - 1345.0) < 140.0:
+            cx_b, cy_b = float(c["x"]), float(c["y"])
+            if math.hypot(cx_b - CAVE_X, cy_b - CAVE_Y) < 180.0:
+                continue
+            if has_colosseum and season_name == "Earth" and math.hypot(cx_b - 1585.0, cy_b - 1345.0) < 140.0:
                 continue
             if int(c["id"]) not in dynamic_citizen_ids:
-                render_queue.append((float(c["y"]), "building", c))
+                render_queue.append((cy_b, "building", c))
             if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") != "ruined" and int(c["id"]) % 3 == 1:
-                cx_w, cy_w = float(c["x"]) + 52.0, float(c["y"]) + 18.0
-                render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
+                cx_w, cy_w = cx_b + 52.0, cy_b + 18.0
+                if math.hypot(cx_w - CAVE_X, cy_w - CAVE_Y) >= 165.0:
+                    render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
         if has_wheel and era_index <= 3:
             render_queue.append((float(PLAZA_Y + 72.0), "cart", (PLAZA_X - 148.0, PLAZA_Y + 72.0, 1)))
             render_queue.append((float(PLAZA_Y + 76.0), "cart", (PLAZA_X + 152.0, PLAZA_Y + 76.0, -1)))
@@ -1781,25 +1988,35 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
                 draw.rounded_rectangle((ax - 5, ay - 12, ax + 5, ay + 6), radius=3, fill=(84, 74, 62))
 
     for m in monuments:
-        render_queue.append((float(m["y"]), "monument", m))
+        rmx, rmy = _resolve_monument_pos(m)
+        m_draw = m if (rmx == float(m.get("x", rmx)) and rmy == float(m.get("y", rmy))) else {**m, "x": rmx, "y": rmy}
+        render_queue.append((rmy, "monument", m_draw))
 
     render_queue.sort(key=lambda item: item[0])
     for _, kind, obj in render_queue:
         if kind == "tree":
-            _draw_tree(draw, obj[0], obj[1], obj[2], pal, obj[3])
+            _draw_tree(draw, obj[0], obj[1], obj[2], pal, obj[3], is_frosted=ice_active)
         elif kind == "mars_rock":
             rx, ry, rsc, rvar = obj
             rw, rh = 14.0 * rsc, 9.5 * rsc
             col_r = (144, 68, 44) if rvar % 2 == 0 else (118, 56, 38)
             draw.ellipse((rx - rw, ry - rh, rx + rw, ry + rh), fill=col_r, outline=(68, 30, 20), width=2)
         elif kind == "cave":
-            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire)
+            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire, is_frosted=ice_active)
         elif kind == "cart":
             _draw_wooden_cart(draw, obj[0], obj[1], facing=obj[2])
         elif kind == "building":
-            _draw_building_body(draw, float(obj["x"]), float(obj["y"]), int(obj.get("building_level", 1)), str(obj.get("status") or "active"), pal, c_era)
+            bx_o, by_o = float(obj["x"]), float(obj["y"])
+            blvl_o = int(obj.get("building_level", 1))
+            bst_o = str(obj.get("status") or "active")
+            _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, c_era)
+            if ice_active:
+                _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, c_era)
         elif kind == "monument":
-            _draw_monument(draw, obj, pal, c_era, season_name=season_name)
+            if str(obj.get("kind")) == "original_cave":
+                _draw_rocky_cave(draw, float(obj["x"]), float(obj["y"]), season_name=season_name, is_preserved=True, has_fire=True, is_frosted=ice_active)
+            else:
+                _draw_monument(draw, obj, pal, c_era, season_name=season_name)
 
     if season_name == "Earth":
         for _ in range(180):
@@ -1807,7 +2024,10 @@ def bake_world_canvas(state: dict[str, Any], dynamic_citizen_ids: set[int]) -> I
             wy = rng.uniform(120, WORLD_SIZE - 120)
             if abs(wy - river_center_y(wx)) < 115 or math.hypot(wx - PLAZA_X, wy - PLAZA_Y) < 255:
                 continue
-            col = rng.choice(((255, 224, 96, 175), (255, 248, 224, 165), (146, 138, 126, 175)))
+            if ice_active:
+                col = rng.choice(((242, 250, 255, 205), (218, 238, 252, 185), (186, 214, 236, 175)))
+            else:
+                col = rng.choice(((255, 224, 96, 175), (255, 248, 224, 165), (146, 138, 126, 175)))
             draw.ellipse((wx - 3, wy - 2, wx + 3, wy + 2), fill=col)
 
     return world
@@ -1830,6 +2050,7 @@ def _build_vignette_overlay() -> Image.Image:
 
 
 def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, float, float, dict[str, Any]]:
+    """Snappy 0.6s cubic ease-in-out camera pan followed by a rock-steady hold with subtle 1% slow zoom."""
     if not waypoints:
         return PLAZA_X, PLAZA_Y, 1.15, {}
     n = len(waypoints)
@@ -1838,23 +2059,26 @@ def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, 
         te = float(wp["t_end"])
         if t_s <= te or idx == n - 1:
             span = max(0.001, te - ts)
-            local = _clamp((t_s - ts) / span, 0.0, 1.0)
-            trans_frac = 0.34
-            if idx > 0 and local < trans_frac:
+            elapsed = _clamp(t_s - ts, 0.0, span)
+            trans_s = min(0.60, span * 0.45) if idx > 0 else 0.0
+            tgt_x = float(wp["target_x"])
+            tgt_y = float(wp["target_y"])
+            tgt_z = float(wp["zoom"])
+            if idx > 0 and elapsed < trans_s:
                 prev = waypoints[idx - 1]
-                e = _ease_in_out_cubic(local / trans_frac)
-                cx = float(prev["target_x"]) + (float(wp["target_x"]) - float(prev["target_x"])) * e
-                cy = float(prev["target_y"]) + (float(wp["target_y"]) - float(prev["target_y"])) * e
-                zm = float(prev["zoom"]) + (float(wp["zoom"]) - float(prev["zoom"])) * e
+                prev_z_end = float(prev["zoom"]) * 1.01
+                e = _ease_in_out_cubic(elapsed / max(0.001, trans_s))
+                cx = float(prev["target_x"]) + (tgt_x - float(prev["target_x"])) * e
+                cy = float(prev["target_y"]) + (tgt_y - float(prev["target_y"])) * e
+                zm = prev_z_end + (tgt_z - prev_z_end) * e
             else:
-                cx = float(wp["target_x"])
-                cy = float(wp["target_y"])
-                zm = float(wp["zoom"]) + 0.05 * (local - 0.5)
-            cx += 8.0 * math.sin(t_s * 0.65 + idx)
-            cy += 6.0 * math.cos(t_s * 0.52 + idx)
+                hold_u = _clamp((elapsed - trans_s) / max(0.001, span - trans_s), 0.0, 1.0)
+                cx = tgt_x
+                cy = tgt_y
+                zm = tgt_z * (1.0 + 0.01 * hold_u)
             return cx, cy, _clamp(zm, 0.86, 2.35), wp
     last = waypoints[-1]
-    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]), 0.86, 2.35), last
+    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]) * 1.01, 0.86, 2.35), last
 
 
 def _draw_toast_icon(draw: ImageDraw.ImageDraw, icon: str, cx: float, cy: float) -> None:
@@ -2360,8 +2584,9 @@ def _draw_chibi_citizen(
     has_clothes: bool = True,
     has_props: bool = True,
     has_fire: bool = True,
+    is_moving: bool = True,
 ) -> float:
-    """Draws a chunky 2.5D chibi citizen (~30–34px tall @ 1.0x) and returns the top screen Y."""
+    """Draws a chunky 2.5D chibi citizen (~30–34px tall @ 1.0x) and returns a steady non-bouncing top Y."""
     c_era = _canonical_era(era)
     cid = w["id"]
     rank = w["rank"]
@@ -2371,15 +2596,26 @@ def _draw_chibi_citizen(
     s = max(0.75, zoom) * base_scale
     ow = max(2, int(round(2.0 * min(1.35, s))))
 
-    # Squash-and-stretch bouncy walk cycle: p = frame * 0.35 + citizen_id * 1.7
-    p = fidx * 0.35 + cid * 1.7
-    sin_p = math.sin(p)
-    hop_n = abs(sin_p)
-    hop_y = hop_n * 4.0 * s
-    sq = max(0.0, 1.0 - hop_n * 3.6)
-    wx_stretch = 1.0 + 0.06 * sq
-    wy_stretch = 1.0 - 0.06 * sq
-    sway_x = math.cos(p) * 1.0 * s
+    if is_moving:
+        # Bouncy squash-and-stretch stroll cycle matched to gentle walking speed
+        p = fidx * 0.24 + cid * 1.7
+        sin_p = math.sin(p)
+        hop_n = abs(sin_p)
+        hop_y = hop_n * 3.6 * s
+        sq = max(0.0, 1.0 - hop_n * 3.6)
+        wx_stretch = 1.0 + 0.06 * sq
+        wy_stretch = 1.0 - 0.06 * sq
+        sway_x = math.cos(p) * 0.9 * s
+    else:
+        # Stationary working / frozen spotlight: gentle idle breathing bob only, zero X/Y drift
+        p = t_s * 3.2 + cid * 1.7
+        sin_p = math.sin(p) * 0.35
+        idle_b = 0.5 + 0.5 * math.sin(p)
+        hop_n = idle_b * 0.18
+        hop_y = idle_b * 1.2 * s
+        wx_stretch = 1.0 + 0.024 * (1.0 - idle_b)
+        wy_stretch = 1.0 - 0.024 * (1.0 - idle_b)
+        sway_x = 0.0
 
     # 1. Subtle pulsing golden ground aura ring under #1 Ranked Leader
     if rank == 1:
@@ -2405,7 +2641,7 @@ def _draw_chibi_citizen(
 
     # 3. Flowing colored cape behind torso for Top 3 & veterans (unlocked once `clothes` exist on Day 3+)
     if w["is_veteran"] and has_clothes:
-        cape_sway = math.sin(p * 0.85) * 3.0 * s
+        cape_sway = math.sin(p * 0.85) * (2.6 if is_moving else 1.2) * s
         cape_pts = [
             (cx - f * 2.5 * s, body_top + 1.8 * s),
             (cx + f * 3.2 * s, body_top + 2.2 * s),
@@ -2414,10 +2650,10 @@ def _draw_chibi_citizen(
         ]
         draw.polygon(cape_pts, fill=w["cape_color"], outline=_CHIBI_OUTLINE, width=ow)
 
-    # 4. Alternating tiny foot dots with charcoal outline (barefoot in primitive Days 1-2)
-    stride_x = sin_p * 3.2 * s
-    foot_l_lift = max(0.0, -sin_p) * 2.2 * s
-    foot_r_lift = max(0.0, sin_p) * 2.2 * s
+    # 4. Alternating tiny foot dots with charcoal outline (planted cleanly when working/frozen)
+    stride_x = (sin_p * 3.0 * s) if is_moving else 0.0
+    foot_l_lift = (max(0.0, -sin_p) * 2.0 * s) if is_moving else 0.0
+    foot_r_lift = (max(0.0, sin_p) * 2.0 * s) if is_moving else 0.0
     frx, fry = 2.8 * s, 2.0 * s
     if not has_clothes and c_era == "Stone Age":
         foot_col = tuple(max(0, ch - 18) for ch in w["skin"])
@@ -2649,7 +2885,577 @@ def _draw_chibi_citizen(
             fill=(255, 246, 152, ga), outline=(30, 27, 24, int(ga * 0.8)), width=1,
         )
 
-    return top_y
+    return compute_steady_nameplate_y(sy, zoom, w["is_veteran"], has_clothes, rank, era, h_style, cid)
+
+
+WALKER_CYCLE_S = 6.0
+WALKER_STROLL_S = 2.0
+WALKER_SPEED_FACTOR = 0.35
+ICE_SNOW_PARTICLE_COUNT = 56
+
+
+def compute_steady_nameplate_y(
+    sy: float,
+    zoom: float,
+    is_veteran: bool,
+    has_clothes: bool,
+    rank: int,
+    era: str,
+    hair_style: int,
+    cid: int,
+) -> float:
+    """Returns a strictly steady (non-bouncing) Y-offset above ground `sy` for floating nameplates & bubbles."""
+    c_era = _canonical_era(era)
+    base_scale = 1.12 if (is_veteran and (has_clothes or rank == 1)) else 1.0
+    s = max(0.75, zoom) * base_scale
+    # Base rest head top (zero hop_y, zero squash/stretch wobble) plus constant max-hop clearance (3.8 * s).
+    body_bot = sy - 2.4 * s
+    body_top = body_bot - 12.8 * s
+    head_ry = 8.0 * s
+    head_cy = body_top - head_ry * 0.80
+    head_top = head_cy - head_ry
+    top = head_top - 0.8 * s
+    if hair_style == 1:
+        top = min(top, head_top - 5.4 * s)
+    elif hair_style == 2 and cid % 2 == 0:
+        top = min(top, head_top - 5.4 * s)
+    if rank == 1:
+        if c_era == "Stone Age":
+            top = min(top, head_top - (8.8 if has_clothes else 0.4) * s)
+        else:
+            top = min(top, head_top - 8.4 * s)
+    return top - 3.8 * s
+
+
+def _eval_walker_cycle(
+    eff_t: float,
+    speed: float,
+    phase_rad: float,
+    cycle_offset_s: float,
+) -> tuple[float, float, bool]:
+    """Deterministic 6s staggered Stroll & Work cycle: 2s slow stroll, 4s stationary working (zero drift)."""
+    shifted = max(0.0, eff_t) + cycle_offset_s
+    cycle_idx = math.floor(shifted / WALKER_CYCLE_S)
+    in_cycle = shifted - cycle_idx * WALKER_CYCLE_S
+    if in_cycle < WALKER_STROLL_S:
+        frac = in_cycle / WALKER_STROLL_S
+        smooth_s = WALKER_STROLL_S * _ease_in_out_cubic(frac)
+        walk_time = cycle_idx * WALKER_STROLL_S + smooth_s
+        vel_factor = 6.0 * frac * (1.0 - frac)
+        is_moving = True
+    else:
+        walk_time = (cycle_idx + 1.0) * WALKER_STROLL_S
+        vel_factor = 0.0
+        is_moving = False
+    arg = walk_time * speed * math.pi + phase_rad
+    u = 0.5 - 0.5 * math.cos(arg)
+    du_dt = math.sin(arg) * vel_factor
+    return u, du_dt, is_moving
+
+
+def _build_wildlife_actors(
+    day: int,
+    season_name: str,
+    has_dog_tamed: bool,
+    districts: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Builds the deterministic Chunky Chibi wildlife roster (Earth Cave Era wildlife -> Day 8+ farm animals)."""
+    if season_name != "Earth":
+        return []
+    actors: list[dict[str, Any]] = []
+    if day <= 7:
+        # 2 chunky Woolly Mammoths slowly roaming valley outskirts (Days 1-7 Cave Era only).
+        actors.extend([
+            {
+                "species": "mammoth", "seed": 11,
+                "hx": 875.0, "hy": 860.0, "tx": 965.0, "ty": 900.0,
+                "cycle_s": 10.0, "move_s": 2.6, "speed": 0.055, "offset_s": 0.8,
+            },
+            {
+                "species": "mammoth", "seed": 23,
+                "hx": 1520.0, "hy": 1445.0, "tx": 1440.0, "ty": 1485.0,
+                "cycle_s": 10.5, "move_s": 2.5, "speed": 0.050, "offset_s": 4.9,
+            },
+        ])
+        # 3 small warm-tan grazing deer near grassy meadow & river edges (Days 1-7 Cave Era only).
+        actors.extend([
+            {
+                "species": "deer", "seed": 31, "antlers": True,
+                "hx": 950.0, "hy": 1335.0, "tx": 995.0, "ty": 1360.0,
+                "cycle_s": 8.0, "move_s": 1.8, "speed": 0.070, "offset_s": 1.6,
+            },
+            {
+                "species": "deer", "seed": 47, "antlers": False,
+                "hx": 1465.0, "hy": 1150.0, "tx": 1510.0, "ty": 1175.0,
+                "cycle_s": 8.5, "move_s": 1.7, "speed": 0.065, "offset_s": 5.2,
+            },
+            {
+                "species": "deer", "seed": 59, "antlers": False,
+                "hx": 1065.0, "hy": 1575.0, "tx": 1120.0, "ty": 1565.0,
+                "cycle_s": 9.0, "move_s": 1.9, "speed": 0.062, "offset_s": 3.1,
+            },
+        ])
+        # 2 grey wild wolves prowling slowly near the outer perimeter of the dark cave on Days 1-2 only!
+        if not has_dog_tamed and day <= 2:
+            actors.extend([
+                {
+                    "species": "wolf", "seed": 71,
+                    "hx": float(CAVE_X - 205.0), "hy": float(CAVE_Y + 46.0),
+                    "tx": float(CAVE_X - 150.0), "ty": float(CAVE_Y + 118.0),
+                    "cycle_s": 7.0, "move_s": 2.8, "speed": 0.095, "offset_s": 0.4,
+                },
+                {
+                    "species": "wolf", "seed": 83,
+                    "hx": float(CAVE_X + 198.0), "hy": float(CAVE_Y + 58.0),
+                    "tx": float(CAVE_X + 148.0), "ty": float(CAVE_Y + 128.0),
+                    "cycle_s": 7.2, "move_s": 2.6, "speed": 0.090, "offset_s": 3.6,
+                },
+            ])
+    else:
+        # Day 8+ (Bronze Age onward): swap Stone Age mammoths & deer for 3 farm sheep/oxen near fields/granary.
+        farm_d = next(
+            (d for d in districts if any(k in str(d.get("tag") or "").upper() for k in ("FARM", "MILL", "HUNT"))),
+            None,
+        )
+        fx, fy = (float(farm_d["x"]), float(farm_d["y"])) if farm_d else (float(PLAZA_X - 310.0), float(PLAZA_Y + 265.0))
+        actors.extend([
+            {
+                "species": "sheep", "seed": 101,
+                "hx": fx - 54.0, "hy": fy + 76.0, "tx": fx - 14.0, "ty": fy + 86.0,
+                "cycle_s": 8.0, "move_s": 1.8, "speed": 0.065, "offset_s": 1.2,
+            },
+            {
+                "species": "sheep", "seed": 113,
+                "hx": fx + 46.0, "hy": fy + 72.0, "tx": fx + 84.0, "ty": fy + 62.0,
+                "cycle_s": 8.4, "move_s": 1.7, "speed": 0.060, "offset_s": 4.6,
+            },
+            {
+                "species": "ox", "seed": 127,
+                "hx": float(PLAZA_X + 265.0), "hy": float(PLAZA_Y + 145.0),
+                "tx": float(PLAZA_X + 318.0), "ty": float(PLAZA_Y + 158.0),
+                "cycle_s": 9.5, "move_s": 2.2, "speed": 0.052, "offset_s": 2.5,
+            },
+        ])
+    return actors
+
+
+def _eval_wildlife_pose(actor: dict[str, Any], t_s: float) -> tuple[float, float, int, bool, bool]:
+    """Returns `(wx, wy, facing, is_moving, is_grazing)` using slow stroll + long stationary grazing pauses."""
+    cyc = float(actor["cycle_s"])
+    mv = float(actor["move_s"])
+    shifted = max(0.0, t_s) + float(actor["offset_s"])
+    cidx = math.floor(shifted / cyc)
+    in_c = shifted - cidx * cyc
+    if in_c < mv:
+        frac = in_c / mv
+        wt = cidx * mv + mv * _ease_in_out_cubic(frac)
+        is_moving = True
+        is_grazing = False
+    else:
+        wt = (cidx + 1.0) * mv
+        is_moving = False
+        is_grazing = True
+    arg = wt * float(actor["speed"]) * math.pi + (int(actor["seed"]) * 0.41)
+    u = 0.5 - 0.5 * math.cos(arg)
+    wx = float(actor["hx"]) + (float(actor["tx"]) - float(actor["hx"])) * u
+    wy = float(actor["hy"]) + (float(actor["ty"]) - float(actor["hy"])) * u
+    dx = (float(actor["tx"]) - float(actor["hx"])) * math.sin(arg)
+    facing = 1 if dx >= 0.0 else -1
+    return wx, wy, facing, is_moving, is_grazing
+
+
+def _draw_chibi_mammoth(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    seed: int,
+    is_moving: bool = False,
+    is_grazing: bool = True,
+    is_frosted: bool = False,
+) -> None:
+    """Chunky Chibi Woolly Mammoth (~48px tall @ 1.0x): shaggy brown coat, curved ivory tusks, small trunk & ears."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    phase = t_s * (4.6 if is_moving else 1.8) + seed
+    stride = math.sin(phase) * (2.6 * s if is_moving else 0.0)
+    bob = (abs(math.sin(phase)) * 2.2 if is_moving else (0.5 + 0.5 * math.sin(phase)) * 0.8) * s
+    graze_dip = (2.6 + 1.0 * math.sin(t_s * 2.4 + seed)) * s if is_grazing else 0.0
+
+    # Ground contact shadow
+    draw.ellipse((sx - 23.0 * s, sy - 7.8 * s, sx + 23.0 * s, sy + 7.8 * s), fill=_CHIBI_SHADOW)
+
+    coat_dark = (82, 50, 30)
+    coat_mid = (114, 72, 44)
+    coat_hi = (142, 92, 56)
+    ivory = (248, 240, 218)
+
+    # Tiny tufted tail on rump
+    tx0, ty0 = sx - f * 17.5 * s, sy - 16.0 * s - bob
+    tx1, ty1 = sx - f * 22.8 * s, sy - 10.5 * s - bob + math.sin(t_s * 3.5 + seed) * 1.4 * s
+    _draw_outlined_line(draw, (tx0, ty0), (tx1, ty1), coat_dark, max(2, int(round(2.6 * s))), 1)
+
+    # 4 stubby pillar legs (back pair darker, front pair lit)
+    for lx_off, dir_s, col_l in ((-12.0, -1.0, coat_dark), (7.5, 1.0, coat_dark), (-9.0, 1.0, coat_mid), (10.5, -1.0, coat_mid)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        draw.rounded_rectangle((lx - 3.6 * s, sy - 11.5 * s, lx + 3.6 * s, sy - 0.6 * s), radius=max(2, int(2.5 * s)), fill=col_l, outline=_CHIBI_OUTLINE, width=ow)
+        draw.ellipse((lx + f * 0.8 * s - 1.3 * s, sy - 2.6 * s, lx + f * 0.8 * s + 1.3 * s, sy - 0.6 * s), fill=(214, 198, 172))
+
+    # Shaggy rounded body + scalloped wool skirt tufts
+    by = sy - 18.5 * s - bob
+    draw.ellipse((sx - 19.5 * s, by - 13.5 * s, sx + 19.5 * s, by + 11.5 * s), fill=coat_mid, outline=_CHIBI_OUTLINE, width=ow)
+    draw.pieslice((sx - 18.0 * s, by - 12.2 * s, sx + 14.0 * s, by + 6.0 * s), 190, 355, fill=coat_hi)
+    for k_t in (-12.5, -4.5, 3.5, 11.5):
+        draw.ellipse((sx + k_t * s - 4.6 * s, by + 5.5 * s, sx + k_t * s + 4.6 * s, by + 11.6 * s), fill=coat_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # High domed shaggy head & topknot
+    hx = sx + f * 14.2 * s
+    hy = by - 5.2 * s + graze_dip
+    draw.ellipse((hx - 11.2 * s, hy - 11.5 * s, hx + 11.2 * s, hy + 9.5 * s), fill=coat_mid, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((hx - 7.4 * s, hy - 14.6 * s, hx + 6.8 * s, hy - 5.2 * s), fill=coat_hi, outline=_CHIBI_OUTLINE, width=ow)
+    # Tiny rounded ear
+    ex_ear = hx - f * 7.8 * s
+    draw.ellipse((ex_ear - 3.6 * s, hy - 4.8 * s, ex_ear + 3.6 * s, hy + 2.8 * s), fill=coat_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # Subtle snow frosting on woolly back & crown during Ice Age (Days 6-7)
+    if is_frosted:
+        draw.ellipse((sx - 13.5 * s, by - 13.0 * s, sx + 10.5 * s, by - 6.0 * s), fill=(242, 250, 255, 220))
+        draw.ellipse((hx - 5.5 * s, hy - 14.0 * s, hx + 5.0 * s, hy - 9.0 * s), fill=(246, 252, 255, 230))
+
+    # Small curling trunk
+    tr_sway = math.sin(t_s * 2.8 + seed) * 2.0 * s
+    tr_pts = [
+        (hx + f * 7.2 * s, hy + 1.5 * s),
+        (hx + f * 12.2 * s + tr_sway * 0.4, hy + 9.5 * s),
+        (hx + f * 9.8 * s + tr_sway, hy + 15.8 * s),
+        (hx + f * 13.4 * s + tr_sway, hy + 16.4 * s),
+    ]
+    _draw_outlined_line(draw, tr_pts[0], tr_pts[1], coat_mid, max(3, int(round(5.2 * s))), max(1, ow - 1))
+    _draw_outlined_line(draw, tr_pts[1], tr_pts[2], coat_mid, max(3, int(round(4.2 * s))), max(1, ow - 1))
+    draw.ellipse((tr_pts[2][0] - 2.4 * s, tr_pts[2][1] - 2.0 * s, tr_pts[2][0] + 2.4 * s, tr_pts[2][1] + 2.0 * s), fill=coat_dark, outline=_CHIBI_OUTLINE, width=1)
+
+    # Prominent curved ivory tusks!
+    tusk_pts = [
+        (hx + f * 5.2 * s, hy + 5.2 * s),
+        (hx + f * 14.0 * s, hy + 10.8 * s),
+        (hx + f * 22.8 * s, hy + 4.4 * s),
+        (hx + f * 20.6 * s, hy + 1.6 * s),
+        (hx + f * 13.4 * s, hy + 6.6 * s),
+        (hx + f * 6.4 * s, hy + 2.4 * s),
+    ]
+    draw.polygon(tusk_pts, fill=ivory, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # Cute dark eye + white specular highlight
+    ex = hx + f * 4.4 * s
+    ey = hy - 2.6 * s
+    er = max(1.4, 1.8 * s)
+    draw.ellipse((ex - er, ey - er, ex + er, ey + er), fill=_CHIBI_EYE)
+    draw.ellipse((ex - 0.6 * s, ey - 0.9 * s, ex + 0.5 * s, ey + 0.2 * s), fill=(255, 255, 255))
+
+
+def _draw_chibi_deer(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    seed: int,
+    is_moving: bool = False,
+    is_grazing: bool = True,
+    has_antlers: bool = False,
+) -> None:
+    """Small warm-tan Chunky Chibi deer (~24px tall @ 1.0x) with cute ears, speckles & grazing dip."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    phase = t_s * (6.2 if is_moving else 2.2) + seed
+    stride = math.sin(phase) * (2.4 * s if is_moving else 0.0)
+    hop = abs(math.sin(phase)) * (1.8 * s if is_moving else 0.0)
+
+    tan_mid = (196, 142, 86)
+    tan_dark = (158, 108, 60)
+    cream = (242, 228, 198)
+
+    draw.ellipse((sx - 11.8 * s, sy - 4.4 * s, sx + 11.8 * s, sy + 4.4 * s), fill=_CHIBI_SHADOW)
+
+    # 4 slender-chunky legs with dark hooves
+    for lx_off, dir_s, col_l in ((-6.2, -1.0, tan_dark), (4.8, 1.0, tan_dark), (-4.2, 1.0, tan_mid), (6.6, -1.0, tan_mid)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        _draw_outlined_line(draw, (lx, sy - 9.0 * s - hop), (lx, sy - 1.0 * s), col_l, max(2, int(round(2.4 * s))), 1)
+        draw.ellipse((lx - 1.4 * s, sy - 2.0 * s, lx + 1.4 * s, sy), fill=(52, 38, 28))
+
+    # Fluffy white bobtail
+    draw.ellipse((sx - f * 10.6 * s - 2.6 * s, sy - 14.5 * s - hop, sx - f * 10.6 * s + 2.6 * s, sy - 9.8 * s - hop), fill=cream, outline=_CHIBI_OUTLINE, width=1)
+
+    # Plump warm-tan body + dorsal cream speckles
+    by = sy - 11.2 * s - hop
+    draw.ellipse((sx - 10.2 * s, by - 5.4 * s, sx + 10.2 * s, by + 5.2 * s), fill=tan_mid, outline=_CHIBI_OUTLINE, width=ow)
+    for sp_x, sp_y in ((-4.2, -2.0), (-0.4, -2.6), (3.0, -1.4)):
+        draw.ellipse((sx + sp_x * s - 1.1 * s, by + sp_y * s - 0.8 * s, sx + sp_x * s + 1.1 * s, by + sp_y * s + 0.8 * s), fill=cream)
+
+    # Neck & head (dips toward grass while grazing!)
+    if is_grazing:
+        hx = sx + f * 12.6 * s
+        hy = sy - 5.2 * s + math.sin(t_s * 3.0 + seed) * 1.1 * s
+    else:
+        hx = sx + f * 9.8 * s
+        hy = by - 8.2 * s
+    _draw_outlined_line(draw, (sx + f * 6.2 * s, by - 2.2 * s), (hx - f * 1.5 * s, hy + 1.5 * s), tan_mid, max(3, int(round(4.4 * s))), 1)
+
+    # Optional forked brown antlers on the stag
+    if has_antlers:
+        ax0, ay0 = hx - f * 1.0 * s, hy - 4.6 * s
+        draw.line((ax0, ay0, ax0 - f * 3.8 * s, ay0 - 6.8 * s), fill=(96, 62, 34), width=max(2, int(round(1.9 * s))))
+        draw.line((ax0 - f * 2.0 * s, ay0 - 3.6 * s, ax0 + f * 2.0 * s, ay0 - 6.2 * s), fill=(96, 62, 34), width=max(1, int(round(1.5 * s))))
+
+    # Pointed ear
+    ear_pts = [(hx - f * 2.4 * s, hy - 3.4 * s), (hx - f * 6.8 * s, hy - 8.4 * s), (hx + f * 0.4 * s, hy - 4.8 * s)]
+    draw.polygon(ear_pts, fill=tan_mid, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # Rounded head + dark button nose + glossy chibi eye
+    draw.ellipse((hx - 5.4 * s, hy - 4.6 * s, hx + 5.8 * s, hy + 4.4 * s), fill=tan_mid, outline=_CHIBI_OUTLINE, width=ow)
+    nx = hx + f * 5.2 * s
+    draw.ellipse((nx - 1.5 * s, hy - 0.6 * s, nx + 1.5 * s, hy + 2.0 * s), fill=(42, 32, 26))
+    ex = hx + f * 2.0 * s
+    ey = hy - 1.2 * s
+    draw.ellipse((ex - 1.4 * s, ey - 1.6 * s, ex + 1.4 * s, ey + 1.6 * s), fill=_CHIBI_EYE)
+    draw.ellipse((ex - 0.5 * s, ey - 0.8 * s, ex + 0.4 * s, ey + 0.1 * s), fill=(255, 255, 255))
+
+
+def _draw_chibi_wolf(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    seed: int,
+    is_moving: bool = False,
+) -> None:
+    """Grey wild wolf (~21px tall @ 1.0x) with pointy ears, bushy tail & alert amber eyes (Days 1-2)."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    phase = t_s * (6.8 if is_moving else 2.6) + seed
+    stride = math.sin(phase) * (2.6 * s if is_moving else 0.0)
+    crouch = (1.6 * s) if not is_moving else (abs(math.sin(phase)) * -1.4 * s)
+
+    fur_grey = (106, 114, 126)
+    fur_dark = (74, 80, 90)
+    fur_light = (182, 188, 196)
+
+    draw.ellipse((sx - 12.6 * s, sy - 4.4 * s, sx + 12.6 * s, sy + 4.4 * s), fill=_CHIBI_SHADOW)
+
+    # Bushy dark-tipped tail
+    tw = math.sin(t_s * 3.8 + seed) * 1.8 * s
+    tail_pts = [
+        (sx - f * 9.0 * s, sy - 10.5 * s + crouch),
+        (sx - f * 18.6 * s, sy - 12.6 * s + crouch + tw),
+        (sx - f * 15.8 * s, sy - 7.2 * s + crouch + tw),
+    ]
+    draw.polygon(tail_pts, fill=fur_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # 4 prowling paws
+    for lx_off, dir_s, col_l in ((-6.6, -1.0, fur_dark), (5.0, 1.0, fur_dark), (-4.4, 1.0, fur_grey), (6.8, -1.0, fur_grey)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        _draw_outlined_line(draw, (lx, sy - 7.6 * s + crouch), (lx, sy - 0.8 * s), col_l, max(2, int(round(2.6 * s))), 1)
+
+    # Sleek-chunky grey body + pale chest ruff
+    by = sy - 9.8 * s + crouch
+    draw.ellipse((sx - 10.4 * s, by - 5.4 * s, sx + 10.4 * s, by + 5.0 * s), fill=fur_grey, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((sx + f * 3.8 * s - 4.4 * s, by - 3.6 * s, sx + f * 3.8 * s + 4.4 * s, by + 4.2 * s), fill=fur_light)
+
+    # Pointy triangular ears + wedge chibi head + snout
+    hx = sx + f * 9.8 * s
+    hy = by - 4.6 * s
+    for e_ox in (-2.8, 1.0):
+        e_pts = [(hx + f * (e_ox - 2.0) * s, hy - 2.6 * s), (hx + f * (e_ox - 0.8) * s, hy - 9.4 * s), (hx + f * (e_ox + 2.2) * s, hy - 3.2 * s)]
+        draw.polygon(e_pts, fill=fur_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+    draw.ellipse((hx - 5.8 * s, hy - 4.8 * s, hx + 5.8 * s, hy + 4.8 * s), fill=fur_grey, outline=_CHIBI_OUTLINE, width=ow)
+    draw.polygon([(hx + f * 3.2 * s, hy - 1.2 * s), (hx + f * 9.4 * s, hy + 1.4 * s), (hx + f * 3.0 * s, hy + 3.6 * s)], fill=fur_light, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+    draw.ellipse((hx + f * 8.6 * s - 1.4 * s, hy + 0.1 * s, hx + f * 8.6 * s + 1.4 * s, hy + 2.5 * s), fill=(26, 24, 24))
+
+    # Alert amber-gold wolf eye
+    ex = hx + f * 2.2 * s
+    ey = hy - 1.0 * s
+    draw.ellipse((ex - 1.6 * s, ey - 1.4 * s, ex + 1.6 * s, ey + 1.4 * s), fill=(248, 196, 56), outline=_CHIBI_OUTLINE, width=1)
+    draw.ellipse((ex - 0.6 * s, ey - 0.6 * s, ex + 0.6 * s, ey + 0.6 * s), fill=_CHIBI_EYE)
+
+
+def _draw_chibi_tamed_dog(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    is_moving: bool = False,
+) -> None:
+    """Loyal Chunky Chibi tamed wolf-dog (Day 3+ status flex) with wagging tail & red/gold collar."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    trot_p = t_s * (8.5 if is_moving else 3.4)
+    hop = (abs(math.sin(trot_p)) * 2.2 if is_moving else (0.5 + 0.5 * math.sin(trot_p)) * 0.7) * s
+    stride = math.sin(trot_p) * (2.2 * s if is_moving else 0.0)
+
+    coat = (146, 138, 128)
+    coat_dark = (112, 104, 96)
+    cream = (232, 222, 204)
+
+    draw.ellipse((sx - 10.4 * s, sy - 3.9 * s, sx + 10.4 * s, sy + 3.9 * s), fill=_CHIBI_SHADOW)
+
+    # Happy upright wagging bushy tail!
+    wag = math.sin(t_s * 14.0) * 3.2 * s
+    tx0, ty0 = sx - f * 7.6 * s, sy - 9.8 * s - hop
+    tx1, ty1 = sx - f * 13.8 * s + wag * 0.4, sy - 16.4 * s - hop + wag * 0.5
+    _draw_outlined_line(draw, (tx0, ty0), (tx1, ty1), cream, max(3, int(round(3.6 * s))), max(1, ow - 1))
+
+    # 4 paws
+    for lx_off, dir_s, col_l in ((-5.4, -1.0, coat_dark), (4.2, 1.0, coat_dark), (-3.6, 1.0, coat), (5.6, -1.0, coat)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        _draw_outlined_line(draw, (lx, sy - 6.8 * s - hop), (lx, sy - 0.8 * s), col_l, max(2, int(round(2.4 * s))), 1)
+
+    # Plump friendly body + cream chest
+    by = sy - 8.6 * s - hop
+    draw.ellipse((sx - 8.6 * s, by - 4.8 * s, sx + 8.6 * s, by + 4.4 * s), fill=coat, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((sx + f * 3.0 * s - 3.8 * s, by - 3.0 * s, sx + f * 3.0 * s + 3.8 * s, by + 3.8 * s), fill=cream)
+
+    # Bright RED leather collar + gleaming GOLD tag!
+    cx_col = sx + f * 5.6 * s
+    cy_col = by - 2.6 * s
+    _draw_outlined_line(draw, (cx_col - f * 2.8 * s, cy_col - 2.0 * s), (cx_col + f * 2.8 * s, cy_col + 2.4 * s), (226, 46, 46), max(3, int(round(3.4 * s))), 1)
+    gx_tag = cx_col + f * 2.4 * s
+    gy_tag = cy_col + 3.2 * s
+    draw.ellipse((gx_tag - 2.2 * s, gy_tag - 2.2 * s, gx_tag + 2.2 * s, gy_tag + 2.2 * s), fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=1)
+
+    # Perky ears + cute rounded head + happy specular eye + tiny pink tongue
+    hx = sx + f * 8.0 * s
+    hy = by - 5.2 * s
+    for e_ox in (-2.4, 1.2):
+        draw.polygon(
+            [(hx + f * (e_ox - 1.8) * s, hy - 2.2 * s), (hx + f * (e_ox - 0.6) * s, hy - 8.0 * s), (hx + f * (e_ox + 1.8) * s, hy - 2.8 * s)],
+            fill=coat_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+        )
+    draw.ellipse((hx - 5.2 * s, hy - 4.5 * s, hx + 5.2 * s, hy + 4.3 * s), fill=coat, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((hx + f * 2.4 * s - 2.6 * s, hy - 0.4 * s, hx + f * 2.4 * s + 3.4 * s, hy + 3.8 * s), fill=cream)
+    draw.ellipse((hx + f * 5.4 * s - 1.3 * s, hy - 0.2 * s, hx + f * 5.4 * s + 1.3 * s, hy + 2.0 * s), fill=(28, 24, 24))
+    draw.ellipse((hx + f * 4.4 * s - 1.0 * s, hy + 2.2 * s, hx + f * 4.4 * s + 1.0 * s, hy + 4.0 * s), fill=(242, 114, 128))
+    ex = hx + f * 1.8 * s
+    ey = hy - 1.2 * s
+    draw.ellipse((ex - 1.5 * s, ey - 1.6 * s, ex + 1.5 * s, ey + 1.6 * s), fill=_CHIBI_EYE)
+    draw.ellipse((ex - 0.5 * s, ey - 0.8 * s, ex + 0.5 * s, ey + 0.1 * s), fill=(255, 255, 255))
+
+
+def _draw_chibi_sheep(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    seed: int,
+    is_moving: bool = False,
+    is_grazing: bool = True,
+) -> None:
+    """Fluffy cream-wool Chunky Chibi farm sheep (Day 8+ Bronze Age+)."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    phase = t_s * (5.8 if is_moving else 2.0) + seed
+    stride = math.sin(phase) * (1.8 * s if is_moving else 0.0)
+    bob = (abs(math.sin(phase)) * 1.5 if is_moving else (0.5 + 0.5 * math.sin(phase)) * 0.5) * s
+    graze_y = (2.4 + 0.8 * math.sin(t_s * 2.8 + seed)) * s if is_grazing else 0.0
+
+    draw.ellipse((sx - 11.4 * s, sy - 4.4 * s, sx + 11.4 * s, sy + 4.4 * s), fill=_CHIBI_SHADOW)
+    for lx_off, dir_s in ((-5.2, -1.0), (4.4, 1.0), (-3.2, 1.0), (6.0, -1.0)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        _draw_outlined_line(draw, (lx, sy - 6.6 * s - bob), (lx, sy - 0.6 * s), (62, 56, 52), max(2, int(round(2.3 * s))), 1)
+
+    by = sy - 9.8 * s - bob
+    wool = (248, 244, 234)
+    wool_sh = (218, 210, 194)
+    # Fluffy scalloped wool cloud
+    for ox, oy, rx, ry in ((-6.8, 0.5, 5.4, 5.0), (6.4, 0.4, 5.2, 4.8), (0.0, -3.4, 7.6, 5.6), (-3.8, 2.2, 5.4, 4.2), (3.8, 2.2, 5.2, 4.2)):
+        draw.ellipse((sx + ox * s - rx * s, by + oy * s - ry * s, sx + ox * s + rx * s, by + oy * s + ry * s), fill=wool, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((sx - 8.2 * s, by - 4.4 * s, sx + 8.2 * s, by + 3.8 * s), fill=wool)
+    draw.arc((sx - 7.8 * s, by - 1.5 * s, sx + 7.8 * s, by + 5.2 * s), 15, 165, fill=wool_sh, width=max(2, int(2.2 * s)))
+
+    # Dark charcoal face + wool poof + cute bright-dotted eye
+    hx = sx + f * 9.2 * s
+    hy = by - 0.6 * s + graze_y
+    draw.ellipse((hx - f * 2.4 * s - 2.6 * s, hy - 2.0 * s, hx - f * 2.4 * s + 2.6 * s, hy + 1.8 * s), fill=(54, 48, 44), outline=_CHIBI_OUTLINE, width=1)
+    draw.ellipse((hx - 4.8 * s, hy - 4.2 * s, hx + 4.8 * s, hy + 4.2 * s), fill=(64, 58, 54), outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((hx - 3.6 * s, hy - 6.0 * s, hx + 3.2 * s, hy - 2.2 * s), fill=wool, outline=_CHIBI_OUTLINE, width=1)
+    ex = hx + f * 1.8 * s
+    ey = hy - 0.4 * s
+    draw.ellipse((ex - 1.3 * s, ey - 1.4 * s, ex + 1.3 * s, ey + 1.4 * s), fill=(18, 16, 16))
+    draw.ellipse((ex - 0.5 * s, ey - 0.7 * s, ex + 0.5 * s, ey + 0.3 * s), fill=(255, 255, 255))
+
+
+def _draw_chibi_ox(
+    draw: ImageDraw.ImageDraw,
+    sx: float,
+    sy: float,
+    zoom: float,
+    facing: int,
+    t_s: float,
+    seed: int,
+    is_moving: bool = False,
+    is_grazing: bool = True,
+) -> None:
+    """Sturdy horned russet-brown Chunky Chibi farm ox (Day 8+ Bronze Age+)."""
+    s = max(0.75, zoom)
+    ow = max(2, int(round(2.0 * min(1.35, s))))
+    f = float(facing)
+    phase = t_s * (4.8 if is_moving else 1.8) + seed
+    stride = math.sin(phase) * (2.2 * s if is_moving else 0.0)
+    bob = (abs(math.sin(phase)) * 1.6 if is_moving else (0.5 + 0.5 * math.sin(phase)) * 0.6) * s
+    graze_y = (2.8 + 0.9 * math.sin(t_s * 2.2 + seed)) * s if is_grazing else 0.0
+
+    hide = (138, 82, 48)
+    hide_dark = (102, 58, 34)
+    muzzle = (218, 188, 152)
+    horn = (244, 234, 208)
+
+    draw.ellipse((sx - 16.8 * s, sy - 6.2 * s, sx + 16.8 * s, sy + 6.2 * s), fill=_CHIBI_SHADOW)
+
+    # Swishing tufted tail
+    tw = math.sin(t_s * 3.4 + seed) * 2.0 * s
+    _draw_outlined_line(draw, (sx - f * 13.0 * s, sy - 13.0 * s - bob), (sx - f * 17.5 * s, sy - 6.8 * s + tw), hide_dark, max(2, int(round(2.0 * s))), 1)
+
+    # 4 stout hooved legs
+    for lx_off, dir_s, col_l in ((-9.2, -1.0, hide_dark), (6.4, 1.0, hide_dark), (-6.8, 1.0, hide), (9.0, -1.0, hide)):
+        lx = sx + f * lx_off * s + dir_s * stride
+        draw.rounded_rectangle((lx - 2.6 * s, sy - 9.6 * s, lx + 2.6 * s, sy - 0.6 * s), radius=max(1, int(1.6 * s)), fill=col_l, outline=_CHIBI_OUTLINE, width=ow)
+
+    # Broad chunky body & shoulder hump
+    by = sy - 13.8 * s - bob
+    draw.ellipse((sx - 14.2 * s, by - 8.4 * s, sx + 14.2 * s, by + 7.6 * s), fill=hide, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((sx + f * 3.5 * s - 7.8 * s, by - 10.6 * s, sx + f * 3.5 * s + 7.8 * s, by - 1.2 * s), fill=hide_dark, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+
+    # Head, pale muzzle, brass nose ring & curved ivory horns
+    hx = sx + f * 12.6 * s
+    hy = by - 2.4 * s + graze_y
+    draw.polygon(
+        [(hx - f * 1.5 * s, hy - 5.2 * s), (hx - f * 5.8 * s, hy - 11.4 * s), (hx - f * 2.2 * s, hy - 10.2 * s), (hx + f * 0.8 * s, hy - 5.4 * s)],
+        fill=horn, outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+    )
+    draw.polygon(
+        [(hx + f * 2.0 * s, hy - 5.2 * s), (hx + f * 7.8 * s, hy - 11.0 * s), (hx + f * 4.4 * s, hy - 10.4 * s), (hx + f * 0.6 * s, hy - 5.4 * s)],
+        fill=horn, outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+    )
+    draw.rounded_rectangle((hx - 6.8 * s, hy - 6.0 * s, hx + 6.8 * s, hy + 5.8 * s), radius=max(2, int(4.2 * s)), fill=hide, outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((hx + f * 1.8 * s - 4.4 * s, hy + 0.6 * s, hx + f * 1.8 * s + 4.8 * s, hy + 6.4 * s), fill=muzzle, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+    draw.arc((hx + f * 3.6 * s - 1.8 * s, hy + 4.4 * s, hx + f * 3.6 * s + 1.8 * s, hy + 7.8 * s), 0, 210, fill=GOLD_HIGHLIGHT, width=max(1, int(1.6 * s)))
+    ex = hx + f * 2.6 * s
+    ey = hy - 1.4 * s
+    draw.ellipse((ex - 1.5 * s, ey - 1.6 * s, ex + 1.5 * s, ey + 1.6 * s), fill=_CHIBI_EYE)
+    draw.ellipse((ex - 0.5 * s, ey - 0.8 * s, ex + 0.5 * s, ey + 0.1 * s), fill=(255, 255, 255))
 
 
 def _draw_micro_speech_bubble(
@@ -2765,33 +3571,37 @@ def _draw_day1_flashback_pip(
     t_s: float,
     fonts: dict[str, Any],
 ) -> None:
-    """Composites a framed 1.5s `DAY 1` flashback picture-in-picture in the upper-left below HUD/toast."""
+    """Composites a crisp framed 240x240 `DAY 1` flashback PiP in the upper-left for 1.5s (0.3s fade 1.2s->1.5s)."""
     if t_s < 0.0 or t_s > 1.50:
         return
-    if t_s < 0.16:
-        alpha_f = _clamp(t_s / 0.16, 0.0, 1.0)
-        pop = 0.88 + 0.12 * _ease_in_out_cubic(alpha_f)
-    elif t_s > 1.18:
-        alpha_f = _clamp((1.50 - t_s) / 0.32, 0.0, 1.0)
-        pop = 1.0
-    else:
+    if t_s <= 1.20:
         alpha_f = 1.0
+        pop = 0.94 + 0.06 * _ease_in_out_cubic(_clamp(t_s / 0.10, 0.0, 1.0)) if t_s < 0.10 else 1.0
+    else:
+        alpha_f = _clamp((1.50 - t_s) / 0.30, 0.0, 1.0)
         pop = 1.0
 
-    box_w, box_h = 248, 264
-    card = Image.new("RGBA", (box_w + 16, box_h + 16), (0, 0, 0, 0))
+    box_w, box_h = 240, 240
+    pad = 8
+    card = Image.new("RGBA", (box_w + pad * 2, box_h + pad * 2), (0, 0, 0, 0))
     cd = ImageDraw.Draw(card, "RGBA")
-    # Soft drop shadow
-    cd.rounded_rectangle((10, 12, box_w + 14, box_h + 14), radius=18, fill=(8, 10, 14, 155))
-    # Outer dark glass card frame with gold border
-    cd.rounded_rectangle((4, 4, box_w + 4, box_h + 4), radius=16, fill=(14, 18, 26, 244), outline=(*GOLD_HIGHLIGHT, 255), width=4)
-    # Top `DAY 1` ribbon
-    cd.rounded_rectangle((8, 8, box_w, 42), radius=11, fill=(32, 26, 14, 248))
-    cd.text((box_w // 2 + 4, 25), "DAY 1  FLASHBACK", fill=GOLD_HIGHLIGHT, font=fonts["pip_label"], anchor="mm")
-    # Inner snapshot crop (232x212)
-    thumb = pip_img.convert("RGB").resize((232, 212), Image.Resampling.BILINEAR)
-    card.paste(thumb, (12, 46))
-    cd.rectangle((12, 46, 244, 258), outline=(*GOLD_HIGHLIGHT, 185), width=2)
+    # High-contrast drop shadow
+    cd.rounded_rectangle((pad + 5, pad + 7, pad + box_w + 5, pad + box_h + 7), radius=18, fill=(8, 10, 14, 180))
+    # Dark outer rim so the gold border stays razor-sharp against bright snow or grass
+    cd.rounded_rectangle((pad - 2, pad - 2, pad + box_w + 2, pad + box_h + 2), radius=17, fill=(22, 20, 18, 250))
+    # Crisp 240x240 framed card with thick rounded gold border
+    cd.rounded_rectangle((pad, pad, pad + box_w, pad + box_h), radius=15, fill=(16, 20, 28, 252), outline=(*GOLD_HIGHLIGHT, 255), width=4)
+    # Bright solid gold top `DAY 1` label bar with dark bold text for instant phone readability
+    cd.rounded_rectangle((pad + 4, pad + 4, pad + box_w - 4, pad + 38), radius=10, fill=(*GOLD_HIGHLIGHT, 255))
+    cd.rectangle((pad + 4, pad + 26, pad + box_w - 4, pad + 38), fill=(*GOLD_HIGHLIGHT, 255))
+    cd.text((pad + box_w // 2, pad + 21), "DAY 1", fill=(20, 16, 10, 255), font=fonts["pip_label"], anchor="mm")
+    # Gently brightened inner Day 1 snapshot thumbnail (224x190) so the dark cave reads unmistakably
+    thumb_raw = pip_img.convert("RGB").resize((box_w - 16, box_h - 50), Image.Resampling.BILINEAR)
+    arr_t = np.asarray(thumb_raw, dtype=np.float32)
+    arr_t = np.clip((arr_t - 128.0) * 1.10 + 128.0 * 1.18 + 6.0, 0.0, 255.0).astype(np.uint8)
+    thumb = Image.fromarray(arr_t, mode="RGB")
+    card.paste(thumb, (pad + 8, pad + 42))
+    cd.rectangle((pad + 8, pad + 42, pad + box_w - 8, pad + box_h - 8), outline=(255, 226, 120, 220), width=2)
 
     if pop < 0.999:
         nw = max(24, int(round(card.width * pop)))
@@ -2802,8 +3612,8 @@ def _draw_day1_flashback_pip(
         a = a.point(lambda v: int(v * alpha_f))
         card = Image.merge("RGBA", (r, g, b, a))
 
-    px = 42 + (box_w + 16 - card.width) // 2
-    py = 358 + (box_h + 16 - card.height) // 2
+    px = 42 - pad + (box_w + pad * 2 - card.width) // 2
+    py = 360 - pad + (box_h + pad * 2 - card.height) // 2
     frame.paste(card, (px, py), card)
 
 
@@ -2904,7 +3714,7 @@ def save_day1_snapshot(
         )
 
     if not has_fire and season_name == "Earth":
-        draw.rectangle((0, 0, 360, 360), fill=(14, 24, 54, 62))
+        draw.rectangle((0, 0, 360, 360), fill=(16, 28, 60, 38))
     elif season_name == "Frostpunk Ice Age":
         gx, gy = (CAVE_X - x0) * sc, (CAVE_Y - 12 - y0) * sc
         _draw_radial_glow(draw, gx, gy, 88.0 * sc, (255, 136, 38), 96)
@@ -3136,6 +3946,9 @@ def render_episode(
     gw_id = int(gw["citizen_id"]) if isinstance(gw, dict) and gw.get("citizen_id") else -1
     has_disaster = bool(plan.get("disaster"))
     disaster_name = str((plan.get("disaster") or {}).get("name") or "")
+    has_dog_tamed = bool(plan.get("dog_tamed")) or ("dog_tamed" in unlocked) or (day >= 3) or (era_index >= 1)
+    is_ice_age_active = _is_ice_age_active(day, season_name, is_ice_warning=is_ice_warning, disaster_name=disaster_name)
+    has_colosseum = (day >= 17) or ("colosseum" in unlocked)
 
     beat_starts = {str(w.get("beat")): float(w["t_start"]) for w in waypoints}
     t_spawn_beat = beat_starts.get("spawn", total_dur * 0.16)
@@ -3143,6 +3956,7 @@ def render_episode(
     t_roadmap_start = beat_starts.get("roadmap", total_dur * 0.50) + 0.35
     spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
     up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
+    all_focus_ids = {int(w.get("focus_id", -1)) for w in waypoints if int(w.get("focus_id", -1)) >= 0}
 
     # Pre-render reusable sprites for animated newly spawned / upgraded buildings (Day 4+ only).
     # Cap active pop-in sprites at 32 prioritized plots so 230-350 citizen days stay fast on CPU!
@@ -3163,13 +3977,22 @@ def render_episode(
     sprite_cache: dict[tuple[int, str], Image.Image] = {}
     if has_huts:
         for lvl in (1, 2, 3, 4):
-            sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, c_era)
-        sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, c_era)
+            sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, c_era, is_frosted=is_ice_age_active)
+        sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, c_era, is_frosted=is_ice_age_active)
 
     dynamic_buildings: list[dict[str, Any]] = []
+    building_label_plots: list[tuple[int, str, float, float, bool]] = []
     if has_huts:
         for c in sorted(citizens, key=lambda item: float(item["y"])):
             cid = int(c["id"])
+            cx_b, cy_b = float(c["x"]), float(c["y"])
+            if math.hypot(cx_b - CAVE_X, cy_b - CAVE_Y) < 180.0:
+                continue
+            if has_colosseum and season_name == "Earth" and math.hypot(cx_b - 1585.0, cy_b - 1345.0) < 140.0:
+                continue
+            if len(building_label_plots) < 600 or cid in all_focus_ids or cid in top3_ids or cid in spot_ids or cid in up_ids:
+                is_vip_b = (cid in top3_ids) or (cid in spot_ids) or (cid in up_ids) or (cid == gw_id)
+                building_label_plots.append((cid, str(c.get("display_name") or f"C{cid}"), cx_b, cy_b, is_vip_b))
             if cid not in dynamic_ids:
                 continue
             cur_lvl = max(1, min(4, int(c.get("building_level", 1))))
@@ -3182,8 +4005,8 @@ def render_episode(
             up_t = t_up_beat + (0.30 if cid == up_focus_id else 0.20 + (cid % 4) * 0.09)
             dynamic_buildings.append({
                 "id": cid,
-                "x": float(c["x"]),
-                "y": float(c["y"]),
+                "x": cx_b,
+                "y": cy_b,
                 "status": str(c.get("status") or "active"),
                 "from_lvl": from_lvl,
                 "to_lvl": cur_lvl,
@@ -3193,9 +4016,9 @@ def render_episode(
                 "up_t": up_t,
             })
 
-    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/49, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel})...")
+    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/49, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
     t_bake = time.time()
-    world = bake_world_canvas(state, dynamic_citizen_ids=dynamic_ids)
+    world = bake_world_canvas(state, dynamic_citizen_ids=dynamic_ids, is_ice_age_active=is_ice_age_active)
     vignette = _build_vignette_overlay()
     print(f"[RENDER] World baked in {time.time() - t_bake:.2f}s. Streaming {total_frames} frames ({total_dur:.2f}s @ {FPS}fps)...")
 
@@ -3207,9 +4030,10 @@ def render_episode(
         "watermark": _load_font(20),
         "banner": _load_font(24),
         "mon_label": _load_font(17),
+        "plot_label": _load_font(15),
         "tag": _load_font(18),
         "pop": _load_font(22),
-        "pip_label": _load_font(16),
+        "pip_label": _load_font(18),
         "roadmap": _load_font(18),
         "timelapse_title": _load_font(20),
         "timelapse_sub": _load_font(14),
@@ -3218,11 +4042,27 @@ def render_episode(
         "cap_hi_steps": (_load_font(63), _load_font(66), _load_font(68)),
     }
 
-    speed_mult = 1.25 if has_wheel else 1.0
+    # Always include spotlight/focus, Top 3, and Great Work citizens in walkers even when pop > 120.
+    walker_source: list[dict[str, Any]] = []
+    seen_w_ids: set[int] = set()
+    priority_w_ids = set(all_focus_ids) | set(top3_ids.keys()) | ({gw_id} if gw_id >= 0 else set())
+    for c in citizens:
+        cid = int(c["id"])
+        if cid in priority_w_ids and cid not in seen_w_ids and c.get("status") != "ruined":
+            walker_source.append(c)
+            seen_w_ids.add(cid)
+    for c in citizens:
+        if len(walker_source) >= 120:
+            break
+        cid = int(c["id"])
+        if cid not in seen_w_ids and c.get("status") != "ruined":
+            walker_source.append(c)
+            seen_w_ids.add(cid)
+
+    # Cut walking speed by ~65% (WALKER_SPEED_FACTOR = 0.35); keep Day 5 Wheel speed bonus gentle (1.15x).
+    speed_mult = 1.15 if has_wheel else 1.0
     walkers: list[dict[str, Any]] = []
-    for idx_c, c in enumerate(citizens[:120]):
-        if c.get("status") == "ruined":
-            continue
+    for idx_c, c in enumerate(walker_source):
         cid = int(c["id"])
         crng = random.Random(cid * 7919 + 13)
         rank = top3_ids.get(cid, 0)
@@ -3265,6 +4105,7 @@ def render_episode(
             cape_col = _CHIBI_CAPE_COLORS[crng.randrange(len(_CHIBI_CAPE_COLORS))]
         is_og = bool(c.get("is_og", False))
         legacy_badges = list(c.get("legacy_badges") or [])
+        init_facing = 1 if (tx - hx) >= 0.0 else -1
         walkers.append({
             "id": cid,
             "name": str(c.get("display_name") or f"C{cid}"),
@@ -3280,8 +4121,11 @@ def render_episode(
             "hy": hy,
             "tx": tx,
             "ty": ty,
-            "speed": (0.14 + (cid % 5) * 0.024) * speed_mult,
-            "phase": (cid * 0.73) % (2.0 * math.pi),
+            "speed": (0.14 + (cid % 5) * 0.024) * WALKER_SPEED_FACTOR * speed_mult,
+            "phase": 0.0 if (cid in all_focus_ids or rank == 1) else ((cid * 0.73) % (2.0 * math.pi)),
+            "cycle_offset_s": 2.2 if (cid in all_focus_ids) else ((cid * 1.37) % WALKER_CYCLE_S),
+            "eff_t": 0.0,
+            "facing": init_facing,
             "hero": int(c.get("hero_badges", 0)) > 0,
             "rank": rank,
             "streak": streak,
@@ -3295,6 +4139,25 @@ def render_episode(
             "legacy_badges": legacy_badges,
             "og_badge": _format_og_badge(is_og, legacy_badges, season),
         })
+
+    # Precompute frozen citizen IDs per camera beat (active focus_id + any citizen named in the beat's callout).
+    beat_frozen_ids: list[set[int]] = []
+    for wp_item in waypoints:
+        f_set: set[int] = set()
+        fid = int(wp_item.get("focus_id", -1))
+        if fid >= 0:
+            f_set.add(fid)
+        callout_txt = str(wp_item.get("callout") or "").upper()
+        if callout_txt:
+            callout_tokens = set(re.findall(r"[A-Z0-9]+", callout_txt))
+            for w_item in walkers:
+                wname_u = re.sub(r"[^A-Z0-9]", "", str(w_item["name"]).upper())
+                if len(wname_u) >= 3 and wname_u in callout_tokens:
+                    f_set.add(int(w_item["id"]))
+        beat_frozen_ids.append(f_set)
+
+    # Procedural Chunky Chibi wildlife roster (Mammoths/Deer Days 1-7, Wolves Days 1-2, Farm Sheep/Ox Day 8+).
+    wildlife_actors = _build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_tamed, districts=districts)
 
     # Resolve Day 1 Flashback snapshot path (save on Day 1, load on Day 4+ for 1.5s PiP!).
     rel_snap = str(plan.get("day1_snapshot_path") or state.get("day1_snapshot_path") or f"state/snapshots/s{season}_day1.png")
@@ -3337,7 +4200,7 @@ def render_episode(
         if c_era not in ("Stone Age", "Bronze & Iron Age")
         and any(k in str(d.get("tag") or "").upper() for k in ("FARM", "MILL", "HUNT"))
     ]
-    water_pools = [(float(m["x"]), float(m["y"])) for m in monuments if str(m.get("kind")) == "fountain"]
+    water_pools = [_resolve_monument_pos(m) for m in monuments if str(m.get("kind")) == "fountain"]
 
     # Corner plaza torches only exist once plaza/huts unlock (Day 4+); braziers on L4 Stone Age towers.
     torch_spots: list[tuple[float, float, float]] = []
@@ -3395,10 +4258,10 @@ def render_episode(
             cam_x, cam_y, zoom, wp = _sample_camera(t_s, waypoints)
             active_focus_id = int(wp.get("focus_id", -1))
 
-            if has_disaster and t_s < 4.4:
-                amp = 9.0 * (1.0 - t_s / 4.4)
-                cam_x += amp * math.sin(t_s * 43.0)
-                cam_y += amp * math.cos(t_s * 37.0)
+            if has_disaster and t_s < 2.6:
+                amp = 4.5 * (1.0 - t_s / 2.6)
+                cam_x += amp * math.sin(t_s * 38.0)
+                cam_y += amp * math.cos(t_s * 33.0)
             elif is_finale and 1.8 <= t_s <= 6.2:
                 amp = 5.5 * (1.0 - (t_s - 1.8) / 4.4)
                 cam_x += amp * math.sin(t_s * 49.0)
@@ -3591,52 +4454,123 @@ def render_episode(
                     rsx, rsy = to_screen(r_wx, r_wy)
                     _draw_finale_rocket(draw, rsx, rsy, zoom, t_s)
 
-            # 5. Chunky Chibi walking citizens (RimWorld-meets-WorldBox), Y-sorted for crisp depth!
-            visible_walkers: list[tuple[float, dict[str, Any], float, float, int]] = []
+            # 5. Chunky Chibi walking citizens + Y-sorted Stone Age / Bronze Age wildlife & #1 leader's tamed dog!
+            wp_idx = next((i for i, item in enumerate(waypoints) if item is wp), 0)
+            active_frozen_ids = beat_frozen_ids[wp_idx] if wp_idx < len(beat_frozen_ids) else set()
+            dt_frame = 1.0 / float(FPS)
+            draw_entities: list[tuple[float, str, Any]] = []
+            leader_dog_pose: tuple[float, float, int, bool] | None = None
+
             for w in walkers:
-                arg = t_s * w["speed"] * math.pi + w["phase"]
-                u = 0.5 - 0.5 * math.cos(arg)
+                cid = w["id"]
+                is_frozen = cid in active_frozen_ids
+                if not is_frozen:
+                    w["eff_t"] += dt_frame
+                u, du_dt, cycle_moving = _eval_walker_cycle(
+                    w["eff_t"], w["speed"], w["phase"], w["cycle_offset_s"],
+                )
+                is_moving = (not is_frozen) and cycle_moving
                 wx = w["hx"] + (w["tx"] - w["hx"]) * u
                 wy = w["hy"] + (w["ty"] - w["hy"]) * u
+                if is_moving:
+                    dx_step = (w["tx"] - w["hx"]) * du_dt
+                    if abs(dx_step) > 1e-4:
+                        w["facing"] = 1 if dx_step >= 0.0 else -1
+                facing = w["facing"]
+                if has_dog_tamed and w["rank"] == 1:
+                    leader_dog_pose = (wx - facing * 24.0, wy + 6.0, facing, is_moving)
                 if not (x0 - 55 <= wx <= x1 + 55 and y0 - 55 <= wy <= y1 + 55):
                     continue
-                du_dt = math.sin(arg)
-                dx = (w["tx"] - w["hx"]) * du_dt
-                facing = 1 if dx >= 0.0 else -1
-                visible_walkers.append((wy, w, wx, wy, facing))
-            visible_walkers.sort(key=lambda item: item[0])
+                draw_entities.append((wy, "walker", (w, wx, wy, facing, is_moving)))
+
+            if leader_dog_pose is not None:
+                d_wx, d_wy, d_facing, d_moving = leader_dog_pose
+                if x0 - 60 <= d_wx <= x1 + 60 and y0 - 60 <= d_wy <= y1 + 60:
+                    draw_entities.append((d_wy, "tamed_dog", (d_wx, d_wy, d_facing, d_moving)))
+
+            for animal in wildlife_actors:
+                a_wx, a_wy, a_facing, a_moving, a_grazing = _eval_wildlife_pose(animal, t_s)
+                if x0 - 90 <= a_wx <= x1 + 90 and y0 - 90 <= a_wy <= y1 + 90:
+                    draw_entities.append((a_wy, "wildlife", (animal, a_wx, a_wy, a_facing, a_moving, a_grazing)))
+
+            draw_entities.sort(key=lambda item: item[0])
 
             tag_candidates: list[tuple[float, float, float, str, str, bool, int]] = []
             bubble_candidates: list[tuple[float, float, float, str, float, float]] = []
             in_spawn_glint = (t_spawn_beat - 0.35) <= t_s <= (t_spawn_beat + 4.4)
             active_beat = str(wp.get("beat") or "")
 
-            for _, w, wx, wy, facing in visible_walkers:
+            for _, ent_kind, payload in draw_entities:
+                if ent_kind == "wildlife":
+                    animal, a_wx, a_wy, a_facing, a_moving, a_grazing = payload
+                    asx, asy = to_screen(a_wx, a_wy)
+                    sp_kind = animal["species"]
+                    if sp_kind == "mammoth":
+                        _draw_chibi_mammoth(
+                            draw, asx, asy, zoom, a_facing, t_s, animal["seed"],
+                            is_moving=a_moving, is_grazing=a_grazing, is_frosted=is_ice_age_active,
+                        )
+                    elif sp_kind == "deer":
+                        _draw_chibi_deer(
+                            draw, asx, asy, zoom, a_facing, t_s, animal["seed"],
+                            is_moving=a_moving, is_grazing=a_grazing, has_antlers=bool(animal.get("antlers")),
+                        )
+                    elif sp_kind == "wolf":
+                        _draw_chibi_wolf(
+                            draw, asx, asy, zoom, a_facing, t_s, animal["seed"],
+                            is_moving=a_moving,
+                        )
+                    elif sp_kind == "sheep":
+                        _draw_chibi_sheep(
+                            draw, asx, asy, zoom, a_facing, t_s, animal["seed"],
+                            is_moving=a_moving, is_grazing=a_grazing,
+                        )
+                    elif sp_kind == "ox":
+                        _draw_chibi_ox(
+                            draw, asx, asy, zoom, a_facing, t_s, animal["seed"],
+                            is_moving=a_moving, is_grazing=a_grazing,
+                        )
+                    continue
+
+                if ent_kind == "tamed_dog":
+                    d_wx, d_wy, d_facing, d_moving = payload
+                    dsx, dsy = to_screen(d_wx, d_wy)
+                    _draw_chibi_tamed_dog(draw, dsx, dsy, zoom, d_facing, t_s, is_moving=d_moving)
+                    continue
+
+                w, wx, wy, facing, is_moving = payload
                 sx, sy = to_screen(wx, wy)
                 cid = w["id"]
-                is_spot = (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id)
+                is_spot = (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id) or (cid in active_frozen_ids)
                 show_glint = w["is_new"] and in_spawn_glint
-                top_y = _draw_chibi_citizen(
+                # Returns a STEADY, non-bouncing Y-anchor above the ground base position `sy`.
+                steady_top_y = _draw_chibi_citizen(
                     draw, sx, sy, zoom, w, era, fidx, t_s, facing,
                     is_spotlighted=is_spot,
                     show_new_glint=show_glint,
                     has_clothes=has_clothes,
                     has_props=has_props,
                     has_fire=has_fire,
+                    is_moving=is_moving,
                 )
 
                 if 365 < sy < 1235 and 55 < sx < OUT_W - 55:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
-                    is_vip = (cid == active_focus_id) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
-                    if is_vip or (zoom >= 1.35 and dist_center < 420):
-                        prio = -1000.0 if cid == active_focus_id else (dist_center - (260.0 if is_vip else 0.0))
+                    is_vip = (cid == active_focus_id) or (cid in active_frozen_ids) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
+                    if is_vip or (zoom >= 1.25 and dist_center < 440):
+                        if cid == active_focus_id:
+                            prio = -1000.0
+                        elif cid in active_frozen_ids:
+                            prio = -650.0 + dist_center * 0.1
+                        else:
+                            prio = dist_center - (260.0 if is_vip else 0.0)
                         lbl = f"#{cid} {w['name']}" if day <= 1 else f"#{cid} {w['name']} • Gen {w['gen']}"
-                        tag_candidates.append((prio, sx, top_y - 6.0, lbl, w["og_badge"], is_vip, cid))
+                        tag_candidates.append((prio, sx, steady_top_y - 6.0, lbl, w["og_badge"], is_vip, cid))
 
                     # Deterministic staggered 1-second (30-frame) comic micro speech bubbles (1.3x scale!).
                     cycle_len = 135  # 4.5s per citizen slot, staggered cleanly
                     slot_frame = (fidx + cid * 37) % cycle_len
-                    if slot_frame < 30 and 410 < top_y < 1205:
+                    if slot_frame < 30 and 410 < steady_top_y < 1205:
                         if slot_frame < 4:
                             b_pop = pop_in_scale(slot_frame / 4.0 * 0.40, 0.40)
                         elif slot_frame >= 27:
@@ -3656,7 +4590,7 @@ def render_episode(
                         else:
                             b_icon = ("coin", "hammer", "flame" if has_fire else "coin", "crown")[cid % 4]
                         b_prio = dist_center - (220.0 if is_vip else 0.0)
-                        bubble_candidates.append((b_prio, sx, top_y, b_icon, b_pop, zoom))
+                        bubble_candidates.append((b_prio, sx, steady_top_y, b_icon, b_pop, zoom))
 
             # 5b. Subtle cool twilight lighting on Day 1 before fire is discovered (keeps cave mood mysterious!).
             if not has_fire and season_name == "Earth":
@@ -3664,22 +4598,23 @@ def render_episode(
 
             # 6. Unified dynamic screen-space labels (textbbox + 14px padding) with STRICT collision avoidance!
             placed_boxes: list[tuple[float, float, float, float]] = []
-            # Reserve upper-left zone while the 1.5s `DAY 1` flashback PiP is visible on Day 4+.
+            # Reserve upper-left zone while the 1.5s 240x240 `DAY 1` flashback PiP is visible on Day 4+.
             if day1_pip_img is not None and 0.0 <= t_s <= 1.50:
-                placed_boxes.append((34.0, 354.0, 302.0, 636.0))
+                placed_boxes.append((34.0, 352.0, 298.0, 616.0))
 
             for prio, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
                 if cid == active_focus_id:
                     _draw_pill_label(
                         draw, sx, sy_top, lbl, fonts["tag"],
-                        fill_bg=(16, 20, 28, 226), border_col=(*GOLD_HIGHLIGHT, 245),
+                        fill_bg=(16, 20, 28, 228), border_col=(*GOLD_HIGHLIGHT, 245),
                         text_col=(255, 248, 220), placed_boxes=placed_boxes, pad_x=14.0, pad_y=6.0,
                         badge_text=og_badge, badge_col=GOLD_HIGHLIGHT,
                     )
 
-            # Anchor label for the central bare cave / biome starter on Days 1-6 (Day 7+ uses permanent monument).
+            # Prioritize the permanent `THE ORIGINAL CAVE` monument plaque (Day 7+) / bare cave label (Days 1-6)
+            # BEFORE all other monuments so it is ALWAYS visible and never suppressed by collision avoidance.
             if not has_orig_cave_monument and x0 - 40 <= CAVE_X <= x1 + 40 and y0 - 40 <= CAVE_Y <= y1 + 40:
-                csx, csy = to_screen(CAVE_X, CAVE_Y - 102.0)
+                csx, csy = to_screen(CAVE_X, CAVE_Y - 114.0)
                 if 366 < csy < 1180:
                     _draw_pill_label(
                         draw, csx, csy, _cave_starter_label(season_name), fonts["mon_label"],
@@ -3690,23 +4625,27 @@ def render_episode(
                 msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
                 if 366 < msy < 1180:
                     _draw_pill_label(
-                        draw, msx, msy + 56.0 + 3.0 * math.sin(t_s * 4.4),
+                        draw, msx, msy + 56.0,
                         "CITIZEN #1 SPOT OPEN", fonts["tag"],
                         fill_bg=(28, 22, 10, 238), border_col=(*GOLD_HIGHLIGHT, 255),
                         text_col=GOLD_HIGHLIGHT, placed_boxes=placed_boxes, pad_x=16.0, pad_y=7.0,
                         badge_text="[OG]", badge_col=(255, 250, 228),
                     )
 
-            for m in monuments:
-                mx, my = float(m["x"]), float(m["y"])
+            ordered_monuments = sorted(monuments, key=lambda item: 0 if str(item.get("kind")) == "original_cave" else 1)
+            for m in ordered_monuments:
+                mx, my = _resolve_monument_pos(m)
+                is_cave_mon = str(m.get("kind")) == "original_cave"
                 if x0 - 40 <= mx <= x1 + 40 and y0 - 40 <= my <= y1 + 40:
-                    y_off = -104.0 if str(m.get("kind")) == "original_cave" else 48.0
+                    y_off = -118.0 if is_cave_mon else 46.0
                     sx, sy = to_screen(mx, my + y_off)
                     if 360 < sy < 1235:
                         _draw_pill_label(
-                            draw, sx, sy + (0.0 if y_off < 0 else 28.0), str(m.get("name") or "").upper(), fonts["mon_label"],
-                            fill_bg=(26, 20, 14, 224), border_col=(*GOLD_HIGHLIGHT, 240) if str(m.get("kind")) == "original_cave" else (*pal["accent"], 235),
-                            text_col=(255, 238, 178), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
+                            draw, sx, sy + (0.0 if is_cave_mon else 28.0), str(m.get("name") or "").upper(), fonts["mon_label"],
+                            fill_bg=(26, 20, 14, 232) if is_cave_mon else (26, 20, 14, 220),
+                            border_col=(*GOLD_HIGHLIGHT, 250) if is_cave_mon else (*pal["accent"], 235),
+                            text_col=GOLD_HIGHLIGHT if is_cave_mon else (255, 238, 178),
+                            placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
                         )
 
             for d in districts:
@@ -3720,10 +4659,12 @@ def render_episode(
                             text_col=(224, 255, 228), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
                         )
 
+            # Cap floating citizen nameplates to top 4 spotlighted/nearest on Day 4+ (max 5 on Days 1-3) for crispness.
+            max_floating_tags = 4 if has_huts else 5
             tag_candidates.sort(key=lambda item: item[0])
             drawn_citizens = 1 if active_focus_id >= 0 and any(c[6] == active_focus_id for c in tag_candidates) else 0
             for _, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
-                if cid == active_focus_id or drawn_citizens >= 6:
+                if cid == active_focus_id or drawn_citizens >= max_floating_tags:
                     continue
                 ok = _draw_pill_label(
                     draw, sx, sy_top, lbl, fonts["tag"],
@@ -3736,6 +4677,39 @@ def render_episode(
                 if ok:
                     drawn_citizens += 1
 
+            # 6a. Stationary plot/building labels (Day 4+ once huts unlock, e.g. `#42 Priya`) directly below owned homes.
+            if has_huts and building_label_plots:
+                plot_candidates: list[tuple[float, float, float, str, bool]] = []
+                for cid_b, cname_b, bx_w, by_w, is_vip_b in building_label_plots:
+                    if not (x0 + 40 <= bx_w <= x1 - 40 and y0 + 50 <= by_w <= y1 - 50):
+                        continue
+                    bsx, bsy = to_screen(bx_w, by_w + 32.0)
+                    if not (395 < bsy < 1228 and 64 < bsx < OUT_W - 64):
+                        continue
+                    dc_b = math.hypot(bsx - OUT_W * 0.5, bsy - OUT_H * 0.46)
+                    if cid_b == active_focus_id:
+                        p_b = -500.0
+                    elif is_vip_b:
+                        p_b = dc_b - 220.0
+                    else:
+                        p_b = dc_b
+                    plot_candidates.append((p_b, bsx, bsy + 22.0, f"#{cid_b} {cname_b}", is_vip_b or cid_b == active_focus_id))
+                plot_candidates.sort(key=lambda item: item[0])
+                max_plot_labels = 8 if zoom >= 1.28 else 4
+                drawn_plots = 0
+                for _, bsx, bsy_bot, plbl, pv_vip in plot_candidates:
+                    if drawn_plots >= max_plot_labels:
+                        break
+                    ok_pl = _draw_pill_label(
+                        draw, bsx, bsy_bot, plbl, fonts["plot_label"],
+                        fill_bg=(22, 18, 14, 192),
+                        border_col=(*GOLD_HIGHLIGHT, 215) if pv_vip else (208, 190, 148, 165),
+                        text_col=(255, 246, 216) if pv_vip else (244, 238, 224),
+                        placed_boxes=placed_boxes, pad_x=10.0, pad_y=3.0,
+                    )
+                    if ok_pl:
+                        drawn_plots += 1
+
             # 6b. Comic micro speech bubbles (1.3x scale, max 2 visible at once; zero overlap with labels/PiP).
             bubble_candidates.sort(key=lambda item: item[0])
             bubbles_drawn = 0
@@ -3745,15 +4719,41 @@ def render_episode(
                 if _draw_micro_speech_bubble(draw, bsx, btop_y, b_icon, b_pop, bzoom, placed_boxes):
                     bubbles_drawn += 1
 
-            # 7. Weather, crisis & empty-cave launch overlays.
-            if has_disaster and t_s < 6.5:
+            # 7. Weather, crisis, Ice Age frost/snow & empty-cave launch overlays.
+            if is_ice_age_active:
+                # Cool icy-blue/cyan color grade (~22% alpha on Earth Days 6-7) + 56 falling snow particles ALL episode!
+                base_tint_a = 56 if season_name != "Frostpunk Ice Age" else 34
+                if has_disaster and t_s < 6.5:
+                    gust_fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
+                    tint_a = min(72, int(base_tint_a + 18 * gust_fade))
+                else:
+                    gust_fade = 0.0
+                    tint_a = base_tint_a
+                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(116, 184, 236, tint_a))
+                if gust_fade > 0.01:
+                    streak_col = (228, 248, 255, int(158 * gust_fade))
+                    for s_i in range(28):
+                        sx_l = ((s_i * 197 + int(t_s * 760)) % (OUT_W + 240)) - 120
+                        sy_l = ((s_i * 263 + int(t_s * 1080)) % (OUT_H + 240)) - 120
+                        draw.line((sx_l, sy_l, sx_l - 34, sy_l + 60), fill=streak_col, width=2)
+                for s_i in range(ICE_SNOW_PARTICLE_COUNT):
+                    drift_vx = 92.0 + (s_i % 5) * 24.0
+                    fall_vy = 148.0 + (s_i % 6) * 28.0
+                    sway_x = math.sin(t_s * (1.8 + (s_i % 4) * 0.45) + s_i * 1.13) * (14.0 + (s_i % 3) * 6.0)
+                    sx_f = ((s_i * 193 + t_s * drift_vx + sway_x) % (OUT_W + 48)) - 24.0
+                    sy_f = ((s_i * 229 + t_s * fall_vy) % (OUT_H + 48)) - 24.0
+                    fr = 2.4 + (s_i % 4) * 1.25
+                    halo_r = fr * 1.85
+                    draw.ellipse((sx_f - halo_r, sy_f - halo_r, sx_f + halo_r, sy_f + halo_r), fill=(208, 238, 255, 86))
+                    draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(250, 253, 255, 224 if s_i % 2 == 0 else 192))
+            elif has_disaster and t_s < 6.5:
                 fade = _clamp(1.0 - max(0.0, t_s - 4.0) / 2.5, 0.0, 1.0)
                 dl = disaster_name.lower()
-                is_ice = "ice" in dl or "storm" in dl or "blizzard" in dl or "flood" in dl
+                is_wet = "storm" in dl or "flood" in dl
                 if is_plague or "plague" in dl:
                     tint = (84, 128, 62, int(44 * fade))
                     streak_col = (188, 232, 134, int(145 * fade))
-                elif is_ice:
+                elif is_wet:
                     tint = (116, 188, 248, int(48 * fade))
                     streak_col = (224, 246, 255, int(172 * fade))
                 else:
@@ -3770,13 +4770,6 @@ def render_episode(
                     sx_r = ((s_i * 191 + int(t_s * 420)) % (OUT_W + 120)) - 60
                     sy_r = ((s_i * 251 + int(t_s * 1120)) % (OUT_H + 120)) - 60
                     draw.line((sx_r, sy_r, sx_r - 16, sy_r + 38), fill=(196, 234, 255, 135), width=2)
-            elif is_ice_warning or season_name == "Frostpunk Ice Age":
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(138, 198, 248, 22 if is_ice_warning else 14))
-                for s_i in range(28):
-                    sx_f = ((s_i * 211 + int(t_s * (160 + (s_i % 3) * 45))) % (OUT_W + 40)) - 20
-                    sy_f = ((s_i * 179 + int(t_s * (210 + (s_i % 4) * 40))) % (OUT_H + 40)) - 20
-                    fr = 2.5 + (s_i % 3) * 1.5
-                    draw.ellipse((sx_f - fr, sy_f - fr, sx_f + fr, sy_f + fr), fill=(234, 248, 255, 165))
             elif is_empty_launch:
                 # Subtle drifting wind wisps & cool dust motes across the empty twilight cave valley.
                 for d_i in range(32):

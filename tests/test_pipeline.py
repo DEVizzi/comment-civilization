@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import math
 import os
 import re
 import sys
@@ -546,6 +547,153 @@ class TestCommentCivilization(unittest.TestCase):
             with wave.open(str(p), "rb") as wf:
                 self.assertEqual(wf.getframerate(), 44100)
                 self.assertGreater(wf.getnframes(), 1000)
+
+    def test_cave_monument_clearance_and_day3_dog_tamed(self):
+        state = _fresh_day0_state()
+        for day in range(1, 9):
+            comments = fetch_comments.build_mock_comments(state) if day <= 4 else [{
+                "platform": "yt", "user_id": f"UC_extra_{day}_{i}", "display_name": f"User{day}{i}",
+                "video_key": f"yt:v_{day}", "text": "#FARM",
+            } for i in range(12)]
+            ev = fetch_comments.process_comments(state, comments)
+            plan = sim_engine.simulate_day(state, ev)
+            if day <= 2:
+                self.assertFalse(plan["dog_tamed"])
+                self.assertNotIn("dog_tamed", plan["unlocked_techs"])
+            else:
+                self.assertTrue(plan["dog_tamed"])
+                self.assertIn("dog_tamed", plan["unlocked_techs"])
+            if day == 3:
+                self.assertEqual(plan["newly_unlocked_tech"], "clothes")
+                self.assertIn("tamed the first wolf", plan["script"].lower())
+            # Every non-cave monument MUST maintain >= 220px clearance from (CAVE_X, CAVE_Y).
+            for m in state.get("monuments") or []:
+                if m.get("kind") == "original_cave":
+                    self.assertEqual((m["x"], m["y"]), (sim_engine.CAVE_X, sim_engine.CAVE_Y))
+                else:
+                    dist = math.hypot(float(m["x"]) - sim_engine.CAVE_X, float(m["y"]) - sim_engine.CAVE_Y)
+                    self.assertGreaterEqual(dist, 220.0, f"Day {day} monument {m['name']} too close to cave: {dist:.1f}px")
+            # Citizen plots stay clear of the preserved cave mouth.
+            for c in (state.get("citizens") or {}).values():
+                cdist = math.hypot(float(c["x"]) - sim_engine.CAVE_X, float(c["y"]) - sim_engine.CAVE_Y)
+                self.assertGreaterEqual(cdist, 165.0, f"Day {day} citizen #{c['id']} overlaps cave: {cdist:.1f}px")
+            _assert_natural_tts_script(self, plan["script"], f"Day {day}")
+
+    def test_readability_movement_camera_roads_frost_pip_and_wildlife(self):
+        try:
+            import numpy as np
+            from PIL import Image, ImageDraw
+            import render_video as rv
+        except ImportError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+
+        # 1. Stroll & Work 6s cycle (~65% speed reduction, 2s stroll + 4s zero-drift pause).
+        self.assertAlmostEqual(rv.WALKER_SPEED_FACTOR, 0.35, places=2)
+        self.assertEqual(rv.WALKER_CYCLE_S, 6.0)
+        self.assertEqual(rv.WALKER_STROLL_S, 2.0)
+        u0, _, mv0 = rv._eval_walker_cycle(0.5, 0.06, 0.0, 0.0)
+        u1, _, mv1 = rv._eval_walker_cycle(1.5, 0.06, 0.0, 0.0)
+        self.assertTrue(mv0 and mv1)
+        self.assertNotAlmostEqual(u0, u1, places=4)
+        u_p1, dv_p1, mv_p1 = rv._eval_walker_cycle(2.1, 0.06, 0.0, 0.0)
+        u_p2, dv_p2, mv_p2 = rv._eval_walker_cycle(5.9, 0.06, 0.0, 0.0)
+        self.assertFalse(mv_p1 or mv_p2)
+        self.assertEqual(dv_p1, 0.0)
+        self.assertEqual(dv_p2, 0.0)
+        self.assertAlmostEqual(u_p1, u_p2, places=9)
+
+        # 2. Steady non-bouncing nameplate Y across frames (both walking and stationary).
+        canvas = Image.new("RGB", (400, 400), (40, 60, 40))
+        drw = ImageDraw.Draw(canvas, "RGBA")
+        walker = {
+            "id": 7, "name": "Priya", "gen": 2, "job": "Builder", "color": (242, 186, 56),
+            "skin": rv._CHIBI_SKIN_TONES[0], "hair_color": rv._CHIBI_HAIR_COLORS[0],
+            "hair_style": 1, "band_color": rv._CHIBI_BAND_COLORS[0], "outfit_idx": 1,
+            "rank": 1, "is_veteran": True, "cape_color": (232, 178, 42),
+        }
+        ys_walk = [rv._draw_chibi_citizen(drw, 200.0, 260.0, 1.5, walker, "Cave Era", f, f / 30.0, 1, is_moving=True) for f in range(0, 45, 5)]
+        ys_idle = [rv._draw_chibi_citizen(drw, 200.0, 260.0, 1.5, walker, "Cave Era", f, f / 30.0, 1, is_moving=False) for f in range(0, 45, 5)]
+        self.assertEqual(len(set(round(v, 6) for v in ys_walk + ys_idle)), 1)
+
+        # 3. Snappy 0.6s cubic ease-in-out pan + rock-steady hold (zero wobble!) + 1% slow zoom.
+        wps = [
+            {"t_start": 0.0, "t_end": 4.0, "target_x": 1000.0, "target_y": 1000.0, "zoom": 1.10},
+            {"t_start": 4.0, "t_end": 8.0, "target_x": 1400.0, "target_y": 1200.0, "zoom": 1.60},
+        ]
+        mid_x, _, _, _ = rv._sample_camera(4.30, wps)
+        self.assertAlmostEqual(mid_x, 1200.0, places=2)
+        h1_x, h1_y, h1_z, _ = rv._sample_camera(4.65, wps)
+        h2_x, h2_y, h2_z, _ = rv._sample_camera(7.90, wps)
+        self.assertEqual((h1_x, h1_y), (1400.0, 1200.0))
+        self.assertEqual((h2_x, h2_y), (1400.0, 1200.0))
+        self.assertGreater(h2_z, h1_z)
+        self.assertLessEqual(h2_z - 1.60, 0.017)
+
+        # 4. Defensive monument pushout guard & capped local road connectors (<= 185px).
+        rx, ry = rv._resolve_monument_pos({"kind": "statue", "x": rv.CAVE_X, "y": rv.CAVE_Y - 120})
+        self.assertGreaterEqual(math.hypot(rx - rv.CAVE_X, ry - rv.CAVE_Y), rv.MIN_CAVE_MONUMENT_CLEARANCE)
+        cx_o, cy_o = rv._resolve_monument_pos({"kind": "original_cave", "x": 999, "y": 999})
+        self.assertEqual((cx_o, cy_o), (float(rv.CAVE_X), float(rv.CAVE_Y)))
+
+        road_img = Image.new("RGB", (rv.WORLD_SIZE, rv.WORLD_SIZE), (60, 100, 50))
+        rdraw = ImageDraw.Draw(road_img, "RGBA")
+        pal = rv._resolve_world_palette("Cave Era", "Earth", 0)
+        dummy_plots = [
+            {"x": rv.PLAZA_X + 320, "y": rv.PLAZA_Y - 110},
+            {"x": rv.PLAZA_X + 460, "y": rv.PLAZA_Y - 150},
+            {"x": rv.PLAZA_X - 780, "y": rv.PLAZA_Y - 620},  # far isolated plot must NOT shoot a long stripe!
+            {"x": rv.PLAZA_X + 120, "y": rv.PLAZA_Y + 290},
+        ]
+        segs = rv._draw_local_road_connectors(rdraw, dummy_plots, pal, "Earth")
+        self.assertGreaterEqual(len(segs), 2)
+        for sx0, sy0, sx1, sy1 in segs:
+            self.assertLessEqual(math.hypot(sx1 - sx0, sy1 - sy0), rv.MAX_ROAD_SEG_LEN + 1e-6)
+
+        # 5. Day 1 240x240 PiP full opacity at 0.5s, partial fade at 1.35s, gone at 1.55s.
+        snap = Image.new("RGB", (360, 360), (90, 95, 105))
+        fonts = {"pip_label": rv._load_font(18)}
+        f_full = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (0, 0, 0))
+        f_fade = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (0, 0, 0))
+        f_gone = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (0, 0, 0))
+        rv._draw_day1_flashback_pip(f_full, snap, 0.50, fonts)
+        rv._draw_day1_flashback_pip(f_fade, snap, 1.35, fonts)
+        rv._draw_day1_flashback_pip(f_gone, snap, 1.55, fonts)
+        s_full = int(np.asarray(f_full).sum())
+        s_fade = int(np.asarray(f_fade).sum())
+        self.assertGreater(s_full, s_fade)
+        self.assertGreater(s_fade, 0)
+        self.assertEqual(int(np.asarray(f_gone).sum()), 0)
+
+        # 6. Ice Age frost tint & 45-60 snow particles on Days 6-7 & Frostpunk, off on Day 8.
+        self.assertTrue(45 <= rv.ICE_SNOW_PARTICLE_COUNT <= 60)
+        self.assertTrue(rv._is_ice_age_active(6, "Earth"))
+        self.assertTrue(rv._is_ice_age_active(7, "Earth"))
+        self.assertTrue(rv._is_ice_age_active(1, "Frostpunk Ice Age"))
+        self.assertFalse(rv._is_ice_age_active(8, "Earth"))
+        st_warm = _fresh_day0_state()
+        st_warm.update({"day": 8, "era": "Bronze Age", "era_index": 1, "unlocked_techs": ["fire", "huts"]})
+        st_ice = _fresh_day0_state()
+        st_ice.update({"day": 6, "era": "Cave Era", "era_index": 0, "unlocked_techs": ["fire", "huts"]})
+        arr_warm = np.asarray(rv.bake_world_canvas(st_warm, set()), dtype=np.float32)
+        arr_ice = np.asarray(rv.bake_world_canvas(st_ice, set()), dtype=np.float32)
+        self.assertGreater(float((arr_ice[..., 2] - arr_ice[..., 0]).mean()), float((arr_warm[..., 2] - arr_warm[..., 0]).mean()) + 15.0)
+
+        # 7. Wildlife roster transitions (Days 1-2 wolves+mammoths+deer -> Days 3-7 no wild wolves -> Day 8+ sheep+ox) + draw smoke test.
+        sp_d1 = {a["species"] for a in rv._build_wildlife_actors(1, "Earth", False, [])}
+        sp_d3 = {a["species"] for a in rv._build_wildlife_actors(3, "Earth", True, [])}
+        sp_d8 = {a["species"] for a in rv._build_wildlife_actors(8, "Earth", True, [{"tag": "#FARM", "x": 660, "y": 920}])}
+        self.assertEqual(sp_d1, {"mammoth", "deer", "wolf"})
+        self.assertEqual(sp_d3, {"mammoth", "deer"})
+        self.assertEqual(sp_d8, {"sheep", "ox"})
+        wcan = Image.new("RGB", (600, 200), (80, 120, 60))
+        wdrw = ImageDraw.Draw(wcan, "RGBA")
+        rv._draw_chibi_mammoth(wdrw, 80, 140, 1.2, 1, 1.0, 11, is_moving=True, is_grazing=False, is_frosted=True)
+        rv._draw_chibi_deer(wdrw, 180, 140, 1.2, -1, 1.0, 31, is_moving=False, is_grazing=True, has_antlers=True)
+        rv._draw_chibi_wolf(wdrw, 270, 140, 1.2, 1, 1.0, 71, is_moving=True)
+        rv._draw_chibi_tamed_dog(wdrw, 355, 140, 1.2, 1, 1.0, is_moving=False)
+        rv._draw_chibi_sheep(wdrw, 440, 140, 1.2, -1, 1.0, 101, is_moving=False, is_grazing=True)
+        rv._draw_chibi_ox(wdrw, 530, 140, 1.2, 1, 1.0, 127, is_moving=True, is_grazing=False)
+        self.assertGreater(int(np.abs(np.asarray(wcan, dtype=np.int16) - np.array([80, 120, 60])).sum()), 50000)
 
 
 if __name__ == "__main__":

@@ -365,6 +365,8 @@ def main(argv: list[str] | None = None) -> int:
             timelapse_dir=BATCH_TIMELAPSE_DIR,
             save_artifacts=True,
         )
+        if day == 1 and not BATCH_SNAPSHOT_PATH.is_file():
+            raise RuntimeError(f"Expected Day 1 snapshot missing at {BATCH_SNAPSHOT_PATH}")
         size_mb = out_mp4.stat().st_size / (1024 * 1024)
         print(f"[BATCH] Rendered {out_mp4.name} ({size_mb:.2f} MB) in {time.time() - t_day:.1f}s.")
         msg_id: int | None = None

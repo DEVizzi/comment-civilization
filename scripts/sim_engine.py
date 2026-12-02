@@ -512,8 +512,8 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
         "kind": "landing_pad",
         "name": f"{emperor_name}'s {landing_label}",
         "honoree": emperor_name,
-        "x": PLAZA_X + 215,
-        "y": PLAZA_Y - 195,
+        "x": PLAZA_X + 245,
+        "y": PLAZA_Y - 220,
         "era_built": "Cave Era",
     }]
     state["active_vote"] = {
@@ -616,10 +616,13 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     for req_day, tech_name in daily_unlock_order:
         if day >= req_day and _unlock_tech(unlocked, tech_name) and req_day == day:
             newly_unlocked_tech = tech_name
+    if day >= 3:
+        _unlock_tech(unlocked, "dog_tamed")
     if day >= 6:
         _unlock_tech(unlocked, "crisis_warning")
     state["unlocked_techs"] = unlocked
 
+    has_dog_tamed = ("dog_tamed" in unlocked) or (day >= 3) or (era_idx >= 1)
     has_huts = ("huts" in unlocked) or (era_idx >= 1)
     has_wheel = ("wheel" in unlocked) or (era_idx >= 1)
     is_ice_age_warning = (day == 6)
@@ -683,7 +686,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             "gold": int(cdata.get("gold", 0)),
             "monument": "",
             "x": PLAZA_X,
-            "y": PLAZA_Y - 305 if idx == 0 else PLAZA_Y,
+            "y": PLAZA_Y - 400 if idx == 0 else PLAZA_Y + 10,
         })
 
     if day >= 7:
@@ -696,9 +699,9 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
 
     if has_huts:
         top3_slots = [
-            ("top_1", m_titles["statue"], "statue", PLAZA_X, PLAZA_Y - 305),
-            ("top_2", m_titles["hospital"], "hospital", PLAZA_X + 215, PLAZA_Y + 15),
-            ("top_3", m_titles["fountain"], "fountain", PLAZA_X - 215, PLAZA_Y + 15),
+            ("top_1", m_titles["statue"], "statue", PLAZA_X, PLAZA_Y - 400),
+            ("top_2", m_titles["hospital"], "hospital", PLAZA_X + 235, PLAZA_Y + 10),
+            ("top_3", m_titles["fountain"], "fountain", PLAZA_X - 235, PLAZA_Y + 10),
         ]
         for idx, (slot, base_label, kind, mx, my) in enumerate(top3_slots):
             if idx < len(ranked):
@@ -931,7 +934,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif day == 3:
         beat1 = f"Freezing winds hit the cave, so {pop} commenters just unlocked their very first fur clothes!"
         beat2 = f"No more bare loincloths for {names_str}. The whole tribe is warm and growing stronger beside the fire!"
-        beat3 = f"{leader_name} wears the Tribal Chief headdress with a golden aura. Tomorrow, everyone builds personal huts!"
+        beat3 = f"{leader_name} wears the Chief headdress and even tamed the first wolf! Tomorrow, everyone builds personal huts!"
         beat4 = cta_line
         hook_toast, hook_icon = "TECH UNLOCKED: FUR CLOTHES!", "spark"
         spawn_toast = f"{pop} TRIBESPEOPLE READY!"
@@ -1131,7 +1134,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     else:
         spawn_xy = (int(spawn_pick["x"]), int(spawn_pick["y"])) if spawn_pick else (PLAZA_X + 260, PLAZA_Y - 190)
         up_xy = (int(upgrade_focus_item["x"]), int(upgrade_focus_item["y"])) if upgrade_focus_item else (CAVE_X, CAVE_Y)
-        gw_xy = (CAVE_X, CAVE_Y) if day in (7, 8) else ((int(top3_summary[0]["x"]), int(top3_summary[0]["y"])) if top3_summary else (CAVE_X, CAVE_Y))
+        gw_xy = (CAVE_X, CAVE_Y - 75) if day in (7, 8) else ((int(top3_summary[0]["x"]), int(top3_summary[0]["y"])) if top3_summary else (CAVE_X, CAVE_Y))
         if day in (8, 10, 13):
             mon_xy = (PLAZA_X, 1860)  # Showcase Bronze Age river docks / sailing boats / swelling flood river!
         elif day == 16:
@@ -1139,12 +1142,12 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         elif day == 17:
             mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
         else:
-            mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 215, PLAZA_Y + 15)
+            mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 235, PLAZA_Y + 10)
         waypoints = [
             {"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 25, "zoom": 1.12, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
             {"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id},
             {"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 2.00, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id},
-            {"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.82, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": int(great_work["citizen_id"]) if great_work else -1},
+            {"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.44 if day in (7, 8) else 1.72, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": int(great_work["citizen_id"]) if great_work else -1},
             {"t_start": 17.6, "t_end": 21.4, "target_x": mon_xy[0], "target_y": mon_xy[1], "zoom": 1.56 if day in (8, 10, 13) else 1.66, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
             {"t_start": 21.4, "t_end": 26.5, "target_x": PLAZA_X, "target_y": PLAZA_Y + 35, "zoom": 0.94, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
@@ -1236,6 +1239,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "era": era,
         "era_changed": era_changed,
         "unlocked_techs": list(unlocked),
+        "dog_tamed": has_dog_tamed,
         "newly_unlocked_tech": newly_unlocked_tech,
         "unlock_label": unlock_label,
         "is_empty_launch": is_empty_launch,

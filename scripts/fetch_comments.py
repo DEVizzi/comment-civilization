@@ -204,15 +204,15 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
             occupied.append((float(d["x"]), float(d["y"])))
 
     # Keep central monument anchor points and quadrant district slots reserved even before unlocked.
+    cave_x, cave_y = PLAZA_X, PLAZA_Y - 125
     reserved = [
         (PLAZA_X, PLAZA_Y),
-        (PLAZA_X, PLAZA_Y - 125),
-        (PLAZA_X, PLAZA_Y - 195),
-        (PLAZA_X, PLAZA_Y - 305),
-        (PLAZA_X + 205, PLAZA_Y),
-        (PLAZA_X + 215, PLAZA_Y - 195),
-        (PLAZA_X - 205, PLAZA_Y),
-        (PLAZA_X, PLAZA_Y + 195),
+        (cave_x, cave_y),
+        (PLAZA_X, PLAZA_Y - 400),
+        (PLAZA_X + 235, PLAZA_Y + 10),
+        (PLAZA_X + 245, PLAZA_Y - 220),
+        (PLAZA_X - 235, PLAZA_Y + 10),
+        (PLAZA_X, PLAZA_Y + 210),
     ]
     occupied.extend(reserved)
     district_anchors = [
@@ -231,6 +231,7 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
     for spacing in spacings:
         cell = float(spacing)
         spacing_sq = cell * cell
+        cave_clear_sq = (188.0 if spacing >= 48 else 168.0) ** 2
         grid: dict[tuple[int, int], list[tuple[float, float]]] = {}
         for ox, oy in occupied:
             key = (int(ox // cell), int(oy // cell))
@@ -246,8 +247,10 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
             y = int(round(PLAZA_Y + radius * math.sin(angle)))
             if x < margin_x or x > WORLD_SIZE - margin_x or y < margin_y or y > WORLD_SIZE - 260:
                 continue
-            # Keep clear of the central plaza and the 4 main avenues.
+            # Keep clear of the central plaza, the preserved Day 1 rock cave, and the 4 main avenues.
             if math.hypot(x - PLAZA_X, y - PLAZA_Y) < 270:
+                continue
+            if (x - cave_x) ** 2 + (y - cave_y) ** 2 < cave_clear_sq:
                 continue
             if abs(x - PLAZA_X) < 82 or abs(y - PLAZA_Y) < 82:
                 continue
