@@ -13,6 +13,11 @@ on:
         required: false
         type: number
         default: 8
+      days:
+        description: "Optional comma-separated day numbers in 1..70 to render (overrides start_day/end_day)"
+        required: false
+        type: string
+        default: ""
       skip_telegram:
         description: "Render & verify without sending to Telegram"
         required: false
@@ -29,12 +34,13 @@ concurrency:
 jobs:
   batch_8days:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 55
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       START_DAY: ${{ inputs.start_day || '1' }}
       END_DAY: ${{ inputs.end_day || '8' }}
+      DAYS: ${{ inputs.days || '' }}
       SKIP_TELEGRAM: ${{ inputs.skip_telegram == true && 'true' || 'false' }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
@@ -68,20 +74,31 @@ jobs:
 
       - name: Run batch render & 1-by-1 Telegram delivery
         run: |
-          if [ "$SKIP_TELEGRAM" = "true" ]; then
-            python scripts/test_batch_8days.py --start-day "$START_DAY" --end-day "$END_DAY" --skip-telegram
+          CMD=(python scripts/test_batch_8days.py)
+          if [ -n "$DAYS" ]; then
+            CMD+=(--days "$DAYS")
           else
-            python scripts/test_batch_8days.py --start-day "$START_DAY" --end-day "$END_DAY"
+            CMD+=(--start-day "$START_DAY" --end-day "$END_DAY")
           fi
+          if [ "$SKIP_TELEGRAM" = "true" ]; then
+            CMD+=(--skip-telegram)
+          fi
+          "${CMD[@]}"
 
       - name: Verify rendered MP4s with ffprobe & confirm live world_state.json untouched
         run: |
           python - <<'PY'
           import json, os, subprocess
           from pathlib import Path
-          s_day = int(os.environ.get("START_DAY", "1"))
-          e_day = int(os.environ.get("END_DAY", "8"))
-          for day in range(s_day, e_day + 1):
+          days_raw = (os.environ.get("DAYS") or "").strip()
+          if days_raw:
+              target_days = sorted({int(tok.strip()) for tok in days_raw.split(",") if tok.strip()})
+          else:
+              s_day = int(os.environ.get("START_DAY", "1"))
+              e_day = int(os.environ.get("END_DAY", "8"))
+              target_days = list(range(s_day, e_day + 1))
+          assert target_days, "No target days to verify!"
+          for day in target_days:
               mp4 = Path(f"output/batch/day_{day:02d}.mp4")
               assert mp4.is_file(), f"Missing {mp4}"
               info = json.loads(subprocess.check_output([
@@ -95,7 +112,7 @@ jobs:
               assert v and a, f"{mp4}: missing stream v={len(v)} a={len(a)}"
               assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"{mp4}: bad dims {v[0]}"
               assert v[0].get("r_frame_rate") in ("30/1", "30"), f"{mp4}: bad fps {v[0].get('r_frame_rate')}"
-              assert 20.0 <= dur <= 34.0, f"{mp4}: unexpected duration {dur:.2f}s"
+              assert 20.0 <= dur <= 42.0, f"{mp4}: unexpected duration {dur:.2f}s"
               print(f"[VERIFIED] {mp4.name}: 1080x1920 @ {v[0]['r_frame_rate']}fps, {dur:.2f}s, {size_mb:.2f} MB, {v[0]['codec_name']}+{a[0]['codec_name']}")
           snap = Path("tmp/batch_snapshots/s1_day1.png")
           assert snap.is_file(), "Missing isolated Day 1 snapshot!"

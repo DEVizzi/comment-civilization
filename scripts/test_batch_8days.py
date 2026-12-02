@@ -24,6 +24,8 @@ import json
 import os
 import random
 import re
+import shutil
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -107,6 +109,7 @@ def _fresh_season1_day0() -> dict[str, Any]:
     return {
         "season": 1,
         "season_name": "Earth",
+        "season_length": 70,
         "day": 0,
         "era_index": 0,
         "year": -10000,
@@ -224,55 +227,133 @@ def build_escalating_comments(state: dict[str, Any], day: int, target_total: int
     return batch
 
 
+_TELEGRAM_MAX_BYTES = 48 * 1024 * 1024
+
+
+def _prepare_telegram_upload(video_path: Path) -> tuple[Path, bool]:
+    """Returns a Telegram-safe MP4 (<=48 MB) without downgrading the master `-crf 18` render."""
+    orig_bytes = video_path.stat().st_size
+    if orig_bytes <= _TELEGRAM_MAX_BYTES:
+        return video_path, False
+    ffmpeg = shutil.which("ffmpeg")
+    if not ffmpeg:
+        print(f"[TELEGRAM] Warning: {video_path.name} is {orig_bytes / (1024 * 1024):.2f} MB (>48 MB) and ffmpeg is missing.")
+        return video_path, False
+    tmp_path = video_path.parent / f".tg_{video_path.stem}.mp4"
+    orig_mb = orig_bytes / (1024 * 1024)
+    for crf in (23, 27):
+        subprocess.run(
+            [
+                ffmpeg, "-y", "-hide_banner", "-loglevel", "error",
+                "-i", str(video_path),
+                "-c:v", "libx264", "-preset", "fast", "-crf", str(crf),
+                "-pix_fmt", "yuv420p",
+                "-c:a", "aac", "-b:a", "128k",
+                "-movflags", "+faststart",
+                str(tmp_path),
+            ],
+            check=True,
+        )
+        tg_bytes = tmp_path.stat().st_size
+        print(
+            f"[TELEGRAM] Transcoded upload copy for {video_path.name} "
+            f"({orig_mb:.2f} MB -> {tg_bytes / (1024 * 1024):.2f} MB, crf={crf}; master kept untouched)."
+        )
+        if tg_bytes <= 49 * 1024 * 1024:
+            return tmp_path, True
+    return tmp_path, True
+
+
+def parse_days_arg(raw: str) -> list[int]:
+    """Parses a comma-separated list of Season 1 day numbers (1..70) into sorted unique ints."""
+    days: set[int] = set()
+    for tok in raw.split(","):
+        s = tok.strip()
+        if not s:
+            continue
+        if not s.isdigit():
+            raise ValueError(f"Invalid day token in --days: {tok!r}")
+        d = int(s)
+        if not (1 <= d <= 70):
+            raise ValueError(f"Day {d} out of supported range 1..70")
+        days.add(d)
+    if not days:
+        raise ValueError("--days did not contain any valid day numbers")
+    return sorted(days)
+
+
+def target_pop_for_day(day: int, use_fast_70_curve: bool = False) -> int:
+    """Returns simulated population target; caps long multi-era runs at 0->950 (matches preview_49_days)."""
+    if use_fast_70_curve:
+        if day <= 8:
+            return TARGET_POP_BY_DAY[day]
+        return 350 + int(round((day - 8) * (600 / 62.0)))
+    return TARGET_POP_BY_DAY.get(day, 350 + int(round((day - 8) * (600 / 62.0))))
+
+
 def send_video_to_telegram(video_path: Path, caption: str, bot_token: str, chat_id: str) -> int:
     """Uploads a rendered MP4 to Telegram Bot API `sendVideo` with retry and redacted errors."""
     import requests
 
     url = f"https://api.telegram.org/bot{bot_token}/sendVideo"
+    upload_path, is_temp = _prepare_telegram_upload(video_path)
     last_err = ""
-    for attempt in range(1, 4):
-        try:
-            with video_path.open("rb") as fh:
-                resp = requests.post(
-                    url,
-                    data={
-                        "chat_id": chat_id,
-                        "caption": caption[:1000],
-                        "supports_streaming": "true",
-                        "width": "1080",
-                        "height": "1920",
-                    },
-                    files={"video": (video_path.name, fh, "video/mp4")},
-                    timeout=180,
-                )
-            if resp.status_code == 200:
-                payload = resp.json()
-                if payload.get("ok"):
-                    return int((payload.get("result") or {}).get("message_id", 0))
-                last_err = f"API not ok: {_redact(payload)}"
-            elif resp.status_code in (429, 500, 502, 503, 504):
-                retry_after = 4 * attempt
-                try:
-                    retry_after = int(((resp.json().get("parameters") or {}).get("retry_after")) or retry_after)
-                except Exception:
-                    pass
-                last_err = f"HTTP {resp.status_code}: {_redact(resp.text)}"
-                print(f"[TELEGRAM] Transient error on attempt {attempt}/3 ({last_err}); sleeping {retry_after}s...")
-                time.sleep(min(30, retry_after))
-                continue
-            else:
-                raise RuntimeError(f"Telegram HTTP {resp.status_code}: {_redact(resp.text)}")
-        except requests.RequestException as exc:
-            last_err = _redact(exc)
-            print(f"[TELEGRAM] Network error on attempt {attempt}/3 ({last_err}); retrying in {3 * attempt}s...")
-            time.sleep(3 * attempt)
-    raise RuntimeError(f"Telegram sendVideo failed after 3 attempts for {video_path.name}: {last_err}")
+    try:
+        for attempt in range(1, 4):
+            try:
+                with upload_path.open("rb") as fh:
+                    resp = requests.post(
+                        url,
+                        data={
+                            "chat_id": chat_id,
+                            "caption": caption[:1000],
+                            "supports_streaming": "true",
+                            "width": "1080",
+                            "height": "1920",
+                        },
+                        files={"video": (video_path.name, fh, "video/mp4")},
+                        timeout=180,
+                    )
+                if resp.status_code == 200:
+                    payload = resp.json()
+                    if payload.get("ok"):
+                        return int((payload.get("result") or {}).get("message_id", 0))
+                    last_err = f"API not ok: {_redact(payload)}"
+                elif resp.status_code in (429, 500, 502, 503, 504):
+                    retry_after = 4 * attempt
+                    try:
+                        retry_after = int(((resp.json().get("parameters") or {}).get("retry_after")) or retry_after)
+                    except Exception:
+                        pass
+                    last_err = f"HTTP {resp.status_code}: {_redact(resp.text)}"
+                    print(f"[TELEGRAM] Transient error on attempt {attempt}/3 ({last_err}); sleeping {retry_after}s...")
+                    time.sleep(min(30, retry_after))
+                    continue
+                else:
+                    raise RuntimeError(f"Telegram HTTP {resp.status_code}: {_redact(resp.text)}")
+            except requests.RequestException as exc:
+                last_err = _redact(exc)
+                print(f"[TELEGRAM] Network error on attempt {attempt}/3 ({last_err}); retrying in {3 * attempt}s...")
+                time.sleep(3 * attempt)
+        raise RuntimeError(f"Telegram sendVideo failed after 3 attempts for {video_path.name}: {last_err}")
+    finally:
+        if is_temp and upload_path.is_file():
+            try:
+                upload_path.unlink()
+            except OSError:
+                pass
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Batch-simulate and render Days 1-8 of Comment Civilization.")
+    parser = argparse.ArgumentParser(description="Batch-simulate and render Season 1 episodes of Comment Civilization.")
     parser.add_argument("--start-day", type=int, default=1, help="First day to simulate (default 1)")
     parser.add_argument("--end-day", type=int, default=8, help="Last day to simulate (default 8)")
+    parser.add_argument(
+        "--days",
+        type=str,
+        default="",
+        help="Optional comma-separated day numbers in 1..70 to render (overrides --start-day/--end-day)",
+    )
     parser.add_argument("--skip-telegram", action="store_true", help="Skip uploading videos to Telegram")
     parser.add_argument("--dry-sim-only", action="store_true", help="Run ingestion + simulation only (no video render)")
     args = parser.parse_args(argv)
@@ -303,15 +384,27 @@ def main(argv: list[str] | None = None) -> int:
     rendered_summary: list[dict[str, Any]] = []
     t_all = time.time()
 
-    end_day = max(1, min(70, int(args.end_day)))
-    start_day = max(1, min(end_day, int(args.start_day)))
+    days_raw = (args.days or "").strip()
+    if days_raw:
+        selected_days = parse_days_arg(days_raw)
+        render_days = set(selected_days)
+        end_day = max(selected_days)
+        use_fast_70_curve = True
+        print(f"[BATCH] Selected {len(selected_days)} days to render: {selected_days} (fast dense 0->950 pop curve)")
+    else:
+        end_day = max(1, min(70, int(args.end_day)))
+        start_day = max(1, min(end_day, int(args.start_day)))
+        selected_days = list(range(start_day, end_day + 1))
+        render_days = set(selected_days)
+        use_fast_70_curve = end_day > 20
 
     for day in range(1, end_day + 1):
-        target_pop = TARGET_POP_BY_DAY.get(day, 4100 + (day - 20) * 350)
+        target_pop = target_pop_for_day(day, use_fast_70_curve=use_fast_70_curve)
         raw_comments = build_escalating_comments(state, day, target_pop)
         events = fetch_comments.process_comments(state, raw_comments) if raw_comments else {
             "new_citizens": [],
             "returning_citizens": [],
+            "revived": [],
             "upgrades": [],
             "referrals": [],
             "commenters_today": [],
@@ -327,22 +420,26 @@ def main(argv: list[str] | None = None) -> int:
 
         pop = int(plan["total_population"])
         era = str(plan["era"])
+        era_num = ((day - 1) // 7) + 1
+        season_len = int(plan.get("season_length", 70))
+        year_lbl = str(plan.get("year_label") or sim_engine.format_year_label(int(plan.get("year", -10000))))
         unlock_lbl = str(plan.get("unlock_label") or plan.get("newly_unlocked_tech") or era)
         ms = plan.get("next_milestone") or {}
 
-        if day < start_day:
+        if day not in render_days:
             # Capture the authentic empty-cave Day 1 snapshot so Day 4+ Flashback PiP still works!
             if day == 1 and (not args.dry_sim_only) and render_video is not None and not BATCH_SNAPSHOT_PATH.is_file():
                 w1 = render_video.bake_world_canvas(state, dynamic_citizen_ids=set())
                 pal1 = render_video._resolve_world_palette(era, str(plan.get("season_name") or "Earth"), 0)
                 render_video.save_day1_snapshot(w1, state, plan, pal1, [], BATCH_SNAPSHOT_PATH)
                 print(f"[SNAPSHOT] Pre-captured empty Day 1 360x360 snapshot -> {BATCH_SNAPSHOT_PATH}")
-            print(f"[PRESIM] Day {day}/{end_day} | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}")
+            print(f"[PRESIM] Day {day}/{season_len} ({year_lbl}) | Era {era_num}/10: {era} | Pop: {pop} | Unlock: {unlock_lbl}")
             continue
 
         print(
-            f"\n[BATCH] === Day {day}/{end_day} | Era: {era} | Pop: {pop} (target {target_pop}) "
-            f"| Unlock: {unlock_lbl} | HUD Milestone: {ms.get('current')}/{ms.get('target')} -> {ms.get('label')} "
+            f"\n[BATCH] === Era {era_num}/10 • Day {day}/{season_len} ({year_lbl}) | Era: {era} "
+            f"| Pop: {pop} (target {target_pop}) | Unlock: {unlock_lbl} "
+            f"| HUD Milestone: {ms.get('current')}/{ms.get('target')} -> {ms.get('label')} "
             f"| Words: {plan['word_count']} ==="
         )
         print(f"[BATCH] Script: {plan['script']}")
@@ -351,7 +448,15 @@ def main(argv: list[str] | None = None) -> int:
         voice_mp3 = BATCH_WORK_DIR / f"voice_day_{day:02d}.mp3"
 
         if args.dry_sim_only:
-            rendered_summary.append({"day": day, "era": era, "pop": pop, "unlock": unlock_lbl, "mp4": str(out_mp4)})
+            rendered_summary.append({
+                "day": day,
+                "era_num": era_num,
+                "era": era,
+                "year_label": year_lbl,
+                "pop": pop,
+                "unlock": unlock_lbl,
+                "mp4": str(out_mp4),
+            })
             continue
 
         assert render_video is not None
@@ -364,6 +469,7 @@ def main(argv: list[str] | None = None) -> int:
             snapshot_path=BATCH_SNAPSHOT_PATH,
             timelapse_dir=BATCH_TIMELAPSE_DIR,
             save_artifacts=True,
+            recap_out=BATCH_OUT_DIR / "season_recap.mp4",
         )
         if day == 1 and not BATCH_SNAPSHOT_PATH.is_file():
             raise RuntimeError(f"Expected Day 1 snapshot missing at {BATCH_SNAPSHOT_PATH}")
@@ -371,15 +477,20 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[BATCH] Rendered {out_mp4.name} ({size_mb:.2f} MB) in {time.time() - t_day:.1f}s.")
         msg_id: int | None = None
         if can_telegram:
-            caption = f"Day {day}/{end_day} | Era: {era} | Pop: {pop} | Unlock: {unlock_lbl}"
+            caption = (
+                f"Era {era_num}/10 • Day {day}/{season_len} ({year_lbl}) "
+                f"| {era} | Pop {pop:,} | {unlock_lbl}"
+            )
             msg_id = send_video_to_telegram(out_mp4, caption, bot_token, chat_id)
             print(f"[TELEGRAM] Sent {out_mp4.name} -> message_id={msg_id} ({caption})")
             if day < end_day:
-                time.sleep(2.0)
+                time.sleep(3.0)
 
         rendered_summary.append({
             "day": day,
+            "era_num": era_num,
             "era": era,
+            "year_label": year_lbl,
             "pop": pop,
             "unlock": unlock_lbl,
             "mp4": str(out_mp4),
