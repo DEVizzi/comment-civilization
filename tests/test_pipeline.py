@@ -695,6 +695,51 @@ class TestCommentCivilization(unittest.TestCase):
         rv._draw_chibi_ox(wdrw, 530, 140, 1.2, 1, 1.0, 127, is_moving=True, is_grazing=False)
         self.assertGreater(int(np.abs(np.asarray(wcan, dtype=np.int16) - np.array([80, 120, 60])).sum()), 50000)
 
+    def test_collision_free_paths_wildlife_trees_and_bridge_overlay(self):
+        try:
+            from PIL import Image
+            import render_video as rv
+        except ImportError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+
+        # 1. River bridge overlay sprite is opaque on deck center (occludes boats underneath) & transparent on outer river.
+        pal_b = rv._resolve_world_palette("Bronze Age", "Earth", 1)
+        br = rv._make_river_bridge_sprite(pal_b, "Bronze & Iron Age")
+        self.assertEqual(br.mode, "RGBA")
+        self.assertEqual(br.getpixel((br.width // 2, br.height // 2))[3], 255)
+        self.assertEqual(br.getpixel((2, br.height // 2))[3], 0)
+        canvas = Image.new("RGB", (240, 300), (0, 0, 255))
+        canvas.paste((255, 0, 0), (100, 130, 140, 170))  # simulated boat right at bridge center
+        canvas.paste(br, (120 - br.width // 2, 150 - br.height // 2), br)
+        self.assertNotEqual(canvas.getpixel((120, 150)), (255, 0, 0))  # boat deck occluded underneath bridge!
+
+        # 2. Baked Day 1 trees never spawn inside any wildlife roaming corridor.
+        st1 = _fresh_day0_state()
+        st1.update({"day": 1, "era": "Cave Era", "era_index": 0, "unlocked_techs": ["cave"]})
+        trees: list[tuple[float, float, float, int]] = []
+        rv.bake_world_canvas(st1, set(), out_trees=trees)
+        self.assertGreater(len(trees), 50)
+        animals = rv._build_wildlife_actors(1, "Earth", False, [])
+        for a in animals:
+            hx, hy, tx, ty = float(a["hx"]), float(a["hy"]), float(a["tx"]), float(a["ty"])
+            for k in range(5):
+                f = k / 4.0
+                ax, ay = hx + (tx - hx) * f, hy + (ty - hy) * f
+                for ttx, tty, _, _ in trees:
+                    self.assertGreater(math.hypot(ttx - ax, tty - ay), 55.0, f"{a['species']} corridor overlaps tree")
+
+        # 3. Walkers steer cleanly around houses, cave cliff, campfire, and trees.
+        dummy_cits = [
+            {"id": 1, "x": 1460, "y": 1060, "building_level": 2, "status": "active"},
+            {"id": 2, "x": 1340, "y": 1120, "building_level": 3, "status": "active"},
+            {"id": 3, "x": 1340, "y": 1240, "building_level": 1, "status": "active"},
+        ]
+        obs = rv._build_solid_obstacles(dummy_cits, [], trees[:40], has_huts=True, has_fire=True)
+        path = rv._build_safe_walker_path(1460.0, 1092.0, 1200.0, 1200.0, obs, "Earth", has_huts=True, has_fire=True)
+        self.assertGreaterEqual(len(path), 10)
+        for px, py in path:
+            self.assertTrue(rv.is_point_clear_of_obstacles(px, py, obs, erx=4.0, ery=3.0), f"Walker hit obstacle at ({px:.1f},{py:.1f})")
+
 
 if __name__ == "__main__":
     unittest.main()

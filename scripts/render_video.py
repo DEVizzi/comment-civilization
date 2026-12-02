@@ -775,11 +775,12 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
     n1 = _smooth_noise_2d(WORLD_SIZE, 10, seed)
     n2 = _smooth_noise_2d(WORLD_SIZE, 28, seed + 17)
     n3 = _smooth_noise_2d(WORLD_SIZE, 72, seed + 53)
-    elev = 0.58 * n1 + 0.30 * n2 + 0.12 * n3
+    n4 = _smooth_noise_2d(WORLD_SIZE, 200, seed + 101)
+    elev = 0.56 * n1 + 0.28 * n2 + 0.11 * n3 + 0.05 * n4
 
     dx = np.roll(elev, -3, axis=1) - np.roll(elev, 3, axis=1)
     dy = np.roll(elev, -3, axis=0) - np.roll(elev, 3, axis=0)
-    shade = np.clip(1.0 - (dx + dy) * 2.8, 0.80, 1.18)
+    shade = np.clip(1.0 - (dx + dy) * 3.1, 0.78, 1.20)
 
     g_lo = np.array(pal["grass_lo"], dtype=np.float32)
     g_hi = np.array(pal["grass_hi"], dtype=np.float32)
@@ -787,16 +788,19 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
 
     t = np.clip((elev - 0.18) / 0.68, 0.0, 1.0)[..., None]
     rgb = g_lo * (1.0 - t) + g_hi * t
-    hill_w = np.clip((elev - 0.62) / 0.28, 0.0, 1.0)[..., None] * 0.42
+    hill_w = np.clip((elev - 0.60) / 0.28, 0.0, 1.0)[..., None] * 0.44
     rgb = rgb * (1.0 - hill_w) + h_tint * hill_w
-    rgb *= shade[..., None]
+    # Subtle painterly grass grain variation breaks up flat digital smoothness
+    grain = ((n4 - 0.5) * 14.0)[..., None]
+    rgb = rgb * shade[..., None] + grain
 
     yy, xx = np.indices((WORLD_SIZE, WORLD_SIZE), dtype=np.int32)
     iso_a = (xx + 2 * yy) % 128
     iso_b = (xx - 2 * yy) % 128
     grid_mask = (iso_a < 2) | (iso_b < 2)
-    ga = float(pal["grid_alpha"]) / 255.0
-    rgb[grid_mask] = rgb[grid_mask] * (1.0 - ga) + np.array([255.0, 248.0, 224.0], dtype=np.float32) * ga
+    # Keep tactical grid whisper-soft so terrain reads like a lush illustrated storybook map
+    ga = (float(pal["grid_alpha"]) / 255.0) * 0.36
+    rgb[grid_mask] = rgb[grid_mask] * (1.0 - ga) + np.array([255.0, 248, 224.0], dtype=np.float32) * ga
 
     xs = np.arange(WORLD_SIZE, dtype=np.float32)
     rcy = 1965.0 - 0.095 * (xs - PLAZA_X) + 88.0 * np.sin(xs / 340.0)
@@ -804,22 +808,25 @@ def _build_terrain_base(pal: dict[str, Any], seed: int) -> Image.Image:
     width_var = 96.0 + 18.0 * np.sin(xs / 210.0 + 1.1)
     dist_norm = dist_r / width_var[None, :]
 
-    sand_mask = (dist_norm >= 0.92) & (dist_norm < 1.30)
+    sand_mask = (dist_norm >= 0.92) & (dist_norm < 1.34)
     sand_col = np.array(pal["sand"], dtype=np.float32)
-    sand_blend = np.clip((1.30 - dist_norm) / 0.38, 0.0, 1.0)[..., None]
-    rgb = np.where(sand_mask[..., None], rgb * (1.0 - sand_blend * 0.88) + sand_col * (sand_blend * 0.88), rgb)
+    sand_blend = np.clip((1.34 - dist_norm) / 0.42, 0.0, 1.0)[..., None]
+    # Darker wet-sand rim right along the water's edge
+    wet_factor = np.where((dist_norm < 1.06)[..., None], 0.80, 1.0)
+    rgb = np.where(sand_mask[..., None], rgb * (1.0 - sand_blend * 0.88) + (sand_col * wet_factor) * (sand_blend * 0.88), rgb)
 
     water_mask = dist_norm < 0.98
     w_depth = np.clip(1.0 - dist_norm, 0.0, 1.0)[..., None]
     w_deep = np.array(pal["water_deep"], dtype=np.float32)
     w_shal = np.array(pal["water_shallow"], dtype=np.float32)
-    w_col = w_shal * (1.0 - w_depth * 0.78) + w_deep * (w_depth * 0.78)
+    w_col = w_shal * (1.0 - w_depth * 0.80) + w_deep * (w_depth * 0.80)
     ripple = (np.sin(xx * 0.045 + yy * 0.16 + n2 * 5.0) * 0.5 + 0.5)
-    foam = ((dist_norm > 0.85) & (dist_norm < 0.96)).astype(np.float32) * 0.42
-    w_col += (ripple[..., None] * 14.0) + foam[..., None] * np.array([210.0, 235.0, 238.0], dtype=np.float32)
+    caustic = (np.sin(xx * 0.09 - yy * 0.12 + n3 * 6.0) * 0.5 + 0.5) ** 3
+    foam = ((dist_norm > 0.86) & (dist_norm < 0.97)).astype(np.float32) * (0.36 + 0.24 * n3)
+    w_col += (ripple[..., None] * 14.0) + (caustic[..., None] * 16.0) + foam[..., None] * np.array([224.0, 246.0, 250.0], dtype=np.float32)
     rgb = np.where(water_mask[..., None], w_col, rgb)
 
-    sun_g = np.clip(1.0 - (xx + yy) / (WORLD_SIZE * 1.95), 0.0, 1.0)[..., None] * 0.11
+    sun_g = np.clip(1.0 - (xx + yy) / (WORLD_SIZE * 1.90), 0.0, 1.0)[..., None] * 0.14
     sun_rgb = np.array(pal["sun_tint"], dtype=np.float32)
     rgb = rgb * (1.0 - sun_g) + sun_rgb * sun_g
     return Image.fromarray(np.clip(rgb, 0, 255).astype(np.uint8), mode="RGB")
@@ -888,24 +895,44 @@ def _draw_tree(
     is_frosted: bool = False,
 ) -> None:
     r = 16 * scale
-    draw.ellipse((x - r * 0.2, y - r * 0.2, x + r * 2.1, y + r * 0.9), fill=(18, 28, 16, 62))
-    draw.rectangle((x - 3 * scale, y - 10 * scale, x + 3 * scale, y + 3 * scale), fill=(88, 58, 36))
+    ow = max(1, int(round(1.8 * min(1.5, scale))))
+    tree_out = (24, 34, 22, 195)
+    # Soft grounded ambient shadow ellipse + cast directional shadow
+    draw.ellipse((x - r * 0.65, y - r * 0.25, x + r * 0.72, y + r * 0.36), fill=(14, 22, 14, 78))
+    draw.ellipse((x - r * 0.15, y - r * 0.22, x + r * 2.15, y + r * 0.86), fill=(18, 28, 16, 56))
+    # Flared trunk with sunlit left bark & shaded right bark
+    draw.polygon(
+        [(x - 4.4 * scale, y + 3.0 * scale), (x + 4.4 * scale, y + 3.0 * scale), (x + 3.0 * scale, y - 11.0 * scale), (x - 3.0 * scale, y - 11.0 * scale)],
+        fill=(96, 62, 38), outline=(42, 28, 18, 210), width=max(1, ow - 1),
+    )
+    draw.polygon(
+        [(x, y + 3.0 * scale), (x + 4.4 * scale, y + 3.0 * scale), (x + 3.0 * scale, y - 11.0 * scale), (x, y - 11.0 * scale)],
+        fill=(68, 44, 26),
+    )
     if variant % 2 == 0:
-        for ty, tw, th, col in ((-8, 1.15, 1.35, pal["tree_a"]), (-18, 0.92, 1.25, pal["tree_b"]), (-27, 0.65, 1.10, pal["tree_hi"])):
+        for ty, tw, th, col in ((-8, 1.18, 1.38, pal["tree_a"]), (-18, 0.94, 1.28, pal["tree_b"]), (-27, 0.68, 1.14, pal["tree_hi"])):
             by = y + ty * scale
-            draw.polygon([(x - r * tw, by), (x + r * tw, by), (x, by - r * th)], fill=col, outline=(22, 42, 22, 110))
+            draw.polygon([(x - r * tw, by), (x + r * tw, by), (x, by - r * th)], fill=col, outline=tree_out, width=ow)
+            # Subtle shaded right slope for crisp 2.5D volume
+            draw.polygon([(x, by), (x + r * tw * 0.94, by), (x, by - r * th * 0.94)], fill=(12, 24, 14, 42))
             if is_frosted:
                 draw.polygon(
                     [(x - r * tw * 0.56, by - r * th * 0.44), (x + r * tw * 0.56, by - r * th * 0.44), (x, by - r * th)],
-                    fill=(242, 250, 255, 222),
+                    fill=(242, 250, 255, 224),
                 )
     else:
-        draw.ellipse((x - r * 1.05, y - r * 2.0, x + r * 1.05, y - r * 0.15), fill=pal["tree_a"])
-        draw.ellipse((x - r * 0.95, y - r * 2.25, x + r * 0.72, y - r * 0.55), fill=pal["tree_b"])
-        draw.ellipse((x - r * 0.70, y - r * 2.15, x + r * 0.22, y - r * 1.22), fill=pal["tree_hi"])
+        # Multi-lobed fluffy deciduous canopy with crisp outline & sunlit rim highlight
+        draw.ellipse((x - r * 1.10, y - r * 1.98, x + r * 1.10, y - r * 0.14), fill=pal["tree_a"], outline=tree_out, width=ow)
+        draw.ellipse((x - r * 1.18, y - r * 1.56, x - r * 0.12, y - r * 0.36), fill=pal["tree_a"], outline=tree_out, width=max(1, ow - 1))
+        draw.ellipse((x + r * 0.10, y - r * 1.58, x + r * 1.16, y - r * 0.34), fill=pal["tree_a"], outline=tree_out, width=max(1, ow - 1))
+        draw.ellipse((x - r * 1.00, y - r * 2.10, x + r * 0.94, y - r * 0.32), fill=pal["tree_a"])
+        draw.ellipse((x - r * 0.96, y - r * 2.28, x + r * 0.72, y - r * 0.58), fill=pal["tree_b"])
+        draw.ellipse((x - r * 0.74, y - r * 2.18, x + r * 0.24, y - r * 1.18), fill=pal["tree_hi"])
+        # Warm golden-green leaf crown highlight dots
+        draw.ellipse((x - r * 0.54, y - r * 2.02, x - r * 0.08, y - r * 1.60), fill=(255, 252, 206, 46))
         if is_frosted:
-            draw.ellipse((x - r * 0.88, y - r * 2.22, x + r * 0.74, y - r * 1.26), fill=(240, 249, 255, 218))
-            draw.ellipse((x - r * 0.58, y - r * 2.26, x + r * 0.26, y - r * 1.62), fill=(250, 254, 255, 232))
+            draw.ellipse((x - r * 0.88, y - r * 2.24, x + r * 0.74, y - r * 1.26), fill=(240, 249, 255, 220))
+            draw.ellipse((x - r * 0.58, y - r * 2.28, x + r * 0.26, y - r * 1.62), fill=(250, 254, 255, 234))
 
 
 def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: str) -> None:
@@ -967,17 +994,52 @@ def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: s
             if abs(p - PLAZA_X) > 250:
                 draw.rectangle((p, PLAZA_Y - 3, p + 28, PLAZA_Y + 3), fill=dash_col)
 
-    # Era-appropriate river crossing (rough timber log bridge in Stone Age, stone/steel later).
-    by = river_center_y(PLAZA_X)
+    # Era-appropriate river crossing (also overlaid dynamically OVER animated riverboats in render_episode!).
+    _draw_river_bridge(draw, float(PLAZA_X), river_center_y(PLAZA_X), pal, era)
+
+
+def _draw_river_bridge(
+    draw: ImageDraw.ImageDraw,
+    bx: float,
+    by: float,
+    pal: dict[str, Any],
+    era: str,
+) -> None:
+    """Draws the solid era-accurate river bridge deck, railings, bollards & cast water shadow."""
+    era = _canonical_era(era)
     if era == "Stone Age":
-        draw.rectangle((PLAZA_X - 54, by - 118, PLAZA_X + 54, by + 118), fill=(86, 54, 30), outline=(44, 28, 16), width=4)
+        # Cast drop shadow onto the water under & east of the log bridge
+        draw.rectangle((bx - 64, by - 96, bx + 72, by + 98), fill=(10, 28, 38, 76))
+        # Main heavy timber frame & log deck
+        draw.rectangle((bx - 56, by - 118, bx + 56, by + 118), fill=(86, 54, 30, 255), outline=(36, 22, 12, 255), width=4)
         for py in range(int(by - 110), int(by + 112), 14):
-            draw.rounded_rectangle((PLAZA_X - 48, py, PLAZA_X + 48, py + 11), radius=4, fill=(138, 94, 54), outline=(74, 48, 26), width=2)
+            draw.rounded_rectangle((bx - 48, py, bx + 48, py + 11), radius=4, fill=(142, 96, 56, 255), outline=(72, 46, 24, 255), width=2)
+            draw.line((bx - 42, py + 3, bx + 18, py + 3), fill=(176, 128, 82, 155), width=2)
+        # Rope-lashed side rail beams + timber corner posts
+        for sx in (bx - 53, bx + 53):
+            draw.rectangle((sx - 4, by - 116, sx + 4, by + 116), fill=(106, 68, 36, 255), outline=(36, 22, 12, 255), width=2)
+            for post_y in (-112, -56, 0, 56, 112):
+                draw.ellipse((sx - 7, by + post_y - 7, sx + 7, by + post_y + 7), fill=(128, 84, 46, 255), outline=(36, 22, 12, 255), width=2)
     else:
-        draw.rectangle((PLAZA_X - 60, by - 118, PLAZA_X + 60, by + 118), fill=(98, 72, 48), outline=(48, 34, 22), width=4)
-        draw.rectangle((PLAZA_X - 48, by - 112, PLAZA_X + 48, by + 112), fill=pal["plaza_a"])
+        draw.rectangle((bx - 70, by - 96, bx + 78, by + 98), fill=(10, 28, 38, 82))
+        draw.rectangle((bx - 60, by - 118, bx + 60, by + 118), fill=(98, 72, 48, 255), outline=(42, 30, 18, 255), width=4)
+        draw.rectangle((bx - 48, by - 114, bx + 48, by + 114), fill=(*pal["plaza_a"], 255))
         for py in range(int(by - 104), int(by + 106), 18):
-            draw.line((PLAZA_X - 46, py, PLAZA_X + 46, py), fill=(116, 92, 66, 120), width=2)
+            draw.line((bx - 46, py, bx + 46, py), fill=(116, 92, 66, 130), width=2)
+        # Raised stone/metallic side parapets & bollards
+        for sx in (bx - 54, bx + 54):
+            draw.rectangle((sx - 6, by - 118, sx + 6, by + 118), fill=(*pal["road_edge"], 255), outline=(42, 30, 18, 255), width=2)
+            for post_y in (-112, -56, 0, 56, 112):
+                draw.rounded_rectangle((sx - 8, by + post_y - 8, sx + 8, by + post_y + 8), radius=3, fill=(*pal["accent"], 255), outline=(42, 30, 18, 255), width=2)
+
+
+def _make_river_bridge_sprite(pal: dict[str, Any], era: str) -> Image.Image:
+    """Renders a transparent RGBA river bridge overlay sprite (`176x268`) composited OVER riverboats."""
+    w, h = 176, 268
+    img = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+    d = ImageDraw.Draw(img, "RGBA")
+    _draw_river_bridge(d, w * 0.5, h * 0.5, pal, era)
+    return img
 
 
 def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str) -> None:
@@ -1463,14 +1525,24 @@ def _draw_rocky_cave(
     arch_inner = (x - 42, y - 36, x + 42, y + 58)
     draw.pieslice(arch_inner, 180, 360, fill=(14, 12, 18), outline=(28, 24, 24), width=3)
     draw.rectangle((x - 42, y + 10, x + 42, y + 34), fill=(14, 12, 18))
-    # Inner rocky floor strip + subtle warm amber bounce light when fire exists outside
+    # Subtle interior stalactites & depth shadow inside the cave mouth
+    for sx_t, sw_t, sh_t in ((-24, 5, 13), (-8, 4, 9), (12, 5, 15), (26, 4, 10)):
+        draw.polygon([(x + sx_t - sw_t, y - 27), (x + sx_t + sw_t, y - 27), (x + sx_t, y - 27 + sh_t)], fill=(48, 44, 42))
+    # Hanging mossy vines draping softly over the stone arch lip
+    vine_col = (196, 224, 236) if is_frosted else (64, 114, 48)
+    vine_hi = (232, 246, 252) if is_frosted else (102, 154, 66)
+    for vx_o, vy_o, vl_o in ((-36, -34, 18), (-18, -42, 14), (4, -44, 19), (24, -40, 15), (38, -32, 12)):
+        draw.line((x + vx_o, y + vy_o, x + vx_o + (2 if vx_o > 0 else -2), y + vy_o + vl_o), fill=vine_col, width=3)
+        draw.ellipse((x + vx_o - 3, y + vy_o + vl_o * 0.45 - 2, x + vx_o + 3, y + vy_o + vl_o * 0.45 + 2), fill=vine_hi)
+    # Inner rocky floor strip + warm amber bounce light when fire exists outside
     if has_fire:
-        draw.pieslice((x - 36, y - 16, x + 36, y + 48), 180, 360, fill=(92, 46, 18, 72))
-        draw.ellipse((x - 38, y + 24, x + 38, y + 40), fill=(88, 62, 38, 195))
+        draw.pieslice((x - 38, y - 20, x + 38, y + 50), 180, 360, fill=(138, 66, 22, 82))
+        draw.pieslice((x - 28, y - 6, x + 28, y + 46), 180, 360, fill=(212, 112, 34, 54))
+        draw.ellipse((x - 38, y + 24, x + 38, y + 40), fill=(116, 76, 42, 210))
     else:
         draw.ellipse((x - 38, y + 24, x + 38, y + 40), fill=(32, 30, 38, 220))
 
-    # Flanking chunky framing boulders beside cave mouth
+    # Flanking chunky framing boulders beside cave mouth (with subtle lit highlight + firelight bounce rim)
     for bx, by, rx, ry, col in (
         (-62, 22, 20, 14, (132, 126, 116)),
         (64, 24, 22, 15, (108, 102, 94)),
@@ -1480,8 +1552,14 @@ def _draw_rocky_cave(
         (46, -22, 13, 10, (112, 106, 96)),
     ):
         draw.ellipse((x + bx - rx, y + by - ry, x + bx + rx, y + by + ry), fill=col, outline=(42, 38, 34), width=2)
+        draw.ellipse((x + bx - rx * 0.65, y + by - ry * 0.72, x + bx + rx * 0.25, y + by - ry * 0.15), fill=(182, 176, 164, 92))
+        if has_fire and by > 0:
+            draw.arc((x + bx - rx + 1, y + by - ry + 1, x + bx + rx - 1, y + by + ry - 1), 15, 165, fill=(255, 168, 72, 135), width=2)
         if is_frosted:
             draw.ellipse((x + bx - rx * 0.78, y + by - ry * 0.92, x + bx + rx * 0.72, y + by - ry * 0.10), fill=(242, 250, 255, 212))
+    # Scattered small entrance apron pebbles
+    for px_o, py_o, pr_o in ((-52, 46, 4.5), (-26, 52, 3.2), (18, 50, 3.8), (48, 44, 4.2), (76, 48, 3.0), (-78, 46, 3.2)):
+        draw.ellipse((x + px_o - pr_o, y + py_o - pr_o * 0.6, x + px_o + pr_o, y + py_o + pr_o * 0.6), fill=(112, 104, 92), outline=(58, 52, 46), width=1)
 
     # Preserved historical heritage border, gold stanchions & bronze plaque (Day 7-49 `THE ORIGINAL CAVE`!)
     if is_preserved:
@@ -1779,6 +1857,7 @@ def bake_world_canvas(
     state: dict[str, Any],
     dynamic_citizen_ids: set[int],
     is_ice_age_active: bool | None = None,
+    out_trees: list[tuple[float, float, float, int]] | None = None,
 ) -> Image.Image:
     """Pre-bakes the 2400x2400 progressive era & biome world canvas."""
     era = str(state.get("era") or "Cave Era")
@@ -1916,6 +1995,16 @@ def bake_world_canvas(
         avoid.append((rmx, rmy, 108.0))
     for d in districts:
         avoid.append((float(d["x"]), float(d["y"]), 155.0))
+    # Keep trees and rocks completely clear of every wildlife actor's roaming corridor!
+    has_dog_baked = ("dog_tamed" in unlocked) or (day >= 3) or (era_index >= 1)
+    for w_act in _build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_baked, districts=districts):
+        w_sp = str(w_act.get("species") or "")
+        w_rad = 86.0 if w_sp == "mammoth" else (68.0 if w_sp in ("deer", "ox") else 62.0)
+        whx, why = float(w_act["hx"]), float(w_act["hy"])
+        wtx, wty = float(w_act["tx"]), float(w_act["ty"])
+        for k_s in range(5):
+            f_s = k_s / 4.0
+            avoid.append((whx + (wtx - whx) * f_s, why + (wty - why) * f_s, w_rad))
 
     for d in districts:
         _draw_district(draw, d, pal, c_era)
@@ -1950,7 +2039,10 @@ def bake_world_canvas(
         if season_name == "Mars Colony" and era_index < 3:
             render_queue.append((ty, "mars_rock", (tx, ty, rng.uniform(0.8, 1.5), i)))
         else:
-            render_queue.append((ty, "tree", (tx, ty, rng.uniform(0.78, 1.42), i)))
+            t_entry = (tx, ty, rng.uniform(0.78, 1.42), i)
+            render_queue.append((ty, "tree", t_entry))
+            if out_trees is not None:
+                out_trees.append(t_entry)
 
     # Always keep the central Rocky Cave / biome starter in the world (Days 1-6 direct; Day 7+ via `original_cave` monument).
     has_orig_cave_mon = any(str(m.get("kind")) == "original_cave" for m in monuments)
@@ -2019,16 +2111,40 @@ def bake_world_canvas(
                 _draw_monument(draw, obj, pal, c_era, season_name=season_name)
 
     if season_name == "Earth":
-        for _ in range(180):
-            wx = rng.uniform(120, WORLD_SIZE - 120)
-            wy = rng.uniform(120, WORLD_SIZE - 120)
-            if abs(wy - river_center_y(wx)) < 115 or math.hypot(wx - PLAZA_X, wy - PLAZA_Y) < 255:
+        # Rich organic meadow details: painted grass blade tufts, mossy pebbles & wildflowers (avoiding plaza/cave/river/roads).
+        for k_g in range(360):
+            gx = rng.uniform(90, WORLD_SIZE - 90)
+            gy = rng.uniform(90, WORLD_SIZE - 90)
+            if abs(gy - river_center_y(gx)) < 118 or math.hypot(gx - PLAZA_X, gy - PLAZA_Y) < 252:
                 continue
-            if ice_active:
-                col = rng.choice(((242, 250, 255, 205), (218, 238, 252, 185), (186, 214, 236, 175)))
+            if math.hypot(gx - CAVE_X, gy - CAVE_Y) < 155:
+                continue
+            if has_huts and (abs(gx - PLAZA_X) < 62 or abs(gy - PLAZA_Y) < 62):
+                continue
+            if k_g % 4 == 0:
+                # Tiny multi-petal wildflower or frost crystal cluster
+                if ice_active:
+                    fcol = rng.choice(((242, 250, 255, 210), (206, 234, 252, 195)))
+                    draw.ellipse((gx - 3.5, gy - 2.5, gx + 3.5, gy + 2.5), fill=fcol)
+                else:
+                    petal = rng.choice(((255, 224, 88, 210), (255, 248, 230, 205), (218, 178, 255, 195), (255, 152, 162, 195)))
+                    for pox, poy in ((-2.2, 0.0), (2.2, 0.0), (0.0, -2.0), (0.0, 2.0)):
+                        draw.ellipse((gx + pox - 1.4, gy + poy - 1.4, gx + pox + 1.4, gy + poy + 1.4), fill=petal)
+                    draw.ellipse((gx - 1.0, gy - 1.0, gx + 1.0, gy + 1.0), fill=(255, 196, 48, 230))
+            elif k_g % 4 == 1:
+                # Subtle mossy ground pebble pair with tiny shadow
+                pr = rng.uniform(3.2, 6.2)
+                pcol = (182, 202, 218, 175) if ice_active else rng.choice(((136, 132, 118, 170), (118, 116, 104, 165)))
+                draw.ellipse((gx - pr + 1.5, gy - pr * 0.45 + 1.5, gx + pr + 1.5, gy + pr * 0.55 + 1.5), fill=(18, 26, 16, 52))
+                draw.ellipse((gx - pr, gy - pr * 0.55, gx + pr, gy + pr * 0.45), fill=pcol)
+                draw.ellipse((gx - pr * 0.55, gy - pr * 0.45, gx + pr * 0.15, gy - pr * 0.05), fill=(228, 234, 226, 110))
             else:
-                col = rng.choice(((255, 224, 96, 175), (255, 248, 224, 165), (146, 138, 126, 175)))
-            draw.ellipse((wx - 3, wy - 2, wx + 3, wy + 2), fill=col)
+                # 3-blade stylized grass tuft (`\|/`) giving lush illustrated depth
+                b_col = (152, 186, 194, 130) if ice_active else rng.choice(((58, 96, 42, 145), (146, 182, 78, 145), (72, 112, 48, 138)))
+                bh = rng.uniform(5.5, 9.5)
+                draw.line((gx, gy, gx - 4.2, gy - bh * 0.85), fill=b_col, width=2)
+                draw.line((gx, gy, gx, gy - bh), fill=b_col, width=2)
+                draw.line((gx, gy, gx + 4.2, gy - bh * 0.82), fill=b_col, width=2)
 
     return world
 
@@ -3039,6 +3155,242 @@ def _build_wildlife_actors(
     return actors
 
 
+def _build_solid_obstacles(
+    citizens: list[dict[str, Any]],
+    monuments: list[dict[str, Any]],
+    trees: list[tuple[float, float, float, int]],
+    has_huts: bool,
+    has_fire: bool,
+    has_colosseum: bool = False,
+) -> list[tuple[float, float, float, float]]:
+    """Builds elliptical ground-footprint obstacles `(ox, oy, rx, ry)` for collision-free movement."""
+    obs: list[tuple[float, float, float, float]] = [
+        # Central Rocky Cave cliff overhang (walkable dirt apron begins cleanly south of CAVE_Y + 46).
+        (float(CAVE_X), float(CAVE_Y - 22.0), 124.0, 66.0),
+    ]
+    if has_fire:
+        # Roaring central campfire stone pit (citizens & animals walk AROUND the fire, never through it!).
+        obs.append((float(PLAZA_X), float(PLAZA_Y), 42.0, 28.0))
+    if has_colosseum:
+        obs.append((1585.0, 1345.0, 136.0, 88.0))
+    if has_huts:
+        for c in citizens[:850]:
+            bx, by = float(c["x"]), float(c["y"])
+            if math.hypot(bx - CAVE_X, by - CAVE_Y) < 180.0:
+                continue
+            if has_colosseum and math.hypot(bx - 1585.0, by - 1345.0) < 140.0:
+                continue
+            lvl = max(1, min(4, int(c.get("building_level", 1))))
+            rx_b = 42.0 if lvl >= 3 else 35.0
+            ry_b = 26.0 if lvl >= 3 else 21.0
+            obs.append((bx, by - 6.0, rx_b, ry_b))
+    for m in monuments:
+        if str(m.get("kind")) == "original_cave":
+            continue
+        rmx, rmy = _resolve_monument_pos(m)
+        obs.append((rmx, rmy - 4.0, 56.0, 34.0))
+    for tx, ty, tsc, _ in trees:
+        # Tree trunk + lower canopy footprint so animals and citizens steer cleanly around every tree.
+        obs.append((float(tx), float(ty - 10.0), 19.0 * float(tsc) + 6.0, 13.0 * float(tsc) + 5.0))
+    return obs
+
+
+def is_point_clear_of_obstacles(
+    x: float,
+    y: float,
+    obstacles: list[tuple[float, float, float, float]],
+    erx: float = 0.0,
+    ery: float = 0.0,
+) -> bool:
+    """Returns True if `(x, y)` lies strictly outside every elliptical obstacle `(ox, oy, rx, ry)`."""
+    for ox, oy, rx, ry in obstacles:
+        ax = rx + erx
+        ay = ry + ery
+        dx = x - ox
+        if abs(dx) >= ax:
+            continue
+        dy = y - oy
+        if abs(dy) >= ay:
+            continue
+        if (dx / ax) ** 2 + (dy / ay) ** 2 < 0.96:
+            return False
+    return True
+
+
+def _push_point_clear(
+    x: float,
+    y: float,
+    obstacles: list[tuple[float, float, float, float]],
+    erx: float,
+    ery: float,
+    season_name: str,
+    has_bridge: bool = False,
+    max_iters: int = 8,
+) -> tuple[float, float]:
+    """Iteratively pushes `(x, y)` outside all solid obstacles and river banks (except the river bridge deck)."""
+    px, py = float(x), float(y)
+    check_river = season_name in ("Earth", "Frostpunk Ice Age")
+    for _ in range(max_iters):
+        moved = False
+        for ox, oy, rx, ry in obstacles:
+            ax = rx + erx
+            ay = ry + ery
+            dx = px - ox
+            if abs(dx) >= ax:
+                continue
+            dy = py - oy
+            if abs(dy) >= ay:
+                continue
+            nx = dx / ax
+            ny = dy / ay
+            d2 = nx * nx + ny * ny
+            if d2 < 1.0:
+                if d2 < 1e-6:
+                    px = ox
+                    py = oy + ay * 1.04
+                else:
+                    inv = 1.04 / math.sqrt(d2)
+                    px = ox + dx * inv
+                    py = oy + dy * inv
+                moved = True
+        if check_river and not (has_bridge and abs(px - PLAZA_X) <= 34.0):
+            rcy = river_center_y(px)
+            safe_r = 104.0 + ery
+            if abs(py - rcy) < safe_r:
+                py = (rcy - safe_r) if py <= rcy else (rcy + safe_r)
+                moved = True
+        px = _clamp(px, 60.0, WORLD_SIZE - 60.0)
+        py = _clamp(py, 60.0, WORLD_SIZE - 60.0)
+        if not moved:
+            break
+    return px, py
+
+
+def _sample_polyline_path(path: list[tuple[float, float]], u: float) -> tuple[float, float, float]:
+    """Samples normalized `u` in `[0, 1]` along a polyline, returning `(wx, wy, tangent_dx)`."""
+    n = len(path)
+    if n == 0:
+        return float(PLAZA_X), float(PLAZA_Y), 1.0
+    if n == 1:
+        return path[0][0], path[0][1], 1.0
+    uc = _clamp(u, 0.0, 1.0)
+    pos = uc * (n - 1)
+    idx = min(n - 2, int(pos))
+    frac = pos - idx
+    x0, y0 = path[idx]
+    x1, y1 = path[idx + 1]
+    return x0 + (x1 - x0) * frac, y0 + (y1 - y0) * frac, (x1 - x0)
+
+
+def _build_safe_entity_path(
+    hx: float,
+    hy: float,
+    tx: float,
+    ty: float,
+    obstacles: list[tuple[float, float, float, float]],
+    erx: float,
+    ery: float,
+    season_name: str,
+    has_bridge: bool = False,
+    steps: int = 20,
+    via: list[tuple[float, float]] | None = None,
+) -> list[tuple[float, float]]:
+    """Builds a smooth collision-free polyline from `(hx, hy)` to `(tx, ty)` avoiding all solid obstacles."""
+    sx, sy = _push_point_clear(hx, hy, obstacles, erx, ery, season_name, has_bridge=has_bridge)
+    ex, ey = _push_point_clear(tx, ty, obstacles, erx, ery, season_name, has_bridge=has_bridge)
+    ctrl: list[tuple[float, float]] = [(sx, sy)]
+    if via:
+        for vx, vy in via:
+            ctrl.append(_push_point_clear(vx, vy, obstacles, erx, ery, season_name, has_bridge=has_bridge))
+    ctrl.append((ex, ey))
+
+    # Resample control polyline uniformly by arc length.
+    seg_lens: list[float] = []
+    total_len = 0.0
+    for i in range(len(ctrl) - 1):
+        dl = math.hypot(ctrl[i + 1][0] - ctrl[i][0], ctrl[i + 1][1] - ctrl[i][1])
+        seg_lens.append(dl)
+        total_len += dl
+    if total_len < 1e-3:
+        return [(sx, sy), (sx, sy)]
+
+    pts: list[tuple[float, float]] = []
+    steps = max(4, steps)
+    for k in range(steps + 1):
+        target_d = (k / float(steps)) * total_len
+        acc = 0.0
+        px, py = ex, ey
+        for i, dl in enumerate(seg_lens):
+            if dl > 1e-6 and acc + dl >= target_d - 1e-6:
+                f = _clamp((target_d - acc) / dl, 0.0, 1.0)
+                px = ctrl[i][0] + (ctrl[i + 1][0] - ctrl[i][0]) * f
+                py = ctrl[i][1] + (ctrl[i + 1][1] - ctrl[i][1]) * f
+                break
+            acc += dl
+        pts.append((px, py))
+
+    # Iterative obstacle deflection + gentle Laplacian smoothing for natural curved movement around houses & trees.
+    for _ in range(4):
+        pts = [
+            _push_point_clear(px, py, obstacles, erx, ery, season_name, has_bridge=has_bridge, max_iters=6)
+            for px, py in pts
+        ]
+        if len(pts) >= 3:
+            smoothed = [pts[0]]
+            for i in range(1, len(pts) - 1):
+                smoothed.append((
+                    0.25 * pts[i - 1][0] + 0.50 * pts[i][0] + 0.25 * pts[i + 1][0],
+                    0.25 * pts[i - 1][1] + 0.50 * pts[i][1] + 0.25 * pts[i + 1][1],
+                ))
+            smoothed.append(pts[-1])
+            pts = smoothed
+
+    # Final hard projection guarantees zero vertices remain inside any obstacle.
+    pts = [
+        _push_point_clear(px, py, obstacles, erx, ery, season_name, has_bridge=has_bridge, max_iters=10)
+        for px, py in pts
+    ]
+    return pts
+
+
+def _build_safe_walker_path(
+    hx: float,
+    hy: float,
+    tx: float,
+    ty: float,
+    obstacles: list[tuple[float, float, float, float]],
+    season_name: str,
+    has_huts: bool,
+    has_fire: bool,
+) -> list[tuple[float, float]]:
+    """Routes citizens along open avenues/plaza lanes (Day 4+) or campfire arcs (Days 1-3) avoiding all roofs & fire."""
+    via: list[tuple[float, float]] = []
+    if not has_huts:
+        if has_fire:
+            mx, my = (hx + tx) * 0.5, (hy + ty) * 0.5
+            df = math.hypot(mx - PLAZA_X, my - PLAZA_Y)
+            if df < 64.0:
+                ang = math.atan2(my - PLAZA_Y, mx - PLAZA_X) if df > 1e-3 else (math.pi * 0.5)
+                via.append((PLAZA_X + math.cos(ang) * 78.0, max(CAVE_Y + 56.0, PLAZA_Y + math.sin(ang) * 62.0)))
+    else:
+        # Hug the nearest wide cardinal avenue so village citizens walk down streets instead of cutting over roofs!
+        dist_ns = abs(hx - PLAZA_X) + abs(tx - PLAZA_X)
+        dist_ew = abs(hy - PLAZA_Y) + abs(ty - PLAZA_Y)
+        if math.hypot(tx - hx, ty - hy) > 120.0:
+            if dist_ns <= dist_ew:
+                lane_x = PLAZA_X + (18.0 if hx >= PLAZA_X else -18.0)
+                via.append((lane_x, hy))
+                via.append((lane_x, ty))
+            else:
+                lane_y = PLAZA_Y + (18.0 if hy >= PLAZA_Y else -18.0)
+                via.append((hx, lane_y))
+                via.append((tx, lane_y))
+    return _build_safe_entity_path(
+        hx, hy, tx, ty, obstacles, erx=9.0, ery=6.5,
+        season_name=season_name, has_bridge=has_huts, steps=24, via=via,
+    )
+
+
 def _eval_wildlife_pose(actor: dict[str, Any], t_s: float) -> tuple[float, float, int, bool, bool]:
     """Returns `(wx, wy, facing, is_moving, is_grazing)` using slow stroll + long stationary grazing pauses."""
     cyc = float(actor["cycle_s"])
@@ -3057,9 +3409,14 @@ def _eval_wildlife_pose(actor: dict[str, Any], t_s: float) -> tuple[float, float
         is_grazing = True
     arg = wt * float(actor["speed"]) * math.pi + (int(actor["seed"]) * 0.41)
     u = 0.5 - 0.5 * math.cos(arg)
-    wx = float(actor["hx"]) + (float(actor["tx"]) - float(actor["hx"])) * u
-    wy = float(actor["hy"]) + (float(actor["ty"]) - float(actor["hy"])) * u
-    dx = (float(actor["tx"]) - float(actor["hx"])) * math.sin(arg)
+    path = actor.get("path")
+    if isinstance(path, list) and len(path) >= 2:
+        wx, wy, path_dx = _sample_polyline_path(path, u)
+        dx = path_dx * math.sin(arg)
+    else:
+        wx = float(actor["hx"]) + (float(actor["tx"]) - float(actor["hx"])) * u
+        wy = float(actor["hy"]) + (float(actor["ty"]) - float(actor["hy"])) * u
+        dx = (float(actor["tx"]) - float(actor["hx"])) * math.sin(arg)
     facing = 1 if dx >= 0.0 else -1
     return wx, wy, facing, is_moving, is_grazing
 
@@ -4018,9 +4375,47 @@ def render_episode(
 
     print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/49, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
     t_bake = time.time()
-    world = bake_world_canvas(state, dynamic_citizen_ids=dynamic_ids, is_ice_age_active=is_ice_age_active)
+    placed_trees: list[tuple[float, float, float, int]] = []
+    world = bake_world_canvas(
+        state,
+        dynamic_citizen_ids=dynamic_ids,
+        is_ice_age_active=is_ice_age_active,
+        out_trees=placed_trees,
+    )
+    bridge_sprite: Image.Image | None = (
+        _make_river_bridge_sprite(pal, c_era)
+        if (has_huts and season_name in ("Earth", "Frostpunk Ice Age"))
+        else None
+    )
     vignette = _build_vignette_overlay()
-    print(f"[RENDER] World baked in {time.time() - t_bake:.2f}s. Streaming {total_frames} frames ({total_dur:.2f}s @ {FPS}fps)...")
+    print(f"[RENDER] World baked in {time.time() - t_bake:.2f}s ({len(placed_trees)} trees). Streaming {total_frames} frames ({total_dur:.2f}s @ {FPS}fps)...")
+
+    # Spatial obstacle list (cave cliff, campfire, buildings, monuments, colosseum, trees) so people & animals NEVER clip through structures!
+    solid_obstacles = _build_solid_obstacles(
+        citizens=citizens,
+        monuments=monuments,
+        trees=placed_trees,
+        has_huts=has_huts,
+        has_fire=has_fire,
+        has_colosseum=(has_colosseum and season_name == "Earth"),
+    )
+    baked_buildings_index: list[tuple[float, float, int, str]] = []
+    if has_huts:
+        for c in citizens[:850]:
+            cid_bi = int(c["id"])
+            if cid_bi in dynamic_ids:
+                continue
+            bx_bi, by_bi = float(c["x"]), float(c["y"])
+            if math.hypot(bx_bi - CAVE_X, by_bi - CAVE_Y) < 180.0:
+                continue
+            if has_colosseum and season_name == "Earth" and math.hypot(bx_bi - 1585.0, by_bi - 1345.0) < 140.0:
+                continue
+            baked_buildings_index.append((
+                bx_bi,
+                by_bi,
+                max(1, min(4, int(c.get("building_level", 1)))),
+                str(c.get("status") or "active"),
+            ))
 
     fonts = {
         "hud_title": _load_font(28),
@@ -4067,30 +4462,39 @@ def render_episode(
         crng = random.Random(cid * 7919 + 13)
         rank = top3_ids.get(cid, 0)
         if not has_huts:
-            # Days 1-3: citizens gather organically outside the bare cave mouth / around the campfire!
+            # Days 1-3: citizens gather strictly IN FRONT of the cave mouth & AROUND the campfire stone ring!
             if cid == spawn_focus_id:
-                hx, hy = float(CAVE_X - 92.0), float(CAVE_Y + 112.0)
-                tx, ty = float(CAVE_X - 42.0), float(CAVE_Y + 130.0)
+                hx, hy = float(CAVE_X - 102.0), float(PLAZA_Y - 6.0)
+                tx, ty = float(CAVE_X - 82.0), float(PLAZA_Y + 44.0)
             elif rank == 1:
-                hx, hy = float(CAVE_X + 56.0), float(CAVE_Y + 94.0)
-                tx, ty = float(CAVE_X + 18.0), float(CAVE_Y + 114.0)
+                hx, hy = float(PLAZA_X + 74.0), float(PLAZA_Y - 8.0)
+                tx, ty = float(PLAZA_X + 94.0), float(PLAZA_Y + 34.0)
             else:
-                ring_ang = (idx_c * 2.39996 + 0.35) % (2.0 * math.pi)
-                ring_r = 58.0 + (idx_c % 5) * 28.0
-                hx = float(CAVE_X) + math.cos(ring_ang) * ring_r * 1.22
-                hy = float(CAVE_Y + 118.0) + math.sin(ring_ang) * ring_r * 0.72
-                t_ang = ring_ang + (0.65 if idx_c % 2 == 0 else -0.65)
-                t_r = 56.0 + ((idx_c + 2) % 4) * 22.0
-                tx = float(PLAZA_X) + math.cos(t_ang) * t_r * 1.15
-                ty = float(PLAZA_Y + 8.0) + math.sin(t_ang) * t_r * 0.75
+                # Natural arc strictly south & flanking the campfire (never onto the rocky cave face or through flames!)
+                arc_u = ((idx_c * 0.6180339887) % 1.0)
+                ring_ang = math.radians(-18.0 + arc_u * 216.0)
+                ring_r = 72.0 + (idx_c % 4) * 26.0
+                hx = float(PLAZA_X) + math.cos(ring_ang) * ring_r * 1.18
+                hy = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(ring_ang) * ring_r * 0.78)
+                t_ang = ring_ang + (0.34 if idx_c % 2 == 0 else -0.34)
+                t_ang = _clamp(t_ang, math.radians(-22.0), math.radians(202.0))
+                tx = float(PLAZA_X) + math.cos(t_ang) * ring_r * 1.18
+                ty = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(t_ang) * ring_r * 0.78)
         else:
-            hx, hy = float(c["x"]), float(c["y"]) + 16.0
+            # Start cleanly on the front door apron south of the citizen's hut (never inside the house roof!)
+            hx, hy = float(c["x"]), float(c["y"]) + 32.0
             if districts and cid % 3 == 0:
                 dist = districts[cid % len(districts)]
-                tx, ty = float(dist["x"]) + ((cid * 29) % 70 - 35), float(dist["y"]) + ((cid * 17) % 44 - 22)
+                tx, ty = float(dist["x"]) + ((cid * 29) % 70 - 35), float(dist["y"]) + 68.0 + ((cid * 17) % 24 - 12)
             else:
                 ang = (cid * 1.17) % (2.0 * math.pi)
-                tx, ty = PLAZA_X + 108.0 * math.cos(ang), PLAZA_Y + 108.0 * math.sin(ang)
+                tx, ty = PLAZA_X + 118.0 * math.cos(ang), PLAZA_Y + 118.0 * math.sin(ang)
+
+        w_path = _build_safe_walker_path(
+            hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
+        )
+        hx, hy = w_path[0]
+        tx, ty = w_path[-1]
         job = str(c.get("job") or "Forager")
         streak = int(c.get("streak", 1))
         b_lvl = int(c.get("building_level", 1))
@@ -4105,7 +4509,7 @@ def render_episode(
             cape_col = _CHIBI_CAPE_COLORS[crng.randrange(len(_CHIBI_CAPE_COLORS))]
         is_og = bool(c.get("is_og", False))
         legacy_badges = list(c.get("legacy_badges") or [])
-        init_facing = 1 if (tx - hx) >= 0.0 else -1
+        init_facing = 1 if (w_path[min(1, len(w_path) - 1)][0] - hx) >= 0.0 else -1
         walkers.append({
             "id": cid,
             "name": str(c.get("display_name") or f"C{cid}"),
@@ -4121,6 +4525,7 @@ def render_episode(
             "hy": hy,
             "tx": tx,
             "ty": ty,
+            "path": w_path,
             "speed": (0.14 + (cid % 5) * 0.024) * WALKER_SPEED_FACTOR * speed_mult,
             "phase": 0.0 if (cid in all_focus_ids or rank == 1) else ((cid * 0.73) % (2.0 * math.pi)),
             "cycle_offset_s": 2.2 if (cid in all_focus_ids) else ((cid * 1.37) % WALKER_CYCLE_S),
@@ -4156,8 +4561,19 @@ def render_episode(
                     f_set.add(int(w_item["id"]))
         beat_frozen_ids.append(f_set)
 
-    # Procedural Chunky Chibi wildlife roster (Mammoths/Deer Days 1-7, Wolves Days 1-2, Farm Sheep/Ox Day 8+).
+    # Procedural Chunky Chibi wildlife roster routed cleanly around all trees, houses, cave, fire, monuments & river!
     wildlife_actors = _build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_tamed, districts=districts)
+    for animal in wildlife_actors:
+        sp_k = str(animal.get("species") or "")
+        arx, ary = (24.0, 14.0) if sp_k == "mammoth" else ((18.0, 10.0) if sp_k == "ox" else (14.0, 9.0))
+        a_path = _build_safe_entity_path(
+            float(animal["hx"]), float(animal["hy"]),
+            float(animal["tx"]), float(animal["ty"]),
+            solid_obstacles, arx, ary, season_name, has_bridge=False, steps=18,
+        )
+        animal["path"] = a_path
+        animal["hx"], animal["hy"] = a_path[0]
+        animal["tx"], animal["ty"] = a_path[-1]
 
     # Resolve Day 1 Flashback snapshot path (save on Day 1, load on Day 4+ for 1.5s PiP!).
     rel_snap = str(plan.get("day1_snapshot_path") or state.get("day1_snapshot_path") or f"state/snapshots/s{season}_day1.png")
@@ -4235,11 +4651,11 @@ def render_episode(
         "-i", "pipe:0",
         "-i", str(mixed_wav),
         "-map", "0:v:0", "-map", "1:a:0",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
-        "-maxrate", "10M", "-bufsize", "18M",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        "-maxrate", "16M", "-bufsize", "28M",
         "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "128k", "-ar", "44100", "-ac", "2",
+        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
         "-shortest",
         str(safe_out),
     ]
@@ -4274,8 +4690,9 @@ def render_episode(
             x1 = x0 + vw
             y1 = y0 + vh
 
-            frame = world.crop((int(x0), int(y0), int(round(x1)), int(round(y1)))).resize(
-                (OUT_W, OUT_H), Image.Resampling.BILINEAR,
+            # Subpixel floating-point BICUBIC resize eliminates staircase micro-jitter and keeps terrain/lines razor-sharp!
+            frame = world.resize(
+                (OUT_W, OUT_H), resample=Image.Resampling.BICUBIC, box=(x0, y0, x1, y1),
             )
             sx_scale = OUT_W / vw
             sy_scale = OUT_H / vh
@@ -4284,6 +4701,17 @@ def render_episode(
                 return (wx - x0) * sx_scale, (wy - y0) * sy_scale
 
             draw = ImageDraw.Draw(frame, "RGBA")
+
+            # 0b. Slow drifting cloud shadows gliding across the valley floor for rich 2.5D depth.
+            if season_name in ("Earth", "Sky Islands", "Ocean World") and not is_empty_launch:
+                for cl_i in range(2):
+                    cl_wx = ((cl_i * 1280.0 + t_s * (18.0 + cl_i * 7.0)) % (WORLD_SIZE + 800.0)) - 400.0
+                    cl_wy = 760.0 + cl_i * 680.0 + math.sin(t_s * 0.12 + cl_i) * 45.0
+                    csx, csy = to_screen(cl_wx, cl_wy)
+                    crx, cry = (285.0 + cl_i * 55.0) * zoom, (112.0 + cl_i * 22.0) * zoom
+                    if -crx <= csx <= OUT_W + crx and -cry <= csy <= OUT_H + cry:
+                        draw.ellipse((csx - crx, csy - cry, csx + crx, csy + cry), fill=(12, 20, 14, 15))
+                        draw.ellipse((csx - crx * 0.65, csy - cry * 0.62, csx + crx * 0.65, csy + cry * 0.62), fill=(12, 20, 14, 11))
 
             # 1. Subtle horizontal animated shimmer/ripple lines on the river (Earth/Ocean/Frostpunk).
             if season_name not in ("Mars Colony", "Sky Islands") or era_index >= 4:
@@ -4298,7 +4726,7 @@ def render_episode(
                         draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
                         draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
 
-            # 1b. Animated wooden Bronze Age river sailboats (Day 10+ `river_boats` unlock!).
+            # 1b. Animated wooden Bronze Age river sailboats (Day 10+ `river_boats` unlock!) — drawn UNDER the bridge!
             if has_river_boats and season_name == "Earth":
                 for b_idx in range(3):
                     dir_b = 1 if b_idx % 2 == 0 else -1
@@ -4308,21 +4736,37 @@ def render_episode(
                         bsx, bsy = to_screen(bx_w, by_w)
                         bob_b = math.sin(t_s * 3.8 + b_idx * 2.1) * 2.2 * zoom
                         bsy += bob_b
-                        # Trailing white wake
-                        draw.line((bsx - dir_b * 26 * zoom, bsy + 5 * zoom, bsx - dir_b * 62 * zoom, bsy + 9 * zoom), fill=(228, 248, 255, 130), width=max(2, int(2.2 * zoom)))
+                        # Subtle shadow darkening as the boat glides under the river bridge shadow apron
+                        in_br_shadow = has_huts and abs(bx_w - PLAZA_X) < 78.0
+                        shade_b = 0.68 if in_br_shadow else 1.0
+                        hull_col = (int(128 * shade_b), int(80 * shade_b), int(40 * shade_b))
+                        sail_col = (int(248 * shade_b), int(238 * shade_b), int(210 * shade_b))
+                        # Soft water shadow under hull + trailing white wake
+                        draw.ellipse((bsx - 24 * zoom, bsy + 3 * zoom, bsx + 24 * zoom, bsy + 12 * zoom), fill=(12, 34, 48, 86))
+                        draw.line((bsx - dir_b * 26 * zoom, bsy + 5 * zoom, bsx - dir_b * 62 * zoom, bsy + 9 * zoom), fill=(228, 248, 255, int(130 * shade_b)), width=max(2, int(2.2 * zoom)))
                         # Wooden hull
                         hw_b, hh_b = 26.0 * zoom, 8.5 * zoom
-                        draw.polygon([(bsx - hw_b, bsy), (bsx + hw_b, bsy), (bsx + hw_b * 0.72, bsy + hh_b), (bsx - hw_b * 0.72, bsy + hh_b)], fill=(128, 80, 40), outline=_CHIBI_OUTLINE, width=2)
+                        draw.polygon([(bsx - hw_b, bsy), (bsx + hw_b, bsy), (bsx + hw_b * 0.72, bsy + hh_b), (bsx - hw_b * 0.72, bsy + hh_b)], fill=hull_col, outline=_CHIBI_OUTLINE, width=2)
                         # Mast + billowed cream triangular sail
                         draw.line((bsx, bsy, bsx, bsy - 36 * zoom), fill=(84, 52, 26), width=max(2, int(3.0 * zoom)))
-                        draw.polygon([(bsx, bsy - 34 * zoom), (bsx + dir_b * 24 * zoom, bsy - 10 * zoom), (bsx, bsy - 7 * zoom)], fill=(248, 238, 210), outline=(86, 68, 44), width=2)
+                        draw.polygon([(bsx, bsy - 34 * zoom), (bsx + dir_b * 24 * zoom, bsy - 10 * zoom), (bsx, bsy - 7 * zoom)], fill=sail_col, outline=(86, 68, 44), width=2)
+
+            # 1b-overlay. Composite solid river bridge deck & railings OVER boats/ripples (and UNDER walking citizens!).
+            if bridge_sprite is not None:
+                br_wy = river_center_y(PLAZA_X)
+                if x0 - 120 <= PLAZA_X <= x1 + 120 and y0 - 160 <= br_wy <= y1 + 160:
+                    br_sx, br_sy = to_screen(PLAZA_X, br_wy)
+                    bw_s = max(8, int(round(bridge_sprite.width * zoom)))
+                    bh_s = max(8, int(round(bridge_sprite.height * zoom)))
+                    scaled_br = bridge_sprite.resize((bw_s, bh_s), Image.Resampling.BICUBIC)
+                    frame.paste(scaled_br, (int(round(br_sx - bw_s * 0.5)), int(round(br_sy - bh_s * 0.5))), scaled_br)
 
             # 1c. Empty Day 1 launch mode: pulsing golden beacon marker right at cave entrance!
             if is_empty_launch and x0 - 160 <= CAVE_X <= x1 + 160 and y0 - 160 <= CAVE_Y + 92 <= y1 + 160:
                 msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
                 pulse = 0.5 + 0.5 * math.sin(t_s * 4.4)
                 ring_a = (t_s * 0.75) % 1.0
-                _draw_radial_glow(draw, msx, msy, (56.0 + 14.0 * pulse) * zoom, GOLD_HIGHLIGHT, 128)
+                _draw_radial_glow(draw, msx, msy, (64.0 + 16.0 * pulse) * zoom, GOLD_HIGHLIGHT, 134)
                 rx_e = (22.0 + ring_a * 48.0) * zoom
                 ry_e = rx_e * 0.50
                 draw.ellipse((msx - rx_e, msy - ry_e, msx + rx_e, msy + ry_e), outline=(*GOLD_HIGHLIGHT, int(235 * (1.0 - ring_a))), width=max(3, int(3.8 * zoom)))
@@ -4340,19 +4784,42 @@ def render_episode(
                 flk_g = 1.0 + 0.14 * math.sin(t_s * 7.5)
                 _draw_radial_glow(draw, gx, gy, 118.0 * zoom * flk_g, (255, 132, 34), 108 if has_fire else 76)
 
-            # 2b. Pulsing radial glow on central campfire / beacon & plaza torches (gated behind `has_fire`!).
-            if has_fire and x0 - 110 <= PLAZA_X <= x1 + 110 and y0 - 110 <= PLAZA_Y <= y1 + 110:
+            # 2b. Pulsing radial glow on central campfire / beacon + warm cave bounce light + rising embers & smoke!
+            if has_fire and x0 - 150 <= PLAZA_X <= x1 + 150 and y0 - 150 <= PLAZA_Y <= y1 + 150:
                 px, py = to_screen(PLAZA_X, PLAZA_Y)
                 flk = 1.0 + 0.16 * math.sin(t_s * 11.5) + 0.06 * math.sin(t_s * 23.0)
                 g_rgb = (92, 238, 255) if c_era == "Space Age" else (255, 152, 42)
-                glow_r = (82.0 if not has_huts else 64.0) * zoom * flk
-                _draw_radial_glow(draw, px, py, glow_r, g_rgb, 136 if not has_huts else 118)
+                glow_r = (112.0 if not has_huts else 78.0) * zoom * flk
+                _draw_radial_glow(draw, px, py, glow_r, g_rgb, 148 if not has_huts else 122)
                 if c_era == "Stone Age":
-                    # Flickering campfire flames
-                    fh = (28.0 if day == 2 else 22.0) * zoom * flk
-                    fw = (15.0 if day == 2 else 12.0) * zoom
-                    draw.polygon([(px - fw, py + 4 * zoom), (px, py - fh), (px + fw, py + 4 * zoom)], fill=(255, 124, 28, 240))
-                    draw.polygon([(px - fw * 0.55, py + 3 * zoom), (px + 2 * math.sin(t_s * 18.0), py - fh * 0.72), (px + fw * 0.55, py + 3 * zoom)], fill=(255, 234, 118, 248))
+                    # Warm flickering firelight bouncing up onto the cave archway on Days 2-3
+                    if not has_huts:
+                        cx_gl, cy_gl = to_screen(CAVE_X, CAVE_Y + 18.0)
+                        _draw_radial_glow(draw, cx_gl, cy_gl, 94.0 * zoom * flk, (255, 146, 48), 54)
+                    # Soft curling campfire smoke puffs drifting upward
+                    for sm_i in range(5):
+                        sm_u = (t_s * 0.38 + sm_i * 0.20) % 1.0
+                        sm_x = px + math.sin(t_s * 1.9 + sm_i * 1.7 + sm_u * 4.0) * (10.0 + sm_u * 14.0) * zoom + sm_u * 12.0 * zoom
+                        sm_y = py - (18.0 + sm_u * 68.0) * zoom
+                        sm_r = (5.0 + sm_u * 10.5) * zoom
+                        sm_a = int(52 * (1.0 - sm_u) * min(1.0, sm_u * 4.0))
+                        draw.ellipse((sm_x - sm_r, sm_y - sm_r * 0.78, sm_x + sm_r, sm_y + sm_r * 0.78), fill=(228, 222, 214, sm_a))
+                    # Layered flickering campfire flames (outer crimson-orange, mid amber, bright cream-gold core)
+                    fh = (30.0 if day == 2 else 23.0) * zoom * flk
+                    fw = (16.0 if day == 2 else 13.0) * zoom
+                    sway_f = 2.6 * math.sin(t_s * 16.5) * zoom
+                    draw.polygon([(px - fw, py + 5 * zoom), (px - fw * 0.5 + sway_f * 0.5, py - fh * 0.74), (px + sway_f, py - fh), (px + fw * 0.55, py - fh * 0.68), (px + fw, py + 5 * zoom)], fill=(255, 96, 22, 238))
+                    draw.polygon([(px - fw * 0.72, py + 4 * zoom), (px + sway_f * 0.8, py - fh * 0.84), (px + fw * 0.72, py + 4 * zoom)], fill=(255, 166, 36, 244))
+                    draw.polygon([(px - fw * 0.40, py + 3 * zoom), (px + sway_f * 0.4, py - fh * 0.54), (px + fw * 0.40, py + 3 * zoom)], fill=(255, 244, 152, 250))
+                    # 12 rising glowing ember sparks floating gently upward
+                    for em_i in range(12):
+                        em_u = (t_s * (0.55 + (em_i % 3) * 0.14) + em_i * 0.083) % 1.0
+                        em_x = px + math.sin(em_u * 7.5 + em_i * 2.1) * (8.0 + (em_i % 4) * 5.0) * zoom + (em_i - 5.5) * 1.4 * zoom
+                        em_y = py - (6.0 + em_u * (74.0 if day == 2 else 54.0)) * zoom
+                        em_r = max(1.2, (2.4 * (1.0 - em_u * 0.65)) * zoom)
+                        em_a = int(240 * (1.0 - em_u) ** 0.8)
+                        em_col = (255, 232, 112, em_a) if em_i % 2 == 0 else (255, 138, 38, em_a)
+                        draw.ellipse((em_x - em_r, em_y - em_r, em_x + em_r, em_y + em_r), fill=em_col)
                 else:
                     r_in = 12.0 * zoom * flk
                     draw.ellipse((px - r_in, py - r_in, px + r_in, py + r_in), fill=(224, 252, 255, 238) if c_era == "Space Age" else (255, 234, 124, 238))
@@ -4382,71 +4849,6 @@ def render_episode(
                         draw.line((sx, sy, sx + blen * math.cos(ang), sy + blen * math.sin(ang)), fill=(252, 244, 224, 240), width=max(3, int(5 * zoom)))
                     draw.ellipse((sx - 5 * zoom, sy - 5 * zoom, sx + 5 * zoom, sy + 5 * zoom), fill=(116, 62, 34))
 
-            # 4. Dynamic newly spawned & upgraded buildings with elastic 0.2 -> 1.15 -> 1.0 (0.4s) pop-in (Day 4+ only!).
-            for db in dynamic_buildings:
-                bx, by = db["x"], db["y"]
-                if not (x0 - 160 <= bx <= x1 + 160 and y0 - 180 <= by <= y1 + 160):
-                    continue
-                sx, sy = to_screen(bx, by)
-                draw_lvl = db["to_lvl"]
-                b_scale = 1.0
-                burst_u = -1.0  # 0..1 while expanding blueprint ring + 8 sparkles fire
-
-                if db["is_up"]:
-                    if t_s < db["up_t"]:
-                        draw_lvl = db["from_lvl"]
-                        if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 0.40:
-                            b_scale = pop_in_scale(t_s - db["spawn_t"], 0.40)
-                        if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 1.05:
-                            burst_u = (t_s - db["spawn_t"]) / 1.05
-                    else:
-                        draw_lvl = db["to_lvl"]
-                        dt_u = t_s - db["up_t"]
-                        if dt_u <= 0.40:
-                            b_scale = pop_in_scale(dt_u, 0.40)
-                        if dt_u <= 1.25:
-                            burst_u = dt_u / 1.25
-                elif db["is_new"]:
-                    dt_s = t_s - db["spawn_t"]
-                    if 0.0 <= dt_s <= 0.40:
-                        b_scale = pop_in_scale(dt_s, 0.40)
-                    if 0.0 <= dt_s <= 1.10:
-                        burst_u = dt_s / 1.10
-
-                if burst_u >= 0.0:
-                    ring_rx = (28.0 + burst_u * 66.0) * zoom
-                    ring_ry = ring_rx * 0.58
-                    ra = int(245 * (1.0 - burst_u))
-                    draw.ellipse((sx - ring_rx, sy - ring_ry, sx + ring_rx, sy + ring_ry), outline=(*GOLD_HIGHLIGHT, ra), width=max(3, int(4.5 * zoom)))
-                    inner_rx = ring_rx * 0.68
-                    inner_ry = ring_ry * 0.68
-                    draw.ellipse((sx - inner_rx, sy - inner_ry, sx + inner_rx, sy + inner_ry), outline=(255, 248, 198, int(ra * 0.7)), width=max(2, int(2.5 * zoom)))
-
-                sp_key = (1, "ruined") if db["status"] == "ruined" else (draw_lvl, "active")
-                sp = sprite_cache[sp_key]
-                eff_scale = zoom * b_scale
-                sw = max(8, int(round(SPRITE_W * eff_scale)))
-                sh = max(8, int(round(SPRITE_H * eff_scale)))
-                scaled_sp = sp.resize((sw, sh), Image.Resampling.BILINEAR)
-                paste_x = int(round(sx - SPRITE_AX * eff_scale))
-                paste_y = int(round(sy - SPRITE_AY * eff_scale))
-                frame.paste(scaled_sp, (paste_x, paste_y), scaled_sp)
-
-                if 0.0 <= burst_u <= 0.95:
-                    pa = int(250 * (1.0 - burst_u))
-                    for k, ang in enumerate(burst_angles):
-                        dist_p = (18.0 + burst_u * (68.0 + (k % 2) * 18.0)) * zoom
-                        px_p = sx + math.cos(ang) * dist_p
-                        py_p = sy - 26.0 * zoom + math.sin(ang) * dist_p * 0.62 - burst_u * 38.0 * zoom
-                        pr = max(2.5, (6.0 * (1.0 - burst_u * 0.7)) * zoom)
-                        pcol = GOLD_HIGHLIGHT if k % 2 == 0 else (255, 250, 214)
-                        draw.ellipse((px_p - pr, py_p - pr, px_p + pr, py_p + pr), fill=(*pcol, pa))
-
-                if db["is_up"] and t_s >= db["up_t"] + 0.12 and zoom > 1.35:
-                    bob = math.sin(t_s * 4.2 + db["id"]) * 4.0
-                    by_l = sy - (58 + draw_lvl * 18) * zoom + bob
-                    draw.text((sx, by_l), f"LVL {draw_lvl} ▲", fill=GOLD_HIGHLIGHT, font=fonts["pop"], anchor="mm", stroke_width=4, stroke_fill=(18, 14, 10))
-
             # 4b. Day 49 Space Age Finale rocket launch!
             if is_finale:
                 r_wx, r_wy = PLAZA_X + 185.0, PLAZA_Y - 115.0
@@ -4454,12 +4856,19 @@ def render_episode(
                     rsx, rsy = to_screen(r_wx, r_wy)
                     _draw_finale_rocket(draw, rsx, rsy, zoom, t_s)
 
-            # 5. Chunky Chibi walking citizens + Y-sorted Stone Age / Bronze Age wildlife & #1 leader's tamed dog!
+            # 5. Unified 2.5D Y-sorted pass: dynamic buildings + foreground occluding houses/trees + citizens + wildlife + tamed dog!
             wp_idx = next((i for i, item in enumerate(waypoints) if item is wp), 0)
             active_frozen_ids = beat_frozen_ids[wp_idx] if wp_idx < len(beat_frozen_ids) else set()
             dt_frame = 1.0 / float(FPS)
             draw_entities: list[tuple[float, str, Any]] = []
+            mover_positions: list[tuple[float, float]] = []
             leader_dog_pose: tuple[float, float, int, bool] | None = None
+
+            # Include dynamic popping/upgrading buildings right inside the Y-sorted queue so people walk BEHIND/IN FRONT properly.
+            for db in dynamic_buildings:
+                bx, by = db["x"], db["y"]
+                if x0 - 160 <= bx <= x1 + 160 and y0 - 180 <= by <= y1 + 160:
+                    draw_entities.append((by, "dyn_building", db))
 
             for w in walkers:
                 cid = w["id"]
@@ -4470,28 +4879,51 @@ def render_episode(
                     w["eff_t"], w["speed"], w["phase"], w["cycle_offset_s"],
                 )
                 is_moving = (not is_frozen) and cycle_moving
-                wx = w["hx"] + (w["tx"] - w["hx"]) * u
-                wy = w["hy"] + (w["ty"] - w["hy"]) * u
+                wx, wy, path_dx = _sample_polyline_path(w["path"], u)
                 if is_moving:
-                    dx_step = (w["tx"] - w["hx"]) * du_dt
+                    dx_step = path_dx * du_dt
                     if abs(dx_step) > 1e-4:
                         w["facing"] = 1 if dx_step >= 0.0 else -1
                 facing = w["facing"]
                 if has_dog_tamed and w["rank"] == 1:
-                    leader_dog_pose = (wx - facing * 24.0, wy + 6.0, facing, is_moving)
+                    raw_dx, raw_dy = wx - facing * 24.0, wy + 6.0
+                    d_wx, d_wy = _push_point_clear(
+                        raw_dx, raw_dy, solid_obstacles, 12.0, 8.0, season_name, has_bridge=has_huts,
+                    )
+                    leader_dog_pose = (d_wx, d_wy, facing, is_moving)
                 if not (x0 - 55 <= wx <= x1 + 55 and y0 - 55 <= wy <= y1 + 55):
                     continue
+                mover_positions.append((wx, wy))
                 draw_entities.append((wy, "walker", (w, wx, wy, facing, is_moving)))
 
             if leader_dog_pose is not None:
                 d_wx, d_wy, d_facing, d_moving = leader_dog_pose
                 if x0 - 60 <= d_wx <= x1 + 60 and y0 - 60 <= d_wy <= y1 + 60:
+                    mover_positions.append((d_wx, d_wy))
                     draw_entities.append((d_wy, "tamed_dog", (d_wx, d_wy, d_facing, d_moving)))
 
             for animal in wildlife_actors:
                 a_wx, a_wy, a_facing, a_moving, a_grazing = _eval_wildlife_pose(animal, t_s)
                 if x0 - 90 <= a_wx <= x1 + 90 and y0 - 90 <= a_wy <= y1 + 90:
+                    mover_positions.append((a_wx, a_wy))
                     draw_entities.append((a_wy, "wildlife", (animal, a_wx, a_wy, a_facing, a_moving, a_grazing)))
+
+            # True 2.5D foreground occlusion: re-draw any baked tree or baked building strictly SOUTH of a nearby mover!
+            if mover_positions:
+                if placed_trees:
+                    for t_info in placed_trees:
+                        tx_t, ty_t, tsc_t, tvar_t = t_info
+                        if not (x0 - 60 <= tx_t <= x1 + 60 and y0 - 80 <= ty_t <= y1 + 80):
+                            continue
+                        if any(0.0 < (ty_t - ey) < 58.0 * tsc_t and abs(tx_t - ex) < 38.0 * tsc_t for ex, ey in mover_positions):
+                            draw_entities.append((ty_t, "fg_tree", t_info))
+                if has_huts and baked_buildings_index:
+                    for b_info in baked_buildings_index:
+                        bx_i, by_i, blvl_i, bst_i = b_info
+                        if not (x0 - 90 <= bx_i <= x1 + 90 and y0 - 110 <= by_i <= y1 + 90):
+                            continue
+                        if any(0.0 < (by_i - ey) < 76.0 and abs(bx_i - ex) < 54.0 for ex, ey in mover_positions):
+                            draw_entities.append((by_i, "fg_building", b_info))
 
             draw_entities.sort(key=lambda item: item[0])
 
@@ -4501,6 +4933,87 @@ def render_episode(
             active_beat = str(wp.get("beat") or "")
 
             for _, ent_kind, payload in draw_entities:
+                if ent_kind == "dyn_building":
+                    db = payload
+                    bx, by = db["x"], db["y"]
+                    sx, sy = to_screen(bx, by)
+                    draw_lvl = db["to_lvl"]
+                    b_scale = 1.0
+                    burst_u = -1.0
+                    if db["is_up"]:
+                        if t_s < db["up_t"]:
+                            draw_lvl = db["from_lvl"]
+                            if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 0.40:
+                                b_scale = pop_in_scale(t_s - db["spawn_t"], 0.40)
+                            if db["is_new"] and db["spawn_t"] <= t_s <= db["spawn_t"] + 1.05:
+                                burst_u = (t_s - db["spawn_t"]) / 1.05
+                        else:
+                            draw_lvl = db["to_lvl"]
+                            dt_u = t_s - db["up_t"]
+                            if dt_u <= 0.40:
+                                b_scale = pop_in_scale(dt_u, 0.40)
+                            if dt_u <= 1.25:
+                                burst_u = dt_u / 1.25
+                    elif db["is_new"]:
+                        dt_s = t_s - db["spawn_t"]
+                        if 0.0 <= dt_s <= 0.40:
+                            b_scale = pop_in_scale(dt_s, 0.40)
+                        if 0.0 <= dt_s <= 1.10:
+                            burst_u = dt_s / 1.10
+
+                    if burst_u >= 0.0:
+                        ring_rx = (28.0 + burst_u * 66.0) * zoom
+                        ring_ry = ring_rx * 0.58
+                        ra = int(245 * (1.0 - burst_u))
+                        draw.ellipse((sx - ring_rx, sy - ring_ry, sx + ring_rx, sy + ring_ry), outline=(*GOLD_HIGHLIGHT, ra), width=max(3, int(4.5 * zoom)))
+                        inner_rx = ring_rx * 0.68
+                        inner_ry = ring_ry * 0.68
+                        draw.ellipse((sx - inner_rx, sy - inner_ry, sx + inner_rx, sy + inner_ry), outline=(255, 248, 198, int(ra * 0.7)), width=max(2, int(2.5 * zoom)))
+
+                    sp_key = (1, "ruined") if db["status"] == "ruined" else (draw_lvl, "active")
+                    sp = sprite_cache[sp_key]
+                    eff_scale = zoom * b_scale
+                    sw = max(8, int(round(SPRITE_W * eff_scale)))
+                    sh = max(8, int(round(SPRITE_H * eff_scale)))
+                    scaled_sp = sp.resize((sw, sh), Image.Resampling.BILINEAR)
+                    paste_x = int(round(sx - SPRITE_AX * eff_scale))
+                    paste_y = int(round(sy - SPRITE_AY * eff_scale))
+                    frame.paste(scaled_sp, (paste_x, paste_y), scaled_sp)
+
+                    if 0.0 <= burst_u <= 0.95:
+                        pa = int(250 * (1.0 - burst_u))
+                        for k, ang in enumerate(burst_angles):
+                            dist_p = (18.0 + burst_u * (68.0 + (k % 2) * 18.0)) * zoom
+                            px_p = sx + math.cos(ang) * dist_p
+                            py_p = sy - 26.0 * zoom + math.sin(ang) * dist_p * 0.62 - burst_u * 38.0 * zoom
+                            pr = max(2.5, (6.0 * (1.0 - burst_u * 0.7)) * zoom)
+                            pcol = GOLD_HIGHLIGHT if k % 2 == 0 else (255, 250, 214)
+                            draw.ellipse((px_p - pr, py_p - pr, px_p + pr, py_p + pr), fill=(*pcol, pa))
+
+                    if db["is_up"] and t_s >= db["up_t"] + 0.12 and zoom > 1.35:
+                        bob = math.sin(t_s * 4.2 + db["id"]) * 4.0
+                        by_l = sy - (58 + draw_lvl * 18) * zoom + bob
+                        draw.text((sx, by_l), f"LVL {draw_lvl} ▲", fill=GOLD_HIGHLIGHT, font=fonts["pop"], anchor="mm", stroke_width=4, stroke_fill=(18, 14, 10))
+                    continue
+
+                if ent_kind == "fg_building":
+                    bx_i, by_i, blvl_i, bst_i = payload
+                    bsx, bsy = to_screen(bx_i, by_i)
+                    sp_key = (1, "ruined") if bst_i == "ruined" else (blvl_i, "active")
+                    sp = sprite_cache.get(sp_key)
+                    if sp is not None:
+                        sw = max(8, int(round(SPRITE_W * zoom)))
+                        sh = max(8, int(round(SPRITE_H * zoom)))
+                        scaled_sp = sp.resize((sw, sh), Image.Resampling.BILINEAR)
+                        frame.paste(scaled_sp, (int(round(bsx - SPRITE_AX * zoom)), int(round(bsy - SPRITE_AY * zoom))), scaled_sp)
+                    continue
+
+                if ent_kind == "fg_tree":
+                    tx_t, ty_t, tsc_t, tvar_t = payload
+                    tsx, tsy = to_screen(tx_t, ty_t)
+                    _draw_tree(draw, tsx, tsy, tsc_t * zoom, pal, tvar_t, is_frosted=is_ice_age_active)
+                    continue
+
                 if ent_kind == "wildlife":
                     animal, a_wx, a_wy, a_facing, a_moving, a_grazing = payload
                     asx, asy = to_screen(a_wx, a_wy)
@@ -4771,17 +5284,54 @@ def render_episode(
                     sy_r = ((s_i * 251 + int(t_s * 1120)) % (OUT_H + 120)) - 60
                     draw.line((sx_r, sy_r, sx_r - 16, sy_r + 38), fill=(196, 234, 255, 135), width=2)
             elif is_empty_launch:
-                # Subtle drifting wind wisps & cool dust motes across the empty twilight cave valley.
-                for d_i in range(32):
-                    dx_p = ((d_i * 173 + t_s * (58.0 + (d_i % 4) * 22.0)) % (OUT_W + 80)) - 40
-                    dy_p = ((d_i * 227 + math.sin(t_s * 1.3 + d_i) * 26.0 + t_s * 14.0) % (OUT_H - 360)) + 260
-                    dr = 2.0 + (d_i % 3) * 1.1
-                    da = int(62 + 48 * (0.5 + 0.5 * math.sin(t_s * 2.4 + d_i * 1.7)))
-                    draw.ellipse((dx_p - dr, dy_p - dr, dx_p + dr, dy_p + dr), fill=(214, 228, 248, da))
+                # Subtle cool moonlight mist bands, drifting wind wisps & glowing twilight fireflies!
+                draw.polygon([(0, 0), (540, 0), (260, 1280), (0, 960)], fill=(142, 184, 242, 14))
+                draw.polygon([(260, 0), (760, 0), (490, 1360), (90, 1180)], fill=(156, 198, 250, 10))
+                for d_i in range(28):
+                    dx_p = ((d_i * 173 + t_s * (46.0 + (d_i % 4) * 18.0)) % (OUT_W + 80)) - 40
+                    dy_p = ((d_i * 227 + math.sin(t_s * 1.3 + d_i) * 28.0 + t_s * 12.0) % (OUT_H - 360)) + 260
+                    pulse_f = 0.5 + 0.5 * math.sin(t_s * 2.6 + d_i * 1.9)
+                    if d_i % 3 == 0:
+                        # Warm pale-gold firefly with soft halo
+                        hr = 7.5 + 3.5 * pulse_f
+                        draw.ellipse((dx_p - hr, dy_p - hr, dx_p + hr, dy_p + hr), fill=(255, 232, 138, int(36 * pulse_f)))
+                        draw.ellipse((dx_p - 2.3, dy_p - 2.3, dx_p + 2.3, dy_p + 2.3), fill=(255, 248, 196, int(130 + 115 * pulse_f)))
+                    else:
+                        dr = 1.9 + (d_i % 3) * 1.0
+                        da = int(56 + 46 * pulse_f)
+                        draw.ellipse((dx_p - dr, dy_p - dr, dx_p + dr, dy_p + dr), fill=(214, 228, 248, da))
                 for w_i in range(6):
-                    wx_s = ((w_i * 317 + t_s * (185.0 + w_i * 18.0)) % (OUT_W + 320)) - 160
-                    wy_s = 440.0 + w_i * 145.0 + math.sin(t_s * 1.6 + w_i) * 20.0
-                    draw.line((wx_s, wy_s, wx_s + 115.0, wy_s - 10.0), fill=(208, 226, 248, 42), width=2)
+                    wx_s = ((w_i * 317 + t_s * (155.0 + w_i * 16.0)) % (OUT_W + 320)) - 160
+                    wy_s = 440.0 + w_i * 145.0 + math.sin(t_s * 1.5 + w_i) * 20.0
+                    draw.line((wx_s, wy_s, wx_s + 125.0, wy_s - 10.0), fill=(208, 226, 248, 44), width=2)
+            elif has_fire and season_name in ("Earth", "Ocean World", "Sky Islands"):
+                # Subtle warm golden-hour diagonal sunbeams + soft gliding valley birds for cinematic depth!
+                beam_shift = math.sin(t_s * 0.25) * 18.0
+                draw.polygon([(0, 0), (420 + beam_shift, 0), (140 + beam_shift, 1220), (0, 880)], fill=(255, 240, 192, 15))
+                draw.polygon([(260 + beam_shift, 0), (660 + beam_shift, 0), (360 + beam_shift, 1320), (40 + beam_shift, 1140)], fill=(255, 244, 204, 11))
+                # Soft floating golden pollen motes catching sunlight
+                for m_i in range(16):
+                    mx_p = ((m_i * 211 + t_s * (22.0 + (m_i % 3) * 9.0)) % (OUT_W + 40)) - 20
+                    my_p = ((m_i * 193 + math.sin(t_s * 1.1 + m_i * 1.7) * 24.0 + t_s * 6.0) % (OUT_H - 460)) + 320
+                    mp = 0.4 + 0.6 * math.sin(t_s * 2.2 + m_i * 2.3)
+                    mr = 2.0 + (m_i % 2) * 1.1
+                    draw.ellipse((mx_p - mr * 2.2, my_p - mr * 2.2, mx_p + mr * 2.2, my_p + mr * 2.2), fill=(255, 242, 184, int(24 * mp)))
+                    draw.ellipse((mx_p - mr, my_p - mr, mx_p + mr, my_p + mr), fill=(255, 250, 224, int(72 * mp)))
+                # 3 tiny gliding V-wing valley birds soaring high across clear skies
+                for b_i in range(3):
+                    bx_bird = ((b_i * 410 + t_s * (68.0 + b_i * 11.0)) % (OUT_W + 260)) - 130.0
+                    by_bird = 385.0 + b_i * 135.0 + math.sin(t_s * 0.9 + b_i * 2.0) * 28.0 - (bx_bird * 0.08)
+                    flap = math.sin(t_s * (6.2 + b_i * 0.7) + b_i * 1.9) * 4.5
+                    span_b = 11.0 - b_i * 1.2
+                    # Soft shadow underneath far below
+                    draw.line(
+                        (bx_bird + 22 - span_b * 0.6, by_bird + 68, bx_bird + 22 + span_b * 0.6, by_bird + 68),
+                        fill=(18, 24, 16, 34), width=2,
+                    )
+                    draw.line(
+                        [(bx_bird - span_b, by_bird + flap), (bx_bird, by_bird), (bx_bird + span_b, by_bird + flap)],
+                        fill=(38, 42, 48, 155), width=2,
+                    )
 
             # 8. Warm vignette + HUD + top-right watermark + event toast + 1.5s Day 1 Flashback PiP + roadmap + captions.
             frame.paste(vignette, (0, 0), vignette)
