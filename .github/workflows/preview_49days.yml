@@ -1,0 +1,79 @@
+name: Preview 49 Days Screenshots
+
+on:
+  workflow_dispatch:
+    inputs:
+      skip_telegram:
+        description: "Generate screenshots without sending to Telegram"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: comment-civilization-preview-49days
+  cancel-in-progress: false
+
+jobs:
+  preview_49days:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+      SKIP_TELEGRAM: ${{ inputs.skip_telegram == true && 'true' || 'false' }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+      PYTHONUNBUFFERED: "1"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install font & Python dependencies
+        timeout-minutes: 5
+        run: |
+          if [ ! -f /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf ]; then
+            sudo apt-get -o Acquire::ForceIPv4=true update -q && sudo apt-get -o Acquire::ForceIPv4=true install -y -q --no-install-recommends fonts-dejavu-core
+          fi
+          pip install -r requirements.txt
+
+      - name: Generate Days 1-49 screenshots & stream 7 Era albums to Telegram
+        run: |
+          if [ "$SKIP_TELEGRAM" = "true" ]; then
+            python scripts/preview_49_days.py --skip-telegram
+          else
+            python scripts/preview_49_days.py
+          fi
+
+      - name: Verify 49 JPEGs, 7x7 grid & clean live world_state.json
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          out = Path("output/preview_49")
+          shots = sorted(out.glob("day_*.jpg"))
+          assert len(shots) == 49, f"Expected 49 JPEGs, got {len(shots)}"
+          assert (out / "all_49_days_grid.jpg").is_file(), "Missing 7x7 overview poster"
+          live = json.loads(Path("state/world_state.json").read_text(encoding="utf-8"))
+          assert live["season"] == 1 and live["day"] == 0 and live["citizens"] == {}, f"Live state mutated: {live}"
+          print(f"[VERIFIED] 49 JPEGs + 7x7 contact sheet ready; live state/world_state.json clean at S1 Day 0.")
+          PY
+          git diff --exit-code state/world_state.json
+
+      - name: Upload 49-day preview artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: comment-civ-preview-49days
+          path: output/preview_49/*.jpg
+          retention-days: 3
+          if-no-files-found: ignore
