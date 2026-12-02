@@ -438,6 +438,7 @@ def _ensure_prestige_fields(state: dict[str, Any]) -> None:
         c.setdefault("is_og", int(c.get("last_seen_day", 99)) <= 7)
         c.setdefault("seasons_survived", 1)
         c.setdefault("legacy_badges", [f"S{season} OG"] if c["is_og"] else [])
+        c.setdefault("season_referrals", 0)
 
 
 def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
@@ -489,6 +490,7 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
         updated["building_level"] = 1
         updated["building_name"] = f"{updated['display_name']}'s Shelter"
         updated["gold"] = 0
+        updated["season_referrals"] = 0
         updated["last_seen_day"] = 1
         updated["status"] = "active"
         founders[k] = updated
@@ -891,7 +893,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     # Natural CTA — NEVER contains raw "@Name" so edge-tts never speaks "BY AT NAME"!
     cta_line = (
         f"Citizen {next_id} is open right now! "
-        f"Comment {opt_a_spoken} or {opt_b_spoken}, or comment invited by a friend for 50 bonus gold."
+        f"Comment {opt_a_spoken} or {opt_b_spoken}, or invite a friend to comment your name and earn 25 bonus gold!"
     )
 
     # Tailored high-retention 4-beat voiceover scripts (~62-74 words -> 22.5-26.5s at +15%, +2Hz).
@@ -1009,7 +1011,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         beat1 = f"Set sail! {pop} commenters just launched our very first wooden river boats in {year_spoken}!"
         beat2 = f"Trading sails glide across the river while {names_str} expand our sunlit Bronze Age empire!"
         beat3 = f"Now you decide our destiny—will this city grow rich through Trade, or conquer through War?"
-        beat4 = f"Citizen {next_id} is open! Comment Trade or War right now, or comment invited by a friend for 50 bonus gold."
+        beat4 = f"Citizen {next_id} is open! Comment Trade or War right now, or invite a friend to comment your name and earn 25 bonus gold!"
         hook_toast, hook_icon = "RIVER BOATS LAUNCHED!", "star"
         spawn_toast = f"{pop} CITIZENS AT THE DOCKS!"
         up_toast = "WOODEN SAILBOATS ACTIVE!"
@@ -1108,10 +1110,50 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     script = f"{beat1} {beat2} {beat3} {beat4}"
 
     # Build 6 smooth camera waypoints targeting empty launch trailer, bare cave (Days 1-3), or city (Days 4-49).
-    upgrade_focus_item = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0] if (has_huts and upgrades_list) else None
+    citizens_by_id = {int(c["id"]): c for c in citizens.values() if isinstance(c, dict) and "id" in c}
+    leader_id = int(top3_summary[0]["id"]) if top3_summary else -1
+    any_upgrade_item = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0] if upgrades_list else None
+    upgrade_focus_item = any_upgrade_item if has_huts else None
     up_id = int(upgrade_focus_item["id"]) if upgrade_focus_item else -1
-    spawn_pick = next((n for n in new_list if int(n["id"]) != up_id), new_list[0] if new_list else None)
+    spawn_pick = (
+        next((n for n in new_list if int(n["id"]) not in (up_id, leader_id)), None)
+        or next((n for n in new_list if int(n["id"]) != up_id), None)
+        or (new_list[0] if new_list else None)
+    )
     spawn_id = int(spawn_pick["id"]) if spawn_pick else -1
+    gw_cid = int(great_work["citizen_id"]) if great_work else -1
+
+    def _make_spotlight(cid: int, tag: str, subtitle: str | None = None) -> dict[str, Any] | None:
+        c_obj = citizens_by_id.get(int(cid)) if cid >= 0 else None
+        if c_obj is None:
+            return None
+        gen_n = int(c_obj.get("dynasty_gen", 1))
+        job_n = str(c_obj.get("job") or "Forager")
+        return {
+            "citizen_id": int(cid),
+            "tag": tag,
+            "subtitle": subtitle if subtitle is not None else f"{job_n} • Gen {gen_n}",
+        }
+
+    def _with_spotlight(wp_dict: dict[str, Any], spot: dict[str, Any] | None) -> dict[str, Any]:
+        if spot is not None:
+            wp_dict["spotlight"] = spot
+        return wp_dict
+
+    hook_spot = _make_spotlight(
+        leader_id,
+        "TRIBAL LEADER",
+        f"{int(citizens_by_id[leader_id].get('gold', 0))}g • Gen {int(citizens_by_id[leader_id].get('dynasty_gen', 1))}"
+        if leader_id in citizens_by_id
+        else None,
+    )
+    spawn_spot = _make_spotlight(
+        spawn_id,
+        "NEW CITIZEN",
+        f"{str(citizens_by_id[spawn_id].get('job') or 'Forager')} • Gen {int(citizens_by_id[spawn_id].get('dynasty_gen', 1))}"
+        if spawn_id in citizens_by_id
+        else None,
+    )
 
     if is_empty_launch:
         waypoints = [
@@ -1123,11 +1165,30 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             {"t_start": 20.8, "t_end": 25.0, "target_x": PLAZA_X, "target_y": PLAZA_Y + 120, "zoom": 0.88, "callout": "COMMENT NOW FOR CITIZEN #1!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
     elif not has_huts:
+        cave_up_cid = int(any_upgrade_item["id"]) if any_upgrade_item else leader_id
+        cave_up_sub = (
+            f"Lvl {int(any_upgrade_item.get('to_level', 2))} • Gen {int(citizens_by_id[cave_up_cid].get('dynasty_gen', 1))}"
+            if (any_upgrade_item and cave_up_cid in citizens_by_id)
+            else (
+                f"{int(citizens_by_id[cave_up_cid].get('gold', 0))}g • Gen {int(citizens_by_id[cave_up_cid].get('dynasty_gen', 1))}"
+                if cave_up_cid in citizens_by_id
+                else None
+            )
+        )
+        cave_up_spot = _make_spotlight(cave_up_cid, "UPGRADED", cave_up_sub)
+        cave_gw_cid = gw_cid if gw_cid >= 0 else leader_id
+        cave_gw_spot = _make_spotlight(
+            cave_gw_cid,
+            "GREAT WORK",
+            f"{int(citizens_by_id[cave_gw_cid].get('gold', 0))}g • Gen {int(citizens_by_id[cave_gw_cid].get('dynasty_gen', 1))}"
+            if cave_gw_cid in citizens_by_id
+            else None,
+        )
         waypoints = [
-            {"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X, "target_y": CAVE_Y + 80, "zoom": 1.24, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
-            {"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id},
-            {"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.92, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
-            {"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.82, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
+            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X, "target_y": CAVE_Y + 80, "zoom": 1.24, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id}, hook_spot),
+            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id}, spawn_spot),
+            _with_spotlight({"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.92, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": cave_up_cid}, cave_up_spot),
+            _with_spotlight({"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.82, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": cave_gw_cid}, cave_gw_spot),
             {"t_start": 17.4, "t_end": 21.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 15, "zoom": 1.48, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
             {"t_start": 21.2, "t_end": 26.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 25, "zoom": 1.02, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
@@ -1143,11 +1204,25 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
         else:
             mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 235, PLAZA_Y + 10)
+        up_spot = _make_spotlight(
+            up_id,
+            "UPGRADED",
+            f"Lvl {int(upgrade_focus_item.get('to_level', 2))} • Gen {int(citizens_by_id[up_id].get('dynasty_gen', 1))}"
+            if (upgrade_focus_item and up_id in citizens_by_id)
+            else None,
+        )
+        gw_spot = _make_spotlight(
+            gw_cid,
+            "GREAT WORK",
+            f"{int(citizens_by_id[gw_cid].get('gold', 0))}g • Gen {int(citizens_by_id[gw_cid].get('dynasty_gen', 1))}"
+            if gw_cid in citizens_by_id
+            else None,
+        )
         waypoints = [
-            {"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 25, "zoom": 1.12, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": top3_summary[0]["id"] if top3_summary else -1},
-            {"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id},
-            {"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 2.00, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id},
-            {"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.44 if day in (7, 8) else 1.72, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": int(great_work["citizen_id"]) if great_work else -1},
+            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 25, "zoom": 1.12, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id}, hook_spot),
+            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id}, spawn_spot),
+            _with_spotlight({"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 2.00, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id}, up_spot),
+            _with_spotlight({"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.44 if day in (7, 8) else 1.72, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid}, gw_spot),
             {"t_start": 17.6, "t_end": 21.4, "target_x": mon_xy[0], "target_y": mon_xy[1], "zoom": 1.56 if day in (8, 10, 13) else 1.66, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
             {"t_start": 21.4, "t_end": 26.5, "target_x": PLAZA_X, "target_y": PLAZA_Y + 35, "zoom": 0.94, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
@@ -1206,19 +1281,25 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
-        f"- Comment 'Invited by @Name' so BOTH of you earn +50 GOLD!\n"
+        f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
         f"- Survive weekly crises (Day 7 Ice Age, Day 14 Great Flood, Day 27 Plague) and reach the Day 49 rocket launch to {next_biome_name}!\n\n"
         f"#Shorts #CommentCivilization #CommentCiv #Simulation #WorldBuilding #Gaming"
     )
     ig_caption = (
         f"S{season} Day {day}/49 ({season_name} • {era}) — Citizen #{next_id} is open!\n"
         f"Vote now: {next_vote['option_a']} or {next_vote['option_b']}?\n\n"
-        f"Comment 'Invited by @Name' for +50 gold each and follow @CommentCiv to unlock your permanent [OG] badge!\n\n"
+        f"Invite a friend to comment 'Invited by @YourName' to earn +25 bonus gold (max 2/day, 10/season) and follow @CommentCiv to unlock your permanent [OG] badge!\n\n"
         f"#commentcivilization #commentciv #worldbuilding #simulation #indiegames"
     )
 
+    wp_spotlight_ids = [
+        int(w["spotlight"]["citizen_id"])
+        for w in waypoints
+        if isinstance(w.get("spotlight"), dict) and w["spotlight"].get("citizen_id") is not None
+    ]
     spotlight_ids = list(dict.fromkeys(
-        [int(n["id"]) for n in new_list[:6]]
+        wp_spotlight_ids
+        + [int(n["id"]) for n in new_list[:6]]
         + [int(u["id"]) for u in upgrades_list[:4]]
         + [int(t["id"]) for t in top3_summary]
         + ([int(great_work["citizen_id"])] if great_work else [])

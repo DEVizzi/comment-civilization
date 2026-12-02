@@ -2685,6 +2685,27 @@ def _draw_chibi_prop(
         draw.ellipse((tx - 2.8 * s, ty - 2.8 * s, tx + 2.8 * s, ty + 2.8 * s), fill=(164, 252, 255), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
 
 
+def spotlight_pop_scale(beat_elapsed_s: float, beat_duration_s: float) -> float:
+    """Elastic spotlight pop: 1.0x -> 1.40x -> 1.28x over 0.30s, hold 1.28x, ease back to 1.0x over final 0.25s."""
+    if beat_duration_s <= 0.0 or beat_elapsed_s < 0.0 or beat_elapsed_s > beat_duration_s:
+        return 1.0
+    in_dur = min(0.30, beat_duration_s * 0.45)
+    out_dur = min(0.25, beat_duration_s * 0.40)
+    if beat_elapsed_s < in_dur:
+        peak_t = in_dur * 0.60  # 0.18s peak on standard 0.30s pop-in
+        if beat_elapsed_s <= peak_t:
+            u = _clamp(beat_elapsed_s / max(1e-5, peak_t), 0.0, 1.0)
+            e = 1.0 - (1.0 - u) ** 3
+            return 1.0 + 0.40 * e
+        u = _clamp((beat_elapsed_s - peak_t) / max(1e-5, in_dur - peak_t), 0.0, 1.0)
+        return 1.40 - 0.12 * _ease_in_out_cubic(u)
+    remaining = beat_duration_s - beat_elapsed_s
+    if remaining < out_dur:
+        u = _clamp(remaining / max(1e-5, out_dur), 0.0, 1.0)
+        return 1.0 + 0.28 * _ease_in_out_cubic(u)
+    return 1.28
+
+
 def _draw_chibi_citizen(
     draw: ImageDraw.ImageDraw,
     sx: float,
@@ -2701,18 +2722,25 @@ def _draw_chibi_citizen(
     has_props: bool = True,
     has_fire: bool = True,
     is_moving: bool = True,
+    scale_mult: float = 1.0,
+    is_waving: bool = False,
+    show_spotlight_ring: bool = False,
+    draw_ground_shadow: bool = True,
+    show_leader_aura: bool = True,
+    steady_scale_mult: float = 1.0,
 ) -> float:
     """Draws a chunky 2.5D chibi citizen (~30–34px tall @ 1.0x) and returns a steady non-bouncing top Y."""
     c_era = _canonical_era(era)
     cid = w["id"]
     rank = w["rank"]
     job = w["job"]
-    f = float(facing)
+    eff_facing = 1 if is_waving else facing
+    f = float(eff_facing)
     base_scale = 1.12 if (w["is_veteran"] and (has_clothes or rank == 1)) else 1.0
-    s = max(0.75, zoom) * base_scale
-    ow = max(2, int(round(2.0 * min(1.35, s))))
+    s = max(0.75, zoom) * base_scale * max(0.5, scale_mult)
+    ow = max(2, int(round(2.0 * min(1.65, s))))
 
-    if is_moving:
+    if is_moving and not is_waving:
         # Bouncy squash-and-stretch stroll cycle matched to gentle walking speed
         p = fidx * 0.24 + cid * 1.7
         sin_p = math.sin(p)
@@ -2733,8 +2761,20 @@ def _draw_chibi_citizen(
         wy_stretch = 1.0 - 0.024 * (1.0 - idle_b)
         sway_x = 0.0
 
-    # 1. Subtle pulsing golden ground aura ring under #1 Ranked Leader
-    if rank == 1:
+    # 1. Pulsing bright gold/white highlight ring beneath actively spotlighted citizen
+    if show_spotlight_ring:
+        sp_pulse = 0.5 + 0.5 * math.sin(t_s * 7.2)
+        grx = (22.5 + 3.5 * sp_pulse) * s
+        gry = grx * 0.48
+        draw.ellipse((sx - grx, sy - gry, sx + grx, sy + gry), fill=(255, 224, 102, int(56 + 38 * sp_pulse)))
+        orx = (20.5 + 4.8 * sp_pulse) * s
+        ory = orx * 0.48
+        draw.ellipse((sx - orx, sy - ory, sx + orx, sy + ory), outline=(*GOLD_HIGHLIGHT, int(195 + 60 * sp_pulse)), width=max(3, int(round(3.1 * s))))
+        irx = (15.0 + 2.0 * sp_pulse) * s
+        iry = irx * 0.47
+        draw.ellipse((sx - irx, sy - iry, sx + irx, sy + iry), outline=(255, 252, 236, int(215 + 40 * sp_pulse)), width=max(2, int(round(2.0 * s))))
+    elif show_leader_aura and rank == 1:
+        # Subtle pulsing golden ground aura ring under #1 Ranked Leader
         pulse = 0.5 + 0.5 * math.sin(t_s * 5.2)
         arx = (15.5 + 4.0 * pulse) * s
         ary = arx * 0.48
@@ -2744,10 +2784,11 @@ def _draw_chibi_citizen(
         draw.ellipse((sx - irx, sy - iry, sx + irx, sy + iry), fill=(255, 213, 79, 44))
 
     # 2. Ground contact shadow directly under the feet: rgba(20, 15, 10, 90)
-    sh_scale = 1.0 - 0.16 * hop_n
-    sh_rx = 9.8 * s * sh_scale
-    sh_ry = 4.3 * s * sh_scale
-    draw.ellipse((sx - sh_rx, sy - sh_ry, sx + sh_rx, sy + sh_ry), fill=_CHIBI_SHADOW)
+    if draw_ground_shadow:
+        sh_scale = 1.0 - 0.16 * hop_n
+        sh_rx = 9.8 * s * sh_scale
+        sh_ry = 4.3 * s * sh_scale
+        draw.ellipse((sx - sh_rx, sy - sh_ry, sx + sh_rx, sy + sh_ry), fill=_CHIBI_SHADOW)
 
     cx = sx + sway_x
     body_bot = sy - 2.4 * s - hop_y
@@ -2757,7 +2798,7 @@ def _draw_chibi_citizen(
 
     # 3. Flowing colored cape behind torso for Top 3 & veterans (unlocked once `clothes` exist on Day 3+)
     if w["is_veteran"] and has_clothes:
-        cape_sway = math.sin(p * 0.85) * (2.6 if is_moving else 1.2) * s
+        cape_sway = math.sin(p * 0.85) * (2.6 if (is_moving and not is_waving) else 1.2) * s
         cape_pts = [
             (cx - f * 2.5 * s, body_top + 1.8 * s),
             (cx + f * 3.2 * s, body_top + 2.2 * s),
@@ -2767,9 +2808,10 @@ def _draw_chibi_citizen(
         draw.polygon(cape_pts, fill=w["cape_color"], outline=_CHIBI_OUTLINE, width=ow)
 
     # 4. Alternating tiny foot dots with charcoal outline (planted cleanly when working/frozen)
-    stride_x = (sin_p * 3.0 * s) if is_moving else 0.0
-    foot_l_lift = (max(0.0, -sin_p) * 2.0 * s) if is_moving else 0.0
-    foot_r_lift = (max(0.0, sin_p) * 2.0 * s) if is_moving else 0.0
+    anim_walk = is_moving and not is_waving
+    stride_x = (sin_p * 3.0 * s) if anim_walk else 0.0
+    foot_l_lift = (max(0.0, -sin_p) * 2.0 * s) if anim_walk else 0.0
+    foot_r_lift = (max(0.0, sin_p) * 2.0 * s) if anim_walk else 0.0
     frx, fry = 2.8 * s, 2.0 * s
     if not has_clothes and c_era == "Stone Age":
         foot_col = tuple(max(0, ch - 18) for ch in w["skin"])
@@ -2782,14 +2824,20 @@ def _draw_chibi_citizen(
     draw.ellipse((fx_l - frx, fy_l - fry, fx_l + frx, fy_l + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
     draw.ellipse((fx_r - frx, fy_r - fry, fx_r + frx, fy_r + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
 
-    # 5. Back hand (opposite facing direction)
+    # 5. Back hand (opposite facing direction; holds any era prop/torch when right arm is raised waving!)
     hand_r = 2.6 * s
     bhx = cx - f * (torso_hw + 0.6 * s)
     bhy = body_top + torso_h * 0.56 - sin_p * 1.4 * s
+    if is_waving:
+        if has_props:
+            _draw_chibi_prop(draw, bhx, bhy, -eff_facing, s, ow, c_era, job, t_s, cid)
+        elif has_fire and rank == 1 and c_era == "Stone Age":
+            _draw_chibi_prop(draw, bhx, bhy, -eff_facing, s, ow, "Stone Age", "Scholar", t_s, cid)
     draw.ellipse((bhx - hand_r, bhy - hand_r, bhx + hand_r, bhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
 
     # 6. Chunky rounded torso: minimal cave loincloth on Days 1-2 (`not has_clothes`), era tunic on Day 3+
     oidx = w["outfit_idx"]
+    sleeve_col = w["skin"]
     if not has_clothes and c_era == "Stone Age":
         draw.rounded_rectangle(
             (cx - torso_hw, body_top, cx + torso_hw, body_bot),
@@ -2816,6 +2864,7 @@ def _draw_chibi_citizen(
             tunic = _INDUSTRIAL_COATS[oidx]
         else:
             tunic = _SPACE_SUITS[oidx]
+        sleeve_col = tunic
 
         draw.rounded_rectangle(
             (cx - torso_hw, body_top, cx + torso_hw, body_bot),
@@ -2870,26 +2919,44 @@ def _draw_chibi_citizen(
         fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow,
     )
 
-    # Expressive directional eyes (#1A1A1A) + crisp 1px+ white specular highlights
+    # Expressive directional eyes (#1A1A1A) — cheerful happy ^ ^ arcs + smile when waving!
     eye_shift = f * 2.2 * s
     eye_y = head_cy + 1.0 * s
-    eye_rx = max(1.2, 1.35 * s)
-    eye_ry = max(1.6, 2.0 * s)
-    for side in (-1.0, 1.0):
-        ex = cx + eye_shift + side * 2.9 * s
-        draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
-        hl_r = max(0.85, 0.72 * s)
-        hx_e = ex - 0.35 * s + f * 0.25 * s
-        hy_e = eye_y - 0.75 * s
-        draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 245))
+    if is_waving:
+        arc_rx = max(1.6, 1.95 * s)
+        arc_ry = max(1.4, 1.75 * s)
+        eye_w = max(2, int(round(1.9 * s)))
+        for side in (-1.0, 1.0):
+            ex = cx + eye_shift + side * 2.9 * s
+            draw.arc((ex - arc_rx, eye_y - arc_ry * 0.9, ex + arc_rx, eye_y + arc_ry * 1.1), 195, 345, fill=_CHIBI_EYE, width=eye_w)
+        # Cheerful open smile cue right between rosy cheeks
+        mx = cx + eye_shift
+        my = eye_y + 2.35 * s
+        mrx = max(1.9, 2.35 * s)
+        mry = max(1.3, 1.85 * s)
+        if s >= 1.55:
+            draw.pieslice((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 1.0), 0, 180, fill=(208, 74, 82), outline=_CHIBI_EYE, width=max(1, int(round(1.1 * s))))
+        else:
+            draw.arc((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 0.95), 15, 165, fill=_CHIBI_EYE, width=max(2, int(round(1.5 * s))))
+    else:
+        eye_rx = max(1.2, 1.35 * s)
+        eye_ry = max(1.6, 2.0 * s)
+        for side in (-1.0, 1.0):
+            ex = cx + eye_shift + side * 2.9 * s
+            draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
+            hl_r = max(0.85, 0.72 * s)
+            hx_e = ex - 0.35 * s + f * 0.25 * s
+            hy_e = eye_y - 0.75 * s
+            draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 245))
 
-    # Subtle rosy cheek dots on spotlighted citizens
-    if is_spotlighted:
-        crx, cry = 1.65 * s, 1.05 * s
-        cy_ck = eye_y + 2.4 * s
+    # Subtle rosy cheek dots on spotlighted / waving citizens
+    if is_spotlighted or is_waving:
+        crx, cry = (1.9 * s, 1.2 * s) if is_waving else (1.65 * s, 1.05 * s)
+        cy_ck = eye_y + 2.3 * s
+        cheek_a = 168 if is_waving else 138
         for side in (-1.0, 1.0):
             ckx = cx + eye_shift + side * 4.5 * s
-            draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, 138))
+            draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, cheek_a))
 
     # Space Age sleek visor stripe across the eyes
     if c_era == "Space Age":
@@ -2979,14 +3046,42 @@ def _draw_chibi_citizen(
             draw.ellipse((cx - 1.3 * s, cy_cr - 3.4 * s, cx + 1.3 * s, cy_cr - 0.8 * s), fill=(224, 52, 56))
             top_y = min(top_y, cy_cr - 9.6 * s)
 
-    # 9. Front hand + optional held era/job prop (bare hands on Day 1; leader carries firebrand torch on Days 2-3!)
-    fhx = cx + f * (torso_hw + 0.5 * s)
-    fhy = body_top + torso_h * 0.56 + sin_p * 1.4 * s
-    if has_props:
-        _draw_chibi_prop(draw, fhx, fhy, facing, s, ow, c_era, job, t_s, cid)
-    elif has_fire and rank == 1 and c_era == "Stone Age":
-        _draw_chibi_prop(draw, fhx, fhy, facing, s, ow, "Stone Age", "Scholar", t_s, cid)
-    draw.ellipse((fhx - hand_r, fhy - hand_r, fhx + hand_r, fhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
+    # 9. Front (right) arm/hand: raised & waving smoothly when spotlighted (`sin(frame * 0.55) * 28 deg`), else resting with prop
+    if is_waving:
+        sh_x = cx + (torso_hw - 1.4 * s)
+        sh_y = body_top + 2.6 * s
+        wave_deg = math.sin(fidx * 0.55) * 28.0
+        arm_rad = math.radians(-56.0 + wave_deg)
+        arm_len = 13.0 * s
+        mid_x = sh_x + math.cos(arm_rad) * (arm_len * 0.48)
+        mid_y = sh_y + math.sin(arm_rad) * (arm_len * 0.48)
+        whx = sh_x + math.cos(arm_rad) * arm_len
+        why = sh_y + math.sin(arm_rad) * arm_len
+        arm_w_out = max(4, int(round(5.6 * s)))
+        arm_w_in = max(2, int(round(3.2 * s)))
+        # Outlined plump raised arm (sleeve base + skin forearm + rounded waving hand)
+        draw.line((sh_x, sh_y, whx, why), fill=_CHIBI_OUTLINE, width=arm_w_out)
+        sh_r = 2.4 * s
+        draw.ellipse((sh_x - sh_r, sh_y - sh_r, sh_x + sh_r, sh_y + sh_r), fill=sleeve_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        draw.line((sh_x, sh_y, mid_x, mid_y), fill=sleeve_col, width=arm_w_in)
+        draw.line((mid_x, mid_y, whx, why), fill=w["skin"], width=arm_w_in)
+        wh_r = hand_r * 1.15
+        draw.ellipse((whx - wh_r, why - wh_r, whx + wh_r, why + wh_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
+        # Subtle golden-white motion accent arcs beside the raised waving hand
+        mot = abs(math.cos(fidx * 0.55))
+        if mot > 0.25:
+            ma = int(130 + 110 * mot)
+            mr = wh_r + 3.2 * s
+            draw.arc((whx - mr, why - mr, whx + mr, why + mr), 312, 358, fill=(255, 246, 186, ma), width=max(1, int(round(1.5 * s))))
+            draw.arc((whx - mr * 1.32, why - mr * 1.32, whx + mr * 1.32, why + mr * 1.32), 318, 352, fill=(*GOLD_HIGHLIGHT, int(ma * 0.78)), width=max(1, int(round(1.3 * s))))
+    else:
+        fhx = cx + f * (torso_hw + 0.5 * s)
+        fhy = body_top + torso_h * 0.56 + sin_p * 1.4 * s
+        if has_props:
+            _draw_chibi_prop(draw, fhx, fhy, eff_facing, s, ow, c_era, job, t_s, cid)
+        elif has_fire and rank == 1 and c_era == "Stone Age":
+            _draw_chibi_prop(draw, fhx, fhy, eff_facing, s, ow, "Stone Age", "Scholar", t_s, cid)
+        draw.ellipse((fhx - hand_r, fhy - hand_r, fhx + hand_r, fhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
 
     # 10. Newly spawned citizen subtle bright 4-point sparkle/star glint near shoulder
     if show_new_glint:
@@ -3001,7 +3096,7 @@ def _draw_chibi_citizen(
             fill=(255, 246, 152, ga), outline=(30, 27, 24, int(ga * 0.8)), width=1,
         )
 
-    return compute_steady_nameplate_y(sy, zoom, w["is_veteran"], has_clothes, rank, era, h_style, cid)
+    return compute_steady_nameplate_y(sy, zoom, w["is_veteran"], has_clothes, rank, era, h_style, cid, scale_mult=steady_scale_mult)
 
 
 WALKER_CYCLE_S = 6.0
@@ -3019,11 +3114,12 @@ def compute_steady_nameplate_y(
     era: str,
     hair_style: int,
     cid: int,
+    scale_mult: float = 1.0,
 ) -> float:
     """Returns a strictly steady (non-bouncing) Y-offset above ground `sy` for floating nameplates & bubbles."""
     c_era = _canonical_era(era)
     base_scale = 1.12 if (is_veteran and (has_clothes or rank == 1)) else 1.0
-    s = max(0.75, zoom) * base_scale
+    s = max(0.75, zoom) * base_scale * max(0.5, scale_mult)
     # Base rest head top (zero hop_y, zero squash/stretch wobble) plus constant max-hop clearance (3.8 * s).
     body_bot = sy - 2.4 * s
     body_top = body_bot - 12.8 * s
@@ -3974,6 +4070,210 @@ def _draw_day1_flashback_pip(
     frame.paste(card, (px, py), card)
 
 
+SHOUTOUT_CARD_W = 326
+SHOUTOUT_CARD_H = 118
+SHOUTOUT_CARD_X = 42
+SHOUTOUT_CARD_Y = 362
+_PORTRAIT_CIRCLE_MASK_CACHE: dict[int, Image.Image] = {}
+
+
+def _get_portrait_circle_mask(diam: int) -> Image.Image:
+    """Returns a cached 2x-supersampled antialiased circular mask for the RPG Shoutout Card portrait."""
+    mask = _PORTRAIT_CIRCLE_MASK_CACHE.get(diam)
+    if mask is None:
+        hi = Image.new("L", (diam * 2, diam * 2), 0)
+        md = ImageDraw.Draw(hi)
+        md.ellipse((2, 2, diam * 2 - 3, diam * 2 - 3), fill=255)
+        mask = hi.resize((diam, diam), Image.Resampling.LANCZOS)
+        _PORTRAIT_CIRCLE_MASK_CACHE[diam] = mask
+    return mask
+
+
+def compute_shoutout_card_state(
+    t_s: float,
+    beat_start: float,
+    beat_end: float,
+    is_first_beat: bool = False,
+    has_day1_pip: bool = False,
+) -> tuple[bool, float, float]:
+    """Computes (visible, alpha, slide_u) for the RPG Shoutout Card.
+
+    Delays past t > 1.65s on Beat 1 whenever the 1.5s DAY 1 Flashback PiP is active so they never overlap.
+    Slides in over 0.22s (cubic ease-out), holds steady for 1.8s, and fades/slides out over 0.22s.
+    """
+    in_dur = 0.22
+    hold_dur = 1.80
+    out_dur = 0.22
+    card_start = max(beat_start + 0.08, 1.66) if (is_first_beat and has_day1_pip) else (beat_start + 0.08)
+    avail = beat_end - card_start - 0.04
+    if avail < 0.60:
+        return (False, 0.0, 0.0)
+    eff_hold = max(0.16, min(hold_dur, avail - in_dur - out_dur))
+    total_d = in_dur + eff_hold + out_dur
+    dt = t_s - card_start
+    if dt < 0.0 or dt > total_d:
+        return (False, 0.0, 0.0)
+    if dt < in_dur:
+        u = _clamp(dt / in_dur, 0.0, 1.0)
+        e = 1.0 - (1.0 - u) ** 3  # cubic ease-out
+        return (True, e, e)
+    if dt <= in_dur + eff_hold:
+        return (True, 1.0, 1.0)
+    u = _clamp((dt - (in_dur + eff_hold)) / out_dur, 0.0, 1.0)
+    e = 1.0 - (u ** 3)  # smooth slide/fade out
+    return (True, e, e)
+
+
+def _draw_spotlight_shoutout_card(
+    frame: Image.Image,
+    walker: dict[str, Any],
+    spotlight: dict[str, Any],
+    era: str,
+    fidx: int,
+    t_s: float,
+    alpha: float,
+    slide_u: float,
+    fonts: dict[str, Any],
+    has_clothes: bool = True,
+    has_props: bool = True,
+    has_fire: bool = True,
+) -> tuple[float, float, float, float] | None:
+    """Composites a sleek ~326x118px mini RPG Shoutout Card with a 2.2x waving chibi portrait in the upper-left."""
+    if alpha <= 0.01:
+        return None
+
+    cw, ch = SHOUTOUT_CARD_W, SHOUTOUT_CARD_H
+    pad = 10
+    card = Image.new("RGBA", (cw + pad * 2, ch + pad * 2), (0, 0, 0, 0))
+    cd = ImageDraw.Draw(card, "RGBA")
+
+    # Subtle drop shadow & dark translucent charcoal body (#1A1714 @ 88% = alpha 224) with crisp #FFD54F gold border
+    cd.rounded_rectangle((pad + 4, pad + 6, pad + cw + 4, pad + ch + 6), radius=19, fill=(6, 5, 4, 152))
+    cd.rounded_rectangle(
+        (pad - 1, pad - 1, pad + cw + 1, pad + ch + 1),
+        radius=18,
+        fill=(14, 12, 10, 210),
+    )
+    cd.rounded_rectangle(
+        (pad, pad, pad + cw, pad + ch),
+        radius=17,
+        fill=(26, 23, 20, 224),
+        outline=(*GOLD_HIGHLIGHT, 255),
+        width=3,
+    )
+    # Subtle inner warm highlight bevel along top/edges
+    cd.rounded_rectangle(
+        (pad + 3, pad + 3, pad + cw - 3, pad + ch - 3),
+        radius=14,
+        outline=(255, 238, 178, 56),
+        width=1,
+    )
+
+    # Left side: 92x92 circular portrait frame containing 2.2x zoomed waving procedural chibi portrait
+    diam = 90
+    p_left = pad + 14
+    p_top = pad + (ch - diam) // 2
+    p_cx = p_left + diam // 2
+    p_cy = p_top + diam // 2
+
+    portrait = Image.new("RGBA", (diam, diam), (0, 0, 0, 0))
+    pd = ImageDraw.Draw(portrait, "RGBA")
+    pd.ellipse((0, 0, diam - 1, diam - 1), fill=(42, 36, 30, 248))
+    _draw_radial_glow(pd, diam * 0.5, diam * 0.46, diam * 0.48, GOLD_HIGHLIGHT, 78)
+
+    # Normalize veteran scale slightly so even #1 leader's tall feather headdress / crown fits cleanly at 2.2x
+    base_sc = 1.12 if (walker.get("is_veteran") and (has_clothes or int(walker.get("rank", 0)) == 1)) else 1.0
+    p_zoom = 2.2 / base_sc
+    has_tall_hat = int(walker.get("rank", 0)) == 1 and (has_clothes or _canonical_era(era) != "Stone Age")
+    p_sy = 95.0 if has_tall_hat else (91.0 if int(walker.get("hair_style", 0)) in (1, 2) else 89.0)
+    _draw_chibi_citizen(
+        pd,
+        diam * 0.44,  # nudge slightly left so the raised waving right hand has generous room inside the circle
+        p_sy,
+        p_zoom,
+        walker,
+        era,
+        fidx,
+        t_s,
+        facing=1,
+        is_spotlighted=True,
+        show_new_glint=False,
+        has_clothes=has_clothes,
+        has_props=has_props,
+        has_fire=has_fire,
+        is_moving=False,
+        scale_mult=1.0,
+        is_waving=True,
+        show_spotlight_ring=False,
+        draw_ground_shadow=False,
+        show_leader_aura=False,
+    )
+    circ_mask = _get_portrait_circle_mask(diam)
+    card.paste(portrait, (p_left, p_top), circ_mask)
+    cd.ellipse((p_left, p_top, p_left + diam, p_top + diam), outline=(*GOLD_HIGHLIGHT, 232), width=2)
+    cd.ellipse((p_left - 2, p_top - 2, p_left + diam + 2, p_top + diam + 2), outline=(255, 248, 214, 72), width=1)
+
+    # Right side text column (x = 116 .. cw - 14)
+    rx = pad + 116
+    max_tw = cw - 116 - 14
+
+    # 1. Small gold pill tag label (e.g., TRIBAL LEADER, NEW CITIZEN, UPGRADED, GREAT WORK)
+    tag_txt = _ascii_safe_ui(str(spotlight.get("tag") or "SPOTLIGHT")).upper()[:18]
+    f_tag = fonts.get("card_tag") or fonts["plot_label"]
+    tw_tag, th_tag = _measure_text(cd, tag_txt, f_tag)
+    pill_w = min(max_tw, int(tw_tag) + 18)
+    pill_h = max(21, int(th_tag) + 7)
+    pill_y0 = pad + 16
+    cd.rounded_rectangle((rx, pill_y0, rx + pill_w, pill_y0 + pill_h), radius=8, fill=(*GOLD_HIGHLIGHT, 248))
+    cd.text((rx + pill_w * 0.5, pill_y0 + pill_h * 0.5), tag_txt, fill=(24, 20, 14, 255), font=f_tag, anchor="mm")
+
+    # 2. Main bold white `#ID DisplayName` + gold `[OG]` badge if is_og
+    cid = int(walker.get("id", spotlight.get("citizen_id", 0)))
+    cname = _ascii_safe_ui(str(walker.get("name") or f"Citizen {cid}"))
+    main_txt = f"#{cid} {cname}"
+    og_txt = str(walker.get("og_badge") or ("[OG]" if walker.get("is_og") else "")).strip()
+    f_main = fonts.get("card_name") or fonts["tag"]
+    f_main_sm = fonts.get("card_name_sm") or fonts["plot_label"]
+    f_og = fonts.get("card_og") or f_main_sm
+
+    chosen_f = f_main
+    mw, _ = _measure_text(cd, main_txt, chosen_f)
+    og_gap = 6.0 if og_txt else 0.0
+    og_w = _measure_text(cd, og_txt, f_og)[0] if og_txt else 0.0
+    if mw + og_gap + og_w > max_tw:
+        chosen_f = f_main_sm
+        mw, _ = _measure_text(cd, main_txt, chosen_f)
+    while len(main_txt) > 4 and (mw + og_gap + og_w > max_tw):
+        main_txt = main_txt[:-2].rstrip() + "…"
+        mw, _ = _measure_text(cd, main_txt, chosen_f)
+
+    name_y = pad + 61
+    cd.text((rx, name_y), main_txt, fill=(255, 252, 246, 255), font=chosen_f, anchor="lm")
+    if og_txt:
+        cd.text((rx + mw + og_gap, name_y), og_txt, fill=(*GOLD_HIGHLIGHT, 255), font=f_og, anchor="lm")
+
+    # 3. Subtext in warm light grey: `Job • Gen N` (e.g., `Builder • Gen 2`)
+    job_lbl = _ascii_safe_ui(str(walker.get("job") or "")).strip()
+    gen_num = int(walker.get("gen", 1))
+    if job_lbl:
+        sub_txt = f"{job_lbl} • Gen {gen_num}"
+    else:
+        sub_txt = _ascii_safe_ui(str(spotlight.get("subtitle") or f"Gen {gen_num}"))
+    f_sub = fonts.get("card_sub") or fonts["plot_label"]
+    cd.text((rx, pad + 91), sub_txt[:26], fill=(216, 208, 196, 242), font=f_sub, anchor="lm")
+
+    if alpha < 0.999:
+        r, g, b, a = card.split()
+        a = a.point(lambda v: int(v * alpha))
+        card = Image.merge("RGBA", (r, g, b, a))
+
+    slide_off_x = int(round((1.0 - _clamp(slide_u, 0.0, 1.0)) * -84.0))
+    px = SHOUTOUT_CARD_X + slide_off_x - pad
+    py = SHOUTOUT_CARD_Y - pad
+    frame.paste(card, (px, py), card)
+    return (float(SHOUTOUT_CARD_X + slide_off_x), float(SHOUTOUT_CARD_Y), float(SHOUTOUT_CARD_X + slide_off_x + cw), float(SHOUTOUT_CARD_Y + ch))
+
+
 def _draw_finale_rocket(
     draw: ImageDraw.ImageDraw,
     sx: float,
@@ -4314,6 +4614,12 @@ def render_episode(
     spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
     up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
     all_focus_ids = {int(w.get("focus_id", -1)) for w in waypoints if int(w.get("focus_id", -1)) >= 0}
+    for w_sp in waypoints:
+        sp_meta = w_sp.get("spotlight")
+        if isinstance(sp_meta, dict) and sp_meta.get("citizen_id") is not None:
+            sp_cid = int(sp_meta["citizen_id"])
+            if sp_cid >= 0:
+                all_focus_ids.add(sp_cid)
 
     # Pre-render reusable sprites for animated newly spawned / upgraded buildings (Day 4+ only).
     # Cap active pop-in sprites at 32 prioritized plots so 230-350 citizen days stay fast on CPU!
@@ -4429,6 +4735,11 @@ def render_episode(
         "tag": _load_font(18),
         "pop": _load_font(22),
         "pip_label": _load_font(18),
+        "card_tag": _load_font(12),
+        "card_name": _load_font(20),
+        "card_name_sm": _load_font(16),
+        "card_og": _load_font(14),
+        "card_sub": _load_font(15),
         "roadmap": _load_font(18),
         "timelapse_title": _load_font(20),
         "timelapse_sub": _load_font(14),
@@ -4545,13 +4856,20 @@ def render_episode(
             "og_badge": _format_og_badge(is_og, legacy_badges, season),
         })
 
-    # Precompute frozen citizen IDs per camera beat (active focus_id + any citizen named in the beat's callout).
+    walkers_by_id: dict[int, dict[str, Any]] = {int(w_item["id"]): w_item for w_item in walkers}
+
+    # Precompute frozen citizen IDs per camera beat (active focus_id + spotlight citizen_id + named in callout).
     beat_frozen_ids: list[set[int]] = []
     for wp_item in waypoints:
         f_set: set[int] = set()
         fid = int(wp_item.get("focus_id", -1))
         if fid >= 0:
             f_set.add(fid)
+        sp_meta = wp_item.get("spotlight")
+        if isinstance(sp_meta, dict) and sp_meta.get("citizen_id") is not None:
+            sp_cid = int(sp_meta["citizen_id"])
+            if sp_cid >= 0:
+                f_set.add(sp_cid)
         callout_txt = str(wp_item.get("callout") or "").upper()
         if callout_txt:
             callout_tokens = set(re.findall(r"[A-Z0-9]+", callout_txt))
@@ -5054,7 +5372,26 @@ def render_episode(
                 w, wx, wy, facing, is_moving = payload
                 sx, sy = to_screen(wx, wy)
                 cid = w["id"]
-                is_spot = (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id) or (cid in active_frozen_ids)
+                active_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
+                spot_cid = (
+                    int(active_spotlight["citizen_id"])
+                    if (active_spotlight is not None and active_spotlight.get("citizen_id") is not None)
+                    else active_focus_id
+                )
+                is_active_spotlight = (
+                    spot_cid >= 0
+                    and cid == spot_cid
+                    and (active_spotlight is not None or active_beat in ("hook", "spawn", "upgrade", "great_work"))
+                )
+                is_spot = is_active_spotlight or (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id) or (cid in active_frozen_ids)
+                if is_active_spotlight:
+                    b_start = float(wp.get("t_start", 0.0))
+                    b_end = float(wp.get("t_end", b_start + 4.0))
+                    pop_mult = spotlight_pop_scale(t_s - b_start, max(0.01, b_end - b_start))
+                    steady_mult = 1.28
+                else:
+                    pop_mult = 1.0
+                    steady_mult = 1.0
                 show_glint = w["is_new"] and in_spawn_glint
                 # Returns a STEADY, non-bouncing Y-anchor above the ground base position `sy`.
                 steady_top_y = _draw_chibi_citizen(
@@ -5064,14 +5401,18 @@ def render_episode(
                     has_clothes=has_clothes,
                     has_props=has_props,
                     has_fire=has_fire,
-                    is_moving=is_moving,
+                    is_moving=(False if is_active_spotlight else is_moving),
+                    scale_mult=pop_mult,
+                    is_waving=is_active_spotlight,
+                    show_spotlight_ring=is_active_spotlight,
+                    steady_scale_mult=steady_mult,
                 )
 
                 if 365 < sy < 1235 and 55 < sx < OUT_W - 55:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
-                    is_vip = (cid == active_focus_id) or (cid in active_frozen_ids) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
+                    is_vip = is_active_spotlight or (cid == active_focus_id) or (cid in active_frozen_ids) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
                     if is_vip or (zoom >= 1.25 and dist_center < 440):
-                        if cid == active_focus_id:
+                        if is_active_spotlight or cid == active_focus_id:
                             prio = -1000.0
                         elif cid in active_frozen_ids:
                             prio = -650.0 + dist_center * 0.1
@@ -5109,11 +5450,36 @@ def render_episode(
             if not has_fire and season_name == "Earth":
                 draw.rectangle((0, 0, OUT_W, OUT_H), fill=(14, 24, 52, 68))
 
+            # Evaluate mini RPG Shoutout Card visibility (delays past t > 1.65s on Beat 1 if Day 1 PiP is active).
+            wp_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
+            card_walker: dict[str, Any] | None = None
+            card_visible, card_alpha, card_slide_u = False, 0.0, 0.0
+            if wp_spotlight is not None and wp_spotlight.get("citizen_id") is not None:
+                cand_w = walkers_by_id.get(int(wp_spotlight["citizen_id"]))
+                if cand_w is not None:
+                    card_visible, card_alpha, card_slide_u = compute_shoutout_card_state(
+                        t_s,
+                        float(wp.get("t_start", 0.0)),
+                        float(wp.get("t_end", total_dur)),
+                        is_first_beat=(wp_idx == 0),
+                        has_day1_pip=(day1_pip_img is not None),
+                    )
+                    if card_visible and card_alpha > 0.01:
+                        card_walker = cand_w
+
             # 6. Unified dynamic screen-space labels (textbbox + 14px padding) with STRICT collision avoidance!
             placed_boxes: list[tuple[float, float, float, float]] = []
             # Reserve upper-left zone while the 1.5s 240x240 `DAY 1` flashback PiP is visible on Day 4+.
             if day1_pip_img is not None and 0.0 <= t_s <= 1.50:
                 placed_boxes.append((34.0, 352.0, 298.0, 616.0))
+            # Reserve upper-left zone while the mini RPG Shoutout Card is visible so labels/bubbles never clip behind it.
+            if card_walker is not None:
+                placed_boxes.append((
+                    float(SHOUTOUT_CARD_X - 8),
+                    float(SHOUTOUT_CARD_Y - 8),
+                    float(SHOUTOUT_CARD_X + SHOUTOUT_CARD_W + 10),
+                    float(SHOUTOUT_CARD_Y + SHOUTOUT_CARD_H + 10),
+                ))
 
             for prio, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
                 if cid == active_focus_id:
@@ -5333,10 +5699,26 @@ def render_episode(
                         fill=(38, 42, 48, 155), width=2,
                     )
 
-            # 8. Warm vignette + HUD + top-right watermark + event toast + 1.5s Day 1 Flashback PiP + roadmap + captions.
+            # 8. Warm vignette + HUD + top-right watermark + event toast + 1.5s Day 1 Flashback PiP + Shoutout Card + roadmap + captions.
             frame.paste(vignette, (0, 0), vignette)
-            if day1_pip_img is not None and 0.0 <= t_s <= 1.50:
+            pip_active_now = day1_pip_img is not None and 0.0 <= t_s <= 1.50
+            if pip_active_now:
                 _draw_day1_flashback_pip(frame, day1_pip_img, t_s, fonts)
+            elif card_walker is not None and wp_spotlight is not None:
+                _draw_spotlight_shoutout_card(
+                    frame,
+                    card_walker,
+                    wp_spotlight,
+                    era,
+                    fidx,
+                    t_s,
+                    card_alpha,
+                    card_slide_u,
+                    fonts,
+                    has_clothes=has_clothes,
+                    has_props=has_props,
+                    has_fire=has_fire,
+                )
             draw_ui = ImageDraw.Draw(frame, "RGBA")
             if is_empty_launch and roadmap_teaser and (t_roadmap_start <= t_s <= t_roadmap_start + 2.2):
                 # 2.2-second high-retention Week 1 unlock roadmap flash banner!

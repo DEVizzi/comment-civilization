@@ -108,13 +108,21 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(state["next_citizen_id"], 14)
 
         rahul = state["citizens"]["yt:UC_rahul_01"]
-        self.assertEqual(rahul["gold"], 110)
-        self.assertEqual(rahul["building_level"], 4)
+        self.assertEqual(rahul["gold"], 60)  # 2 referrals * +25g + 1 returning comment * +10g
+        self.assertEqual(rahul["building_level"], 3)
         self.assertEqual(rahul["referrals_count"], 2)
+        self.assertEqual(rahul["season_referrals"], 2)
         self.assertEqual(rahul["streak"], 2)
         self.assertTrue(rahul["is_og"])
         self.assertEqual(rahul["seasons_survived"], 1)
         self.assertIn("S1 OG", rahul["legacy_badges"])
+        # Newcomers (invitees) start cleanly at 0g / Level 1 Hut (no fake referral gold farming).
+        self.assertEqual(state["citizens"]["ig:priya_art"]["gold"], 0)
+        self.assertEqual(state["citizens"]["ig:priya_art"]["building_level"], 1)
+        self.assertEqual(state["citizens"]["yt:UC_arjun_15"]["gold"], 0)
+        # Kaito received +0g for being invited by Rahul, and +25g for inviting Arjun.
+        self.assertEqual(state["citizens"]["ig:kaito_dev"]["gold"], 25)
+        self.assertEqual(state["citizens"]["ig:kaito_dev"]["season_referrals"], 1)
 
         self.assertEqual(state["active_vote"]["votes_a"] + state["active_vote"]["votes_b"], 13)
         self.assertGreater(state["active_vote"]["votes_a"], state["active_vote"]["votes_b"])
@@ -739,6 +747,165 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertGreaterEqual(len(path), 10)
         for px, py in path:
             self.assertTrue(rv.is_point_clear_of_obstacles(px, py, obs, erx=4.0, ery=3.0), f"Walker hit obstacle at ({px:.1f},{py:.1f})")
+
+    def test_referral_anti_exploit_caps_and_season_rollover(self):
+        state = _fresh_day0_state()
+        # Seed Rahul first.
+        fetch_comments.process_comments(state, [
+            {"platform": "yt", "user_id": "UC_rahul", "display_name": "Rahul", "video_key": "yt:d1", "text": "Hello #FARM"},
+        ])
+        rahul = state["citizens"]["yt:UC_rahul"]
+        self.assertEqual(rahul["gold"], 0)
+        self.assertEqual(rahul["season_referrals"], 0)
+        self.assertEqual(rahul["referrals_count"], 0)
+
+        # Day 1: 3 brand-new users say "invited by @Rahul" -> first 2 pay +25g each, 3rd is capped at +0g.
+        # All 3 newcomers start cleanly at 0g / Level 1 Hut. Lifetime referrals_count increments to 3.
+        ev_d1 = fetch_comments.process_comments(state, [
+            {"platform": "yt", "user_id": "UC_n1", "display_name": "NewOne", "video_key": "yt:d1", "text": "invited by @Rahul #FARM"},
+            {"platform": "yt", "user_id": "UC_n2", "display_name": "NewTwo", "video_key": "yt:d1", "text": "invited by @Rahul #FARM"},
+            {"platform": "yt", "user_id": "UC_n3", "display_name": "NewThree", "video_key": "yt:d1", "text": "invited by @Rahul #FARM"},
+        ])
+        self.assertEqual(len(ev_d1["referrals"]), 3)
+        self.assertEqual([r["inviter_gold"] for r in ev_d1["referrals"]], [25, 25, 0])
+        self.assertEqual([r["invitee_gold"] for r in ev_d1["referrals"]], [0, 0, 0])
+        self.assertEqual([r["capped"] for r in ev_d1["referrals"]], [False, False, True])
+        self.assertEqual(rahul["gold"], 50)
+        self.assertEqual(rahul["season_referrals"], 2)
+        self.assertEqual(rahul["referrals_count"], 3)
+        for uk in ("yt:UC_n1", "yt:UC_n2", "yt:UC_n3"):
+            self.assertEqual(state["citizens"][uk]["gold"], 0)
+            self.assertEqual(state["citizens"][uk]["building_level"], 1)
+
+        # Self-referral never pays or increments.
+        fetch_comments.process_comments(state, [
+            {"platform": "yt", "user_id": "UC_self", "display_name": "Selfie", "video_key": "yt:d1", "text": "invited by @Selfie #FARM"},
+        ])
+        self.assertEqual(state["citizens"]["yt:UC_self"]["gold"], 0)
+        self.assertEqual(state["citizens"]["yt:UC_self"]["referrals_count"], 0)
+
+        # Returning citizen typing "invited by @Rahul" never triggers a referral.
+        fetch_comments.process_comments(state, [
+            {"platform": "yt", "user_id": "UC_n1", "display_name": "NewOne", "video_key": "yt:d1b", "text": "invited by @Rahul again #FARM"},
+        ])
+        self.assertEqual(rahul["gold"], 50)
+        self.assertEqual(rahul["referrals_count"], 3)
+
+        # Across 5 more daily runs (2 referrals each), Rahul caps strictly at MAX_REFERRALS_PER_SEASON = 10 paid (250g total).
+        for run_i in range(5):
+            batch = [
+                {"platform": "yt", "user_id": f"UC_s{run_i}_a", "display_name": f"Ref{run_i}A", "video_key": f"yt:r{run_i}", "text": "invited by @Rahul #FARM"},
+                {"platform": "yt", "user_id": f"UC_s{run_i}_b", "display_name": f"Ref{run_i}B", "video_key": f"yt:r{run_i}", "text": "invited by @Rahul #FARM"},
+            ]
+            fetch_comments.process_comments(state, batch)
+        self.assertEqual(rahul["season_referrals"], 10)
+        self.assertEqual(rahul["gold"], 250)  # 10 * +25g max per season!
+        self.assertEqual(rahul["referrals_count"], 13)  # 3 from Day 1 + 10 more = lifetime bragging rights preserved!
+
+        # Season rollover resets season_referrals to 0 while preserving lifetime referrals_count.
+        state["day"] = 49
+        rahul["last_seen_day"] = 49
+        sim_engine.perform_season_rollover(state)
+        rahul_s2 = state["citizens"]["yt:UC_rahul"]
+        self.assertEqual(rahul_s2["season_referrals"], 0)
+        self.assertEqual(rahul_s2["referrals_count"], 13)
+        self.assertEqual(rahul_s2["gold"], 0)
+
+        # Spoken CTA promises 25 bonus gold (never 50 bonus gold, never raw '@').
+        plan_s2 = sim_engine.simulate_day(state, {})
+        _assert_natural_tts_script(self, plan_s2["script"], "S2 referral CTA")
+        self.assertIn("25 bonus gold", plan_s2["script"])
+        self.assertNotIn("50 bonus gold", plan_s2["script"])
+        self.assertIn("+25 GOLD", plan_s2["youtube_description"])
+        self.assertNotIn("+50", plan_s2["youtube_description"])
+        self.assertNotIn("+50", plan_s2["instagram_caption"])
+
+    def test_spotlight_metadata_wave_and_shoutout_card(self):
+        # 1. sim_engine attaches structured spotlight metadata to hook/spawn/upgrade/great_work beats.
+        state = _fresh_day0_state()
+        ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        p1 = sim_engine.simulate_day(state, ev1)
+        by_beat = {w["beat"]: w for w in p1["waypoints"]}
+        for bname, expected_tag in (
+            ("hook", "TRIBAL LEADER"),
+            ("spawn", "NEW CITIZEN"),
+            ("upgrade", "UPGRADED"),
+            ("great_work", "GREAT WORK"),
+        ):
+            sp = by_beat[bname].get("spotlight")
+            self.assertIsInstance(sp, dict, f"Missing spotlight on beat '{bname}'")
+            self.assertEqual(sp["tag"], expected_tag)
+            self.assertGreater(int(sp["citizen_id"]), 0)
+            self.assertIn("Gen ", sp["subtitle"])
+            self.assertIn(int(sp["citizen_id"]), p1["spotlight_citizen_ids"])
+        # Spawn beat spotlights a distinct newcomer instead of duplicating the #1 leader when possible.
+        self.assertNotEqual(by_beat["hook"]["spotlight"]["citizen_id"], by_beat["spawn"]["spotlight"]["citizen_id"])
+        self.assertNotIn("spotlight", by_beat["cta"])
+
+        # Empty Day 1 launch has no citizen spotlights.
+        st_empty = _fresh_day0_state()
+        p_empty = sim_engine.simulate_day(st_empty, {})
+        for wp in p_empty["waypoints"]:
+            self.assertNotIn("spotlight", wp)
+
+        try:
+            import numpy as np
+            from PIL import Image, ImageDraw
+            import render_video as rv
+        except ImportError:
+            self.skipTest("numpy/Pillow not installed in local test interpreter (verified in CI)")
+
+        # 2. Elastic pop scale hits 1.0 -> 1.40 -> 1.28 -> 1.0 cleanly.
+        self.assertAlmostEqual(rv.spotlight_pop_scale(0.0, 4.0), 1.0, places=3)
+        self.assertAlmostEqual(rv.spotlight_pop_scale(0.18, 4.0), 1.40, places=3)
+        self.assertAlmostEqual(rv.spotlight_pop_scale(0.30, 4.0), 1.28, places=3)
+        self.assertAlmostEqual(rv.spotlight_pop_scale(2.00, 4.0), 1.28, places=3)
+        self.assertAlmostEqual(rv.spotlight_pop_scale(3.75, 4.0), 1.28, places=3)
+        self.assertLess(rv.spotlight_pop_scale(3.90, 4.0), 1.28)
+        self.assertAlmostEqual(rv.spotlight_pop_scale(4.00, 4.0), 1.0, places=3)
+
+        # 3. Shoutout Card NEVER overlaps the 0.0-1.50s DAY 1 Flashback PiP on Beat 1.
+        for t_check in (0.0, 0.5, 1.0, 1.50, 1.60, 1.65):
+            vis, a_c, _ = rv.compute_shoutout_card_state(t_check, 0.0, 4.2, is_first_beat=True, has_day1_pip=True)
+            self.assertFalse(vis, f"Shoutout card appeared too early at t={t_check}s during Day 1 PiP")
+            self.assertEqual(a_c, 0.0)
+        vis_after, a_after, s_after = rv.compute_shoutout_card_state(2.10, 0.0, 4.2, is_first_beat=True, has_day1_pip=True)
+        self.assertTrue(vis_after)
+        self.assertAlmostEqual(a_after, 1.0, places=3)
+        self.assertAlmostEqual(s_after, 1.0, places=3)
+
+        # 4. Waving arm visibly animates between frames & RPG Shoutout Card composites inside safe upper-left bounds.
+        w_sample = {
+            "id": 1, "name": "Rahul", "gen": 2, "job": "Builder", "color": (242, 186, 56),
+            "skin": (214, 158, 114), "hair_color": (38, 28, 24), "hair_style": 1,
+            "band_color": (220, 62, 54), "outfit_idx": 0, "rank": 1, "is_veteran": True,
+            "cape_color": (232, 178, 42), "is_og": True, "og_badge": "[OG]",
+        }
+        c_a = Image.new("RGB", (200, 200), (80, 120, 60))
+        c_b = Image.new("RGB", (200, 200), (80, 120, 60))
+        rv._draw_chibi_citizen(ImageDraw.Draw(c_a, "RGBA"), 100, 140, 1.5, w_sample, "Cave Era", 0, 1.0, 1, is_spotlighted=True, is_waving=True, show_spotlight_ring=True, scale_mult=1.28, is_moving=False)
+        rv._draw_chibi_citizen(ImageDraw.Draw(c_b, "RGBA"), 100, 140, 1.5, w_sample, "Cave Era", 3, 1.0, 1, is_spotlighted=True, is_waving=True, show_spotlight_ring=True, scale_mult=1.28, is_moving=False)
+        wave_diff = int(np.abs(np.asarray(c_a, dtype=np.int16) - np.asarray(c_b, dtype=np.int16)).sum())
+        self.assertGreater(wave_diff, 5000, "Waving arm animation produced no visible pixel delta")
+
+        fonts = {
+            "tag": rv._load_font(18), "plot_label": rv._load_font(15),
+            "card_tag": rv._load_font(12), "card_name": rv._load_font(20),
+            "card_name_sm": rv._load_font(16), "card_og": rv._load_font(14),
+            "card_sub": rv._load_font(15),
+        }
+        frame_ui = Image.new("RGB", (rv.OUT_W, rv.OUT_H), (70, 105, 55))
+        rect = rv._draw_spotlight_shoutout_card(
+            frame_ui, w_sample, {"citizen_id": 1, "tag": "TRIBAL LEADER", "subtitle": "60g • Gen 2"},
+            "Cave Era", 3, 2.0, 1.0, 1.0, fonts, has_clothes=True, has_props=True, has_fire=True,
+        )
+        self.assertIsNotNone(rect)
+        rx0, ry0, rx1, ry1 = rect
+        # Strictly below top HUD (y=244) & event toast banner (y=342), and well above bottom captions (y~1300).
+        self.assertGreater(ry0, 342.0)
+        self.assertLess(ry1, 1250.0)
+        self.assertGreaterEqual(rx0, 0.0)
+        self.assertLessEqual(rx1, rv.OUT_W)
 
 
 if __name__ == "__main__":

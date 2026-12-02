@@ -3,8 +3,9 @@
 
 Reads the last 3 published videos from `state/world_state.json`, fetches & filters comments,
 deduplicates (max 1 qualifying comment per user per video across runs), spawns/updates citizens,
-parses `invited by @Name` referrals (+50 gold each), tallies `active_vote` hashtags, updates
-`state/world_state.json` atomically, and emits `tmp/daily_events.json` for `sim_engine.py`.
+parses `invited by @Name` referrals (+25 gold to inviter, +0 to newcomer, capped at 2/day & 10/season),
+tallies `active_vote` hashtags, updates `state/world_state.json` atomically, and emits `tmp/daily_events.json`
+for `sim_engine.py`.
 
 Supports `--mock` to inject 15 realistic mock comments without any live API calls.
 """
@@ -33,6 +34,11 @@ WORLD_SIZE = 2400
 PLAZA_X = 1200
 PLAZA_Y = 1200
 MIN_PLOT_SPACING = 134
+
+REFERRAL_INVITER_GOLD = 25
+REFERRAL_INVITEE_GOLD = 0
+MAX_REFERRALS_PER_DAY = 2
+MAX_REFERRALS_PER_SEASON = 10
 
 IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
 HTTP_TIMEOUT_S = 25
@@ -496,6 +502,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
     returning_citizens: list[dict[str, Any]] = []
     upgrades: list[dict[str, Any]] = []
     referrals: list[dict[str, Any]] = []
+    daily_referrals_awarded: dict[str, int] = {}
     restored: list[str] = []
     commenters_today: set[str] = set()
     voted_users: set[str] = set()
@@ -557,6 +564,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                 "building_name": format_building_name(display_name, 1),
                 "last_seen_day": eff_day,
                 "referrals_count": 0,
+                "season_referrals": 0,
                 "status": "active",
                 "hero_badges": 0,
                 "is_og": is_og,
@@ -608,50 +616,47 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                 "restored": was_ruined,
             })
 
-        # Referral parser: "invited by @Name" awards +50 gold to inviter AND new commenter once.
+        # Referral parser (Option #1 anti-exploit):
+        # Brand-new citizen typing "invited by @Name" awards +25g to inviter (max 2/day, 10/season)
+        # and +0g to the newcomer. Capped referrals still increment lifetime `referrals_count`.
         if is_new:
             ref_norm = parse_referral(text)
             inviter_key = _lookup_inviter(citizens, ref_norm, exclude_key=user_key) if ref_norm else None
             if inviter_key is not None:
                 inviter = citizens[inviter_key]
-                inv_old_lvl = int(inviter.get("building_level", 1))
-                inviter["gold"] = int(inviter.get("gold", 0)) + 50
                 inviter["referrals_count"] = int(inviter.get("referrals_count", 0)) + 1
-                inv_new_lvl = compute_building_level(inviter["gold"])
-                if inv_new_lvl > inv_old_lvl:
-                    inviter["building_level"] = inv_new_lvl
-                    inviter["building_name"] = format_building_name(inviter["display_name"], inv_new_lvl)
-                    upgrades.append({
-                        "key": inviter_key,
-                        "id": int(inviter["id"]),
-                        "display_name": inviter["display_name"],
-                        "from_level": inv_old_lvl,
-                        "to_level": inv_new_lvl,
-                        "building_name": inviter["building_name"],
-                        "x": int(inviter["x"]),
-                        "y": int(inviter["y"]),
-                    })
+                daily_used = daily_referrals_awarded.get(inviter_key, 0)
+                season_used = int(inviter.get("season_referrals", 0))
+                if daily_used < MAX_REFERRALS_PER_DAY and season_used < MAX_REFERRALS_PER_SEASON:
+                    inviter_award = REFERRAL_INVITER_GOLD
+                    daily_referrals_awarded[inviter_key] = daily_used + 1
+                    inviter["season_referrals"] = season_used + 1
+                    inv_old_lvl = int(inviter.get("building_level", 1))
+                    inviter["gold"] = int(inviter.get("gold", 0)) + inviter_award
+                    inv_new_lvl = compute_building_level(inviter["gold"])
+                    if inv_new_lvl > inv_old_lvl:
+                        inviter["building_level"] = inv_new_lvl
+                        inviter["building_name"] = format_building_name(inviter["display_name"], inv_new_lvl)
+                        upgrades.append({
+                            "key": inviter_key,
+                            "id": int(inviter["id"]),
+                            "display_name": inviter["display_name"],
+                            "from_level": inv_old_lvl,
+                            "to_level": inv_new_lvl,
+                            "building_name": inviter["building_name"],
+                            "x": int(inviter["x"]),
+                            "y": int(inviter["y"]),
+                        })
+                else:
+                    inviter_award = 0
+                    inviter["season_referrals"] = season_used
 
-                c_old_lvl = int(citizen.get("building_level", 1))
-                citizen["gold"] = int(citizen.get("gold", 0)) + 50
-                c_new_lvl = compute_building_level(citizen["gold"])
-                if c_new_lvl > c_old_lvl:
-                    citizen["building_level"] = c_new_lvl
-                    citizen["building_name"] = format_building_name(citizen["display_name"], c_new_lvl)
-                    upgrades.append({
-                        "key": user_key,
-                        "id": int(citizen["id"]),
-                        "display_name": citizen["display_name"],
-                        "from_level": c_old_lvl,
-                        "to_level": c_new_lvl,
-                        "building_name": citizen["building_name"],
-                        "x": int(citizen["x"]),
-                        "y": int(citizen["y"]),
-                    })
                 referrals.append({
                     "inviter": inviter["display_name"],
                     "invitee": citizen["display_name"],
-                    "gold_each": 50,
+                    "inviter_gold": inviter_award,
+                    "invitee_gold": REFERRAL_INVITEE_GOLD,
+                    "capped": inviter_award == 0,
                 })
 
         # Tech vote parser: max 1 vote per unique user in a single daily cycle.
