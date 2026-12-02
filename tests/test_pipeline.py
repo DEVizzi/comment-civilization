@@ -319,6 +319,27 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(saw_battles, [11, 18, 25, 32])
         self.assertTrue(revived_tested)
         self.assertTrue(saw_finale)
+        # Verify real-world historical timeline monotonicity and iconic epidemic/event dates!
+        tl_years = [sim_engine.HISTORICAL_TIMELINE_70[d][0] for d in range(1, 71)]
+        self.assertEqual(tl_years, sorted(tl_years))
+        self.assertEqual(len(set(tl_years)), 70)
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[1][0], -10000)   # 10,000 BC Younger Dryas
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[7][0], -6200)    # 6,200 BC Mini Ice Age
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[14][0], -1200)   # 1,200 BC Bronze Collapse
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[16][0], -312)    # 312 BC Aqua Appia
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[17][0], 80)      # 80 AD Colosseum
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[19][0], 165)     # 165 AD Antonine Plague
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[21][0], 536)     # 536 AD Volcanic Winter
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[22][0], 541)     # 541 AD Plague of Justinian
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[28][0], 1347)    # 1347 AD The Black Death
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[29][0], 1440)    # 1440 AD Gutenberg Press
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[35][0], 1588)    # 1588 AD Armada
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[39][0], 1854)    # 1854 AD Broad Street Cholera
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[42][0], 1918)    # 1918 AD Spanish Flu
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[45][0], 1969)    # 1969 AD Apollo 11
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[48][0], 2020)    # 2020 AD Global Pandemic
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[49][0], 2026)    # 2026 AD Present Day
+        self.assertEqual(sim_engine.HISTORICAL_TIMELINE_70[70][0], 2100)    # 2100 AD Moon Launch
         # Rotating episode closures should NOT spam referral bonus every day (~1 in 5 episodes only).
         self.assertGreater(len(referral_cta_days), 0)
         self.assertLessEqual(len(referral_cta_days), 20)

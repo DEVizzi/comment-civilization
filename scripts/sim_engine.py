@@ -44,33 +44,128 @@ CAVE_Y = PLAZA_Y - 125
 # (season_name, starter_tech, start_year, landing_label)
 SEASON_BIOMES: list[tuple[str, str, int, str]] = [
     ("Earth", "cave", -10000, "Original Cave"),
-    ("Moon Base", "lunar_lander", 2103, "Lunar Lander"),
+    ("Moon Base", "lunar_lander", 2100, "Lunar Lander"),
     ("Mars Colony", "crash_pod", 2140, "Landing Pad"),
     ("Ocean World", "raft", 2250, "Founder Atoll"),
     ("Frostpunk Ice Age", "generator", 1887, "Heat Core"),
     ("Sky Islands", "air_anchor", 2500, "Sky Dock"),
 ]
 
-# 10 Eras x 7 Days = 70-Day Earth Season: (era_name, years_per_day)
+# 10 Eras x 7 Days = 70-Day Earth Season: (era_name, fallback_years_per_day)
 ERAS_10: list[tuple[str, int]] = [
-    ("Cave Era", 950),        # Days 1-7   (-10000 -> -3350 BC)
-    ("Bronze Age", 300),      # Days 8-14  (-3350  -> -1250 BC)
-    ("Classical Age", 250),   # Days 15-21 (-1250  -> 500 AD)
-    ("Medieval Age", 130),    # Days 22-28 (500    -> 1410 AD)
-    ("Renaissance", 48),      # Days 29-35 (1410   -> 1746 AD)
-    ("Industrial Age", 25),   # Days 36-42 (1746   -> 1921 AD)
-    ("Modern Age", 15),       # Days 43-49 (1921   -> 2026 AD)
-    ("Cyber Age", 4),         # Days 50-56 (2026   -> 2054 AD)
-    ("Solarpunk Age", 4),     # Days 57-63 (2054   -> 2082 AD)
-    ("Space Age", 3),         # Days 64-70 (2082   -> 2103 AD) -> Blast off to Moon Base!
+    ("Cave Era", 630),        # Days 1-7   (10,000 BC -> 6,200 BC Younger Dryas -> 8.2k Mini Ice Age)
+    ("Bronze Age", 380),      # Days 8-14  (3,500 BC  -> 1,200 BC Sumer -> Bronze Age Collapse)
+    ("Classical Age", 170),   # Days 15-21 (500 BC    -> 536 AD   Athens/Rome -> 536 AD Volcanic Winter)
+    ("Medieval Age", 130),    # Days 22-28 (541 AD    -> 1347 AD  Justinian Plague -> The Black Death)
+    ("Renaissance", 25),      # Days 29-35 (1440 AD   -> 1588 AD  Gutenberg Press -> Spanish Armada)
+    ("Industrial Age", 25),   # Days 36-42 (1769 AD   -> 1918 AD  Watt Steam Engine -> 1918 Spanish Flu)
+    ("Modern Age", 15),       # Days 43-49 (1931 AD   -> 2026 AD  Skyscrapers -> 2020 Pandemic -> 2026)
+    ("Cyber Age", 4),         # Days 50-56 (2030 AD   -> 2054 AD  Near-future AI & Neon Grid -> EMP)
+    ("Solarpunk Age", 4),     # Days 57-63 (2058 AD   -> 2082 AD  Vertical Forests -> Solar Drought)
+    ("Space Age", 3),         # Days 64-70 (2086 AD   -> 2100 AD  Carrington Flare -> Moon Base Launch!)
 ]
 # Backwards-compatible alias for tests/importers
 ERAS_7: list[tuple[str, int]] = ERAS_10
 
+# Exact real-world historical timeline for Season 1 Earth:
+# day -> (year_int, concise_badge_label, spoken_historical_reference)
+HISTORICAL_TIMELINE_70: dict[int, tuple[int, str, str]] = {
+    # Week 1 — Cave Era (Last Ice Age -> 8.2-kiloyear Mini Ice Age)
+    1: (-10000, "10,000 BC • Younger Dryas Cave", "Earth's Younger Dryas Ice Age"),
+    2: (-9500, "First Fire & Snow Melt", "the dawn of the Gobekli Tepe era"),
+    3: (-8500, "Holocene Thaw & Fur Clothes", "the great Holocene warming"),
+    4: (-7500, "First Neolithic Huts", "the world's first villages like Jericho"),
+    5: (-6800, "Early Rollers & Trade Trails", "the first Neolithic trade roads"),
+    6: (-6300, "Flint Tools • 8.2k Freeze Warning", "the abrupt freeze of 6200 BC"),
+    7: (-6200, "6,200 BC Mini Ice Age", "Earth's real 6200 BC cooling event"),
+    # Week 2 — Bronze Age (Sumer -> Pyramids -> Bronze Age Collapse)
+    8: (-3500, "Sumer • Wheel & Clay Cities", "ancient Sumer and the city of Uruk"),
+    9: (-3200, "Cuneiform Script & Granaries", "the invention of writing in Mesopotamia"),
+    10: (-3000, "Nile Sailboats • #TRADE vs #WAR", "the first sails on the Nile and Tigris"),
+    11: (-2600, "Battle of the Bronze Gates", "the era of the Great Pyramid of Giza"),
+    12: (-2100, "Great Ziggurat of Ur", "the monumental Ziggurat of Ur"),
+    13: (-1900, "Tigris Flood Warning", "the great Mesopotamian river floods"),
+    14: (-1200, "1,200 BC Great Flood Collapse", "the historic Bronze Age Collapse of 1200 BC"),
+    # Week 3 — Classical Age (Athens -> Rome -> 536 AD Volcanic Winter)
+    15: (-500, "Golden Age of Athens", "Classical Athens and the Parthenon era"),
+    16: (-312, "312 BC • Roman Aqueduct", "Rome's first aqueduct, the Aqua Appia"),
+    17: (80, "80 AD • Roman Colosseum", "the grand opening of the Roman Colosseum"),
+    18: (106, "Imperial Arena Kings Duel", "Rome at its greatest imperial peak"),
+    19: (165, "165 AD • Antonine Plague", "the historic Antonine Plague of 165 AD"),
+    20: (476, "476 AD • Fall of Rome", "the fall of the Western Roman Empire"),
+    21: (536, "536 AD • Volcanic Winter", "536 AD, the darkest volcanic year in history"),
+    # Week 4 — Medieval Age (Justinian Plague -> Crusades -> 1347 Black Death)
+    22: (541, "541 AD • Plague of Justinian", "the 541 AD Plague of Justinian"),
+    23: (800, "800 AD • Guilds & Windmills", "Charlemagne's empire and medieval guilds"),
+    24: (1066, "1066 AD • Stone Keeps & Abbeys", "the rise of towering stone castles in 1066"),
+    25: (1191, "War of the Two Crowns", "the royal clashes of 1191 AD"),
+    26: (1215, "1215 AD • Knights & Magna Carta", "the signing of the Magna Carta in 1215"),
+    27: (1346, "1346 AD • Black Death Warning", "plague ships reaching port in 1346"),
+    28: (1347, "1347 AD • The Black Death", "the Black Death pandemic of 1347 AD"),
+    # Week 5 — Renaissance (Gutenberg -> Age of Sail -> 1588 Armada)
+    29: (1440, "1440 AD • Gutenberg Press", "Gutenberg's printing press of 1440"),
+    30: (1492, "1492 AD • Age of Galleons", "the Age of Discovery in 1492"),
+    31: (1509, "1509 AD • Gilded Domes & Art", "the peak of Renaissance art and domes"),
+    32: (1526, "Battle of the Golden Quay", "early Renaissance naval and cannon clashes"),
+    33: (1543, "1543 AD • Star Observatory", "Copernicus publishing his solar model in 1543"),
+    34: (1587, "1587 AD • Armada Spotted!", "warships massing on the horizon in 1587"),
+    35: (1588, "1588 AD • Sea Raider Armada", "the great naval Armada clash of 1588 AD"),
+    # Week 6 — Industrial Age (Steam -> Rail -> 1854 Cholera -> 1918 Spanish Flu)
+    36: (1769, "1769 AD • Watt Steam Engine", "James Watt's steam engine of 1769"),
+    37: (1825, "1825 AD • First Steam Railway", "the world's first public steam railway in 1825"),
+    38: (1838, "1838 AD • Steamships & Bridges", "iron truss bridges and ocean paddle steamers"),
+    39: (1854, "1854 AD • Cholera & Sewers", "London's 1854 Broad Street cholera outbreak"),
+    40: (1879, "1879 AD • Electric Power Grid", "the incandescent light bulb and power grid"),
+    41: (1903, "1903 AD • First Powered Flight", "the Wright brothers' first flight in 1903"),
+    42: (1918, "1918 AD • Spanish Flu & Smog", "the 1918 Spanish Flu pandemic and coal smog"),
+    # Week 7 — Modern Age (Skyscrapers -> Apollo 11 -> Web -> 2020 Pandemic -> 2026)
+    43: (1931, "1931 AD • Glass Skyscrapers", "the Empire State skyscraper boom of 1931"),
+    44: (1952, "1952 AD • Highways & Clean Air", "the 1952 Great Smog and modern highways"),
+    45: (1969, "1969 AD • Apollo 11 Broadcast", "humanity's 1969 Apollo 11 Moon landing"),
+    46: (1989, "1989 AD • World Wide Web", "the invention of the World Wide Web in 1989"),
+    47: (2007, "2007 AD • Smartphone Skyline", "the 2007 smartphone revolution"),
+    48: (2020, "2020 AD • Global Pandemic", "the 2020 global pandemic lockdown"),
+    49: (2026, "2026 AD • Cat 5 Superstorm", "today's extreme 2026 superstorm"),
+    # Week 8 — Cyber Age (2030 -> 2054 AD)
+    50: (2030, "2030 AD • Cyber Neon Grid", "the dawn of autonomous neon cities"),
+    51: (2034, "2034 AD • Maglev & Skimmers", "high-speed maglev river crossings"),
+    52: (2038, "2038 AD • Holographic Arch", "city-wide holographic plaza arches"),
+    53: (2042, "2042 AD • Drone Sky Swarms", "autonomous urban drone highways"),
+    54: (2046, "2046 AD • Neural Data Cores", "quantum neural data monoliths"),
+    55: (2050, "2050 AD • EMP Surge Warning", "severe geomagnetic grid warnings"),
+    56: (2054, "2054 AD • Global EMP Blackout", "a planet-wide EMP grid blackout"),
+    # Week 9 — Solarpunk Age (2058 -> 2082 AD)
+    57: (2058, "2058 AD • Vertical Forests", "living emerald vertical forests"),
+    58: (2062, "2062 AD • Wind & Solar Canals", "zero-carbon wind and solar canals"),
+    59: (2066, "2066 AD • Sky Canopy Gardens", "rooftop biosphere sky gardens"),
+    60: (2070, "2070 AD • Solar Petal Spires", "sun-tracking solar petal arcologies"),
+    61: (2074, "2074 AD • Eco-Canal Catamarans", "crystal-pure restored waterways"),
+    62: (2078, "2078 AD • Heatwave Warning", "a looming planetary heatwave"),
+    63: (2082, "2082 AD • Heatwave Drought", "an intense solar heatwave drought"),
+    # Week 10 — Space Age (2086 -> 2100 AD -> Moon Base!)
+    64: (2086, "2086 AD • Lunar Launchpad", "the first lunar spaceport pad"),
+    65: (2089, "2089 AD • Orbital Gantry", "the towering orbital launch gantry"),
+    66: (2092, "2092 AD • Heavy Moon Booster", "the heavy-lift lunar booster stage"),
+    67: (2094, "2094 AD • Artemis Crew Module", "the pressurized lunar crew capsule"),
+    68: (2096, "2096 AD • Fueling & Hovercraft", "cryogenic lunar rocket fueling"),
+    69: (2098, "2098 AD • Carrington Flare", "a Carrington-class coronal solar flare"),
+    70: (2100, "2100 AD • Blast Off to Moon!", "humanity's permanent launch to the Moon"),
+}
+
+# Real-world historic epidemic/pandemic days on Season 1 Earth (rendered with medical/quarantine cues!)
+EPIDEMIC_DAYS_EARTH: dict[int, str] = {
+    19: "Antonine Plague (165 AD)",
+    22: "Plague of Justinian (541 AD)",
+    28: "The Black Death (1347 AD)",
+    39: "Broad Street Cholera (1854 AD)",
+    42: "Spanish Flu Pandemic (1918 AD)",
+    48: "Global Pandemic (2020 AD)",
+}
+
 # Scheduled historic faction battle days in old eras (also triggered dynamically if #WAR wins a vote on Days 8-35)
 BATTLE_TITLES_BY_DAY: dict[int, str] = {
     11: "Battle of the Bronze Gates",
-    18: "Grand Colosseum Kings Duel",
+    18: "Imperial Arena Kings Duel",
     25: "War of the Two Crowns",
     32: "Battle of the Golden Quay",
 }
@@ -172,9 +267,9 @@ DISASTERS_BY_ERA: dict[str, str] = {
     "Cave Era": "Great Ice Age",
     "Bronze Age": "Great Flood",
     "Classical Age": "Volcanic Ashfall",
-    "Medieval Age": "Great Plague",
+    "Medieval Age": "Black Death Plague",
     "Renaissance": "Sea Raider Armada",
-    "Industrial Age": "Iron Smog Storm",
+    "Industrial Age": "1918 Flu & Iron Smog",
     "Modern Age": "Category Five Superstorm",
     "Cyber Age": "Global EMP Blackout",
     "Solarpunk Age": "Solar Heatwave Drought",
@@ -794,7 +889,14 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     day = int(state.get("day", 0)) + 1
     era_idx = era_index_for_day(day, season_length=season_len)
     era, year_delta = era_for_day(day, season=season)
-    year = int(state.get("year", -10000)) + (year_delta if season == 1 else max(1, year_delta))
+    hist_entry = HISTORICAL_TIMELINE_70.get(day) if season == 1 else None
+    if hist_entry is not None:
+        year = int(hist_entry[0])
+        hist_badge_label, hist_spoken_ref = str(hist_entry[1]), str(hist_entry[2])
+    else:
+        year = int(state.get("year", -10000)) + (year_delta if season == 1 else max(1, year_delta))
+        hist_badge_label, hist_spoken_ref = "", ""
+    epidemic_name = EPIDEMIC_DAYS_EARTH.get(day, "") if season == 1 else ""
     era_changed = day > 1 and era != prev_era
 
     state["day"] = day
@@ -1209,8 +1311,16 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         69: "Coronal Solar Flare & Aurora",
         70: "Day 70 Finale • Blast Off to Moon!",
     }
-    unlock_label = unlock_labels.get(day, (newly_unlocked_tech.replace("_", " ").title() if newly_unlocked_tech else era))
-    next_unlock_spoken = unlock_labels.get(day + 1, next_biome_name).split("•")[0].strip()
+    if season == 1 and hist_badge_label:
+        unlock_label = "10,000 BC • Snowy Empty Cave" if is_empty_launch else hist_badge_label
+    else:
+        unlock_label = unlock_labels.get(day, (newly_unlocked_tech.replace("_", " ").title() if newly_unlocked_tech else era))
+    next_hist = HISTORICAL_TIMELINE_70.get(day + 1) if season == 1 else None
+    next_unlock_spoken = (
+        next_hist[1].split("•")[-1].strip()
+        if next_hist is not None
+        else unlock_labels.get(day + 1, next_biome_name).split("•")[0].strip()
+    )
 
     # Rotating high-retention episode closures (NEVER spam the referral pitch every episode; zero raw "@Name"!).
     is_warning_day = day in (6, 13, 20, 27, 34, 41, 48, 55, 62)
@@ -1406,29 +1516,29 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         vote_toast = "CLASSICAL AGE TOMORROW!"
     elif day == 14:
         h_cnt = disaster["heroes_count"] if disaster else pop
-        beat1 = f"The Great Flood crashed over the docks, and {h_cnt} {'commenter' if h_cnt == 1 else 'commenters'} survived as Heroes!"
+        beat1 = f"In {year_spoken}, the Great Flood crashed over our Bronze Age docks, echoing {hist_spoken_ref or 'ancient river floods'}, and {h_cnt} {'commenter' if h_cnt == 1 else 'commenters'} survived as Heroes!"
         beat2 = f"Now the Bronze Age ends—and {pop} citizens unlock gleaming marble pillars in the Classical Age!"
         beat3 = f"Shoutout to {names_str}! Even the Original Cave survived the flood right at the heart of our city!"
         beat4 = cta_line
-        hook_toast, hook_icon = "GREAT FLOOD HITS CITY!", "bolt"
+        hook_toast, hook_icon = "1200 BC GREAT FLOOD!", "bolt"
         spawn_toast = f"{h_cnt} FLOOD HEROES!"
         up_toast = "MARBLE PILLARS UNLOCKED!"
         gw_toast = "ENTERING CLASSICAL AGE!"
         vote_toast = "WEEK 3: CLASSICAL AGE!"
     elif is_plague_crisis:
         h_cnt = disaster["heroes_count"] if disaster else pop
-        beat1 = f"A Great Plague just swept our Medieval kingdom! {h_cnt} active {'commenter' if h_cnt == 1 else 'commenters'} survived as {'a hero' if h_cnt == 1 else 'heroes'}!"
-        beat2 = f"Welcome {names_str}! Dormant homes wait in the mist, and a single comment restores them right away."
-        beat3 = f"{leader_name} defends the crown while our Grand Hospital leads the cure. Tomorrow, the Renaissance dawns!"
+        beat1 = f"It is 1347 AD, and the Black Death just swept our Medieval kingdom! {h_cnt} active {'commenter' if h_cnt == 1 else 'commenters'} survived as {'a hero' if h_cnt == 1 else 'heroes'}!"
+        beat2 = f"Welcome {names_str}! Dormant homes wait in the green mist, and a single comment restores them right away."
+        beat3 = f"{leader_name} defends the crown while our Grand Hospital fights the 1347 plague. Tomorrow, the Renaissance dawns in 1440!"
         beat4 = cta_line
-        hook_toast, hook_icon = "MEDIEVAL PLAGUE CRISIS!", "bolt"
+        hook_toast, hook_icon = "1347 AD: THE BLACK DEATH!", "bolt"
         spawn_toast = f"{h_cnt} PLAGUE SURVIVORS!"
         up_toast = "COMMENT TO RESTORE HOMES!"
         gw_toast = f"{leader_name.upper()} LEADS THE CURE!"
-        vote_toast = "WEEK 5: RENAISSANCE!"
+        vote_toast = "WEEK 5: RENAISSANCE (1440)!"
     elif is_season_finale:
         num_eras = max(1, season_len // 7)
-        beat1 = f"Day {season_len} Finale! After {num_eras} epic eras on {season_name}, our rocket blasts off to {next_biome_name}!"
+        beat1 = f"Day {season_len} Finale in {year_spoken}! After {num_eras} epic eras on {season_name}, our rocket blasts off to {next_biome_name}!"
         beat2 = f"All {pop} active commenters board the ship as permanent Founders, keeping every legacy badge forever!"
         beat3 = f"{leader_name} enters the Hall of Fame as Season {season} Emperor! Tomorrow begins Season {season + 1} on {next_biome_name}!"
         beat4 = f"Comment right now to board the ship and claim a permanent Season {season + 1} O G badge!"
@@ -1440,7 +1550,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif battle is not None:
         fallen_str = _join_names(battle["fallen_sample"]) or "brave warriors"
         beat1 = (
-            f"War breaks out in the {era}! King {battle['king_a']} and {battle['king_b']} clash in the {battle['name']}!"
+            f"War breaks out in {year_spoken}! King {battle['king_a']} and {battle['king_b']} clash in the {battle['name']}!"
         )
         beat2 = (
             f"Crown Guard meets Iron Vanguard as {battle['winner_king']} claims victory—but {battle['fallen_count']} warriors fell, including {fallen_str}!"
@@ -1457,13 +1567,21 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         gw_toast = "COMMENT TO REVIVE +15G!"
         vote_toast = f"VOTE {next_vote['option_a']} OR {next_vote['option_b']}!"
     else:
-        # Weeks 3-10 standard high-retention script.
+        # Weeks 3-10 historically synced high-retention script.
         if disaster is not None:
-            beat1 = f"A {disaster['name']} just slammed into {pop} commenters across our {era} city!"
-            hook_toast, hook_icon = f"{disaster['name'].upper()} STRIKES!", "bolt"
+            ref_tail = f", echoing {hist_spoken_ref}" if hist_spoken_ref else ""
+            beat1 = f"In {year_spoken}, {disaster['name']} slammed into {pop} commenters{ref_tail}!"
+            hook_toast, hook_icon = f"{year_spoken.upper()}: {disaster['name'].upper()}!"[:34], "bolt"
+        elif epidemic_name:
+            beat1 = f"In {year_spoken}, our {era} city faces {hist_spoken_ref or epidemic_name}—and {pop} commenters rally around the hospital!"
+            hook_toast, hook_icon = f"{epidemic_name.upper()}"[:34], "bolt"
         elif era_changed:
-            beat1 = f"We just evolved into the {era}, and {pop} commenters unlocked brand new architecture!"
-            hook_toast, hook_icon = f"NEW ERA: {era.upper()}!", "star"
+            ref_tail = f" with {hist_spoken_ref}" if hist_spoken_ref else ""
+            beat1 = f"Welcome to {year_spoken}! We just entered the {era}{ref_tail}, unlocking brand new architecture for {pop} commenters!"
+            hook_toast, hook_icon = f"{year_spoken.upper()}: {era.upper()}!"[:34], "star"
+        elif hist_spoken_ref:
+            beat1 = f"It is {year_spoken}, {hist_spoken_ref}—and {pop} commenters expand our {era} city under {leader_name}!"
+            hook_toast, hook_icon = f"{year_spoken.upper()} • {era.upper()}"[:34], "crown"
         else:
             beat1 = f"{pop} commenters rule the {era} in {year_spoken}, and {leader_name} holds the crown!"
             hook_toast, hook_icon = f"{leader_name.upper()} LEADS THE {era.upper()}!", "crown"
@@ -1652,28 +1770,33 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     elif day == 14:
         title = f"S{season} Day 14: Great Flood Hits -> Classical Age! #Shorts"
     elif disaster:
-        title = f"S{season} Day {day}: {disaster['name']} Hits Our {era}! #Shorts"
+        title = f"S{season} Day {day} ({format_year_label(year)}): {disaster['name']} Hits! #Shorts"
+    elif epidemic_name:
+        title = f"S{season} Day {day}: {epidemic_name} Hits Our {era}! #Shorts"
     else:
-        title = f"S{season} Day {day}: {pop} Comments Build the {era} #Shorts"
+        title = f"S{season} Day {day} ({format_year_label(year)}): {pop} Comments Build the {era} #Shorts"
     title = title[:98]
 
     num_eras_desc = max(1, season_len // 7)
+    hist_desc_line = f"History Sync ({format_year_label(year)}): Inspired by {hist_spoken_ref}.\n" if hist_spoken_ref else ""
     yt_description = (
         f"Season {season} ({season_name}) — Day {day}/{season_len} ({format_year_label(year)} — {era}) of Comment Civilization (@CommentCiv)!\n"
+        f"{hist_desc_line}"
         f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days.\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
         f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
-        f"- Survive weekly crises (Ice Age, Great Flood, Volcano, Plague, Sea Raiders, Smog, Superstorm, EMP, Drought) and blast off on Day {season_len} to {next_biome_name}!\n\n"
-        f"#Shorts #CommentCivilization #CommentCiv #Simulation #WorldBuilding #Gaming"
+        f"- Survive historic crises (6,200 BC Ice Age, 1,200 BC Great Flood, 536 AD Volcanic Winter, 1347 AD Black Death, 1588 AD Armada, 1918 Flu & Smog, 2020 Pandemic, 2026 Superstorm) and blast off on Day {season_len} to {next_biome_name}!\n\n"
+        f"#Shorts #CommentCivilization #CommentCiv #History #Simulation #WorldBuilding #Gaming"
     )
     ig_caption = (
-        f"S{season} Day {day}/{season_len} ({season_name} • {era}) — Citizen #{next_id} is open!\n"
+        f"S{season} Day {day}/{season_len} ({format_year_label(year)} • {era}) — Citizen #{next_id} is open!\n"
+        f"{hist_desc_line}"
         f"Vote now: {next_vote['option_a']} or {next_vote['option_b']}?\n\n"
         f"Comment to spawn, revive a fallen warrior (+15g), or invite a friend ('Invited by @YourName' for +25g, max 2/day, 10/season)!\n\n"
-        f"#commentcivilization #commentciv #worldbuilding #simulation #indiegames"
+        f"#commentcivilization #commentciv #history #worldbuilding #simulation #indiegames"
     )
 
     wp_spotlight_ids = [
@@ -1703,6 +1826,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "year_label": format_year_label(year),
         "era": era,
         "era_changed": era_changed,
+        "historical_event": hist_badge_label,
+        "historical_note": hist_spoken_ref,
+        "epidemic_name": epidemic_name,
+        "is_epidemic_day": bool(epidemic_name),
         "unlocked_techs": list(unlocked),
         "dog_tamed": has_dog_tamed,
         "newly_unlocked_tech": newly_unlocked_tech,

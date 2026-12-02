@@ -152,6 +152,7 @@ def render_day_screenshot(
     is_finale = bool(plan.get("is_season_finale")) or (day >= s_len)
     disaster = plan.get("disaster")
     disaster_name = str(disaster.get("name") or "") if isinstance(disaster, dict) else ""
+    epidemic_name = str(plan.get("epidemic_name") or "")
     battle = plan.get("battle") if isinstance(plan.get("battle"), dict) else None
     is_ice_active = rv._is_ice_age_active(day, season_name, is_ice_warning=is_ice_warn, disaster_name=disaster_name)
     is_raider_day = "raider" in disaster_name.lower()
@@ -286,7 +287,7 @@ def render_day_screenshot(
         rsx, rsy = to_sc(rv.PLAZA_X + 185.0, rv.PLAZA_Y - 115.0)
         rv._draw_lunar_rocket_stage(draw, rsx, rsy, s_sc * 1.18, day=day, season_length=s_len, t_s=2.4 if is_finale else 1.2)
 
-    # Full 10-disaster, aurora, Day 1 cold snow & atmosphere effects!
+    # Full 10-disaster, historic epidemic medical pulse, aurora, Day 1 cold snow & atmosphere effects!
     rv._draw_disaster_scene(
         draw,
         IMG_W,
@@ -304,44 +305,53 @@ def render_day_screenshot(
         fade=1.0,
         meander=meander,
         draw_raider_ships=False,
+        epidemic_name=epidemic_name,
     )
 
-    # Crisp top HUD ribbon + event pill
+    # Crisp top HUD ribbon + event pill (auto-fitted font so ZERO battle or history labels ever clip!)
     accent = pal["accent"]
-    draw.rounded_rectangle((24, 30, IMG_W - 24, 128), radius=20, fill=(14, 18, 24, 228), outline=(*accent, 242), width=3)
+    draw.rounded_rectangle((24, 30, IMG_W - 24, 128), radius=20, fill=(12, 16, 22, 232), outline=(*accent, 246), width=3)
     draw.text((IMG_W // 2, 62), f"S{season} EARTH  •  DAY {day}/{s_len}", fill=(255, 250, 236), font=fonts["title"], anchor="mm")
     draw.text((IMG_W // 2, 99), f"{year_lbl}  •  {era.upper()}  •  POP {pop:,}", fill=accent, font=fonts["sub"], anchor="mm")
 
     unlock_lbl = str(plan.get("unlock_label") or era)
     if is_finale:
         badge_txt = f"DAY {s_len} FINALE • BLAST OFF TO MOON BASE"
-        b_bg, b_bd = (132, 34, 24, 236), (255, 198, 92, 248)
+        b_bg, b_bd = (132, 34, 24, 238), (255, 198, 92, 250)
     elif battle is not None:
         b_name = str(battle.get("name") or "Kings Clash").upper()
         f_cnt = int(battle.get("fallen_count", 0))
-        badge_txt = f"BATTLE: {b_name} ({f_cnt} FELL)"[:42]
-        b_bg, b_bd = (128, 22, 30, 236), (255, 208, 72, 248)
+        prefix = "" if (b_name.startswith("BATTLE") or b_name.startswith("WAR") or b_name.startswith("THE ")) else "CLASH: "
+        badge_txt = f"{prefix}{b_name} • {f_cnt} FELL"
+        b_bg, b_bd = (128, 22, 30, 238), (255, 208, 72, 250)
     elif disaster is not None:
-        badge_txt = f"CRISIS: {disaster_name.upper()}"[:42]
-        b_bg, b_bd = (138, 28, 28, 236), (255, 120, 96, 248)
+        badge_txt = f"CRISIS ({year_lbl.upper()}): {disaster_name.upper()}"
+        b_bg, b_bd = (138, 28, 28, 238), (255, 120, 96, 250)
+    elif epidemic_name:
+        badge_txt = f"EPIDEMIC: {epidemic_name.upper()}"
+        b_bg, b_bd = (34, 88, 56, 238), (138, 246, 178, 250)
     elif is_solar_flare:
-        badge_txt = "CORONAL SOLAR FLARE • T-1 LAUNCH"
-        b_bg, b_bd = (46, 22, 86, 236), (112, 248, 224, 248)
+        badge_txt = "2098 AD • CARRINGTON SOLAR FLARE"
+        b_bg, b_bd = (46, 22, 86, 238), (112, 248, 224, 250)
     elif is_ice_warn:
-        badge_txt = "ICE AGE WARNING • STONE TOOLS"
-        b_bg, b_bd = (22, 58, 98, 232), (128, 218, 255, 245)
+        badge_txt = "6,300 BC • 8.2K ICE AGE WARNING"
+        b_bg, b_bd = (22, 58, 98, 236), (128, 218, 255, 248)
     elif is_flood_warn:
-        badge_txt = "GREAT FLOOD WARNING"
-        b_bg, b_bd = (22, 58, 98, 232), (128, 218, 255, 245)
+        badge_txt = "1,900 BC • GREAT FLOOD WARNING"
+        b_bg, b_bd = (22, 58, 98, 236), (128, 218, 255, 248)
     else:
-        badge_txt = unlock_lbl.upper()[:40]
-        b_bg, b_bd = (18, 24, 34, 218), (*accent, 230)
+        badge_txt = unlock_lbl.upper()
+        b_bg, b_bd = (16, 22, 32, 224), (*accent, 236)
 
-    tw_b, _ = rv._measure_text(draw, badge_txt, fonts["pill"])
-    pw_b = min(IMG_W - 48, int(tw_b) + 36)
+    pill_font = fonts["pill"]
+    tw_b, _ = rv._measure_text(draw, badge_txt, pill_font)
+    if tw_b > IMG_W - 88:
+        pill_font = fonts["small"]
+        tw_b, _ = rv._measure_text(draw, badge_txt, pill_font)
+    pw_b = min(IMG_W - 40, int(tw_b) + 38)
     bx0 = (IMG_W - pw_b) // 2
     draw.rounded_rectangle((bx0, 142, bx0 + pw_b, 178), radius=14, fill=b_bg, outline=b_bd, width=2)
-    draw.text((IMG_W // 2, 160), badge_txt, fill=(255, 248, 224), font=fonts["pill"], anchor="mm")
+    draw.text((IMG_W // 2, 160), badge_txt, fill=(255, 248, 224), font=pill_font, anchor="mm")
 
     out_jpg.parent.mkdir(parents=True, exist_ok=True)
     tmp_p = out_jpg.with_suffix(".tmp.jpg")
@@ -354,8 +364,10 @@ def render_day_screenshot(
         short_note = f"Battle: {battle['name']} ({battle['fallen_count']} fell)"
     elif disaster is not None:
         short_note = disaster_name
+    elif epidemic_name:
+        short_note = f"Epidemic: {epidemic_name}"
     elif is_solar_flare:
-        short_note = "Coronal Solar Flare"
+        short_note = "Carrington-Class Solar Flare"
     else:
         short_note = unlock_lbl
     return out_jpg, f"Day {day}/{s_len} • {year_lbl} • Pop {pop:,} • {short_note}"
@@ -377,10 +389,10 @@ def build_contact_sheet(day_paths: list[Path], out_jpg: Path, fonts: dict[str, A
     ch = header_h + rows * th + (rows + 1) * gap
     sheet = Image.new("RGB", (cw, ch), (14, 17, 22))
     sd = ImageDraw.Draw(sheet)
-    sd.text((cw // 2, 32), f"COMMENT CIVILIZATION (@CommentCiv)  •  SEASON 1: DAYS 1 TO {total}", fill=(255, 213, 79), font=fonts["title"], anchor="mm")
+    sd.text((cw // 2, 32), f"COMMENT CIVILIZATION (@CommentCiv)  •  10,000 BC TO 2100 AD (DAYS 1–{total})", fill=(255, 213, 79), font=fonts["title"], anchor="mm")
     if rows >= 10:
-        sd.text((cw // 2, 66), "R1: Cave  |  R2: Bronze  |  R3: Classical  |  R4: Medieval  |  R5: Renaissance", fill=(224, 232, 242), font=fonts["pill"], anchor="mm")
-        sd.text((cw // 2, 91), "R6: Industrial  |  R7: Modern  |  R8: Cyber  |  R9: Solarpunk  |  R10: Space -> Moon", fill=(166, 224, 255), font=fonts["pill"], anchor="mm")
+        sd.text((cw // 2, 66), "R1: Cave (6200 BC)  |  R2: Bronze (1200 BC)  |  R3: Classical (536 AD)  |  R4: Medieval (1347 Black Death)  |  R5: Renaissance (1588 Armada)", fill=(224, 232, 242), font=fonts["small"], anchor="mm")
+        sd.text((cw // 2, 91), "R6: Industrial (1918 Flu)  |  R7: Modern (2020 Pandemic)  |  R8: Cyber (2054)  |  R9: Solarpunk (2082)  |  R10: Space (2100 -> Moon)", fill=(166, 224, 255), font=fonts["small"], anchor="mm")
     else:
         sd.text((cw // 2, 66), "Row 1: Cave  |  Row 2: Bronze  |  Row 3: Classical  |  Row 4: Medieval  |  Row 5: Renaissance  |  Row 6: Industrial  |  Row 7: Modern", fill=(224, 232, 242), font=fonts["pill"], anchor="mm")
     for idx, p in enumerate(day_paths[: rows * cols]):
