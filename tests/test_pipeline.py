@@ -969,7 +969,7 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(len(eras_10), 10)
         self.assertEqual(rv._cave_starter_label("Moon Base"), "LUNAR LANDER")
         moon_pal = rv._resolve_world_palette("Lunar Outpost", "Moon Base", 0)
-        self.assertIsInstance(moon_pal["grass_top"], tuple)
+        self.assertIsInstance(moon_pal["grass_hi"], tuple)
 
         spr_hashes = set()
         for e_idx, e_name in enumerate(eras_10):
