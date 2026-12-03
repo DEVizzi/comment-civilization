@@ -724,18 +724,58 @@ def _fallback_word_timings(script: str, duration_s: float) -> list[dict[str, Any
     return out
 
 
+_TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bSolarpunk\b", re.IGNORECASE), "Solar Punk"),
+    (re.compile(r"\barcologies\b", re.IGNORECASE), "eco towers"),
+    (re.compile(r"\barcology\b", re.IGNORECASE), "eco tower"),
+    (re.compile(r"\b10\s+epic\s+eras\b", re.IGNORECASE), "ten epic eras"),
+)
+
+
+def sanitize_tts_phonetics(script: str) -> str:
+    """Applies phonetic substitutions strictly before `edge-tts` so tricky terms pronounce naturally."""
+    out = str(script or "")
+    for pat, repl in _TTS_PHONETIC_RULES:
+        out = pat.sub(repl, out)
+    return out
+
+
+def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Merges spoken `Solar` + `Punk` back into `Solarpunk` for crisp burned-in captions."""
+    out: list[dict[str, Any]] = []
+    i = 0
+    n = len(events)
+    while i < n:
+        cur = events[i]
+        t0 = _norm_tok(cur.get("text", ""))
+        if i + 1 < n and t0 == "solar" and _norm_tok(events[i + 1].get("text", "")) == "punk":
+            nxt = events[i + 1]
+            out.append({
+                "text": "Solarpunk",
+                "start": float(cur.get("start", 0.0)),
+                "end": float(nxt.get("end", cur.get("end", 0.0))),
+            })
+            i += 2
+            continue
+        out.append(dict(cur))
+        i += 1
+    return out
+
+
 def generate_voiceover(script: str, out_mp3: Path) -> tuple[float, list[dict[str, Any]]]:
     """Generates `tmp/voice.mp3` via `edge-tts` (+15% rate, +2Hz pitch) with voice fallback."""
     safe_mp3 = _safe_path(out_mp3)
+    spoken_script = sanitize_tts_phonetics(script)
     last_err: Exception | None = None
     for voice in VOICES:
         for attempt in (1, 2):
             try:
-                events = asyncio.run(_synthesize_edge_tts(script, voice, safe_mp3))
+                events = asyncio.run(_synthesize_edge_tts(spoken_script, voice, safe_mp3))
                 if safe_mp3.is_file() and safe_mp3.stat().st_size > 4000:
                     dur = probe_audio_duration(safe_mp3)
-                    if len(events) < max(4, len(script.split()) // 3):
-                        events = _fallback_word_timings(script, dur)
+                    if len(events) < max(4, len(spoken_script.split()) // 3):
+                        events = _fallback_word_timings(spoken_script, dur)
+                    events = _restore_caption_phonetics(events)
                     print(f"[TTS] Generated {safe_mp3.name} ({dur:.2f}s, {len(events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
                     return dur, events
             except Exception as exc:
@@ -2307,36 +2347,384 @@ def _draw_era_docks(
     is_flooded: bool = False,
     meander: float = 88.0,
 ) -> None:
-    """Draws era-matched harbor docks flanking the central river bridge."""
-    re_name = str(raw_era or "Bronze Age").strip()
-    if re_name in ("Classical Age", "Renaissance"):
-        deck_c, pier_c, trim_c = (234, 226, 206), (214, 206, 188), (246, 198, 66) if re_name == "Renaissance" else (126, 118, 102)
-    elif re_name == "Medieval Age":
-        deck_c, pier_c, trim_c = (156, 148, 134), (138, 128, 114), (72, 66, 58)
-    elif re_name == "Industrial Age":
-        deck_c, pier_c, trim_c = (102, 86, 78), (74, 72, 74), (218, 142, 54)
-    elif re_name == "Modern Age":
-        deck_c, pier_c, trim_c = (184, 190, 198), (156, 164, 174), (68, 164, 226)
-    elif re_name == "Cyber Age":
-        deck_c, pier_c, trim_c = (44, 36, 78), (32, 26, 62), (244, 82, 228)
-    elif re_name == "Solarpunk Age":
-        deck_c, pier_c, trim_c = (238, 244, 232), (212, 228, 210), (54, 176, 104)
-    elif re_name == "Space Age":
-        deck_c, pier_c, trim_c = (162, 182, 204), (96, 122, 152), (86, 238, 255)
-    else:
-        deck_c, pier_c, trim_c = (138, 92, 50), (152, 104, 58), (58, 36, 18)
+    """Draws era-evolving waterfront docks & moored vessels flanking the central river bridge (all 10 eras)."""
+    re_name = str(raw_era or "Cave Era").strip()
+    alpha = 170 if is_flooded else 255
+    outline_dark = (30, 27, 24, alpha)
 
-    alpha = 165 if is_flooded else 255
+    # Cave Era: natural flat mossy river rocks along the bank (no built pier yet).
+    if re_name == "Cave Era":
+        for side in (-1, 1):
+            dx = PLAZA_X + side * 195.0
+            dy_shore = river_center_y(dx, meander=meander) - 74.0
+            for ox, oy, rx, ry, col in (
+                (-48, 8, 28, 15, (124, 118, 108)),
+                (-6, 14, 34, 17, (138, 132, 122)),
+                (40, 10, 26, 14, (112, 106, 98)),
+                (12, 26, 20, 10, (104, 100, 92)),
+            ):
+                draw.ellipse((dx + ox - rx, dy_shore + oy - ry, dx + ox + rx, dy_shore + oy + ry), fill=(*col, alpha), outline=outline_dark, width=2)
+                draw.ellipse((dx + ox - rx * 0.6, dy_shore + oy - ry * 0.65, dx + ox + rx * 0.25, dy_shore + oy - ry * 0.1), fill=(178, 174, 162, int(alpha * 0.65)))
+            # Tiny green moss & reeds beside rocks
+            for rx_r in (-68, 62):
+                draw.line((dx + rx_r, dy_shore + 6, dx + rx_r - 4, dy_shore - 12), fill=(62, 118, 52, alpha), width=3)
+                draw.line((dx + rx_r + 5, dy_shore + 8, dx + rx_r + 8, dy_shore - 10), fill=(84, 142, 64, alpha), width=3)
+        return
+
+    if re_name in ("Bronze Age", "Classical Age"):
+        deck_c = (154, 106, 58) if re_name == "Bronze Age" else (228, 220, 200)
+        pier_c = (132, 88, 46) if re_name == "Bronze Age" else (206, 198, 178)
+        trim_c = (58, 36, 18) if re_name == "Bronze Age" else (112, 104, 88)
+    elif re_name in ("Medieval Age", "Renaissance"):
+        deck_c = (162, 154, 140) if re_name == "Medieval Age" else (218, 206, 184)
+        pier_c = (138, 128, 114) if re_name == "Medieval Age" else (196, 184, 162)
+        trim_c = (64, 58, 50) if re_name == "Medieval Age" else (196, 148, 48)
+    elif re_name == "Industrial Age":
+        deck_c, pier_c, trim_c = (136, 76, 60), (74, 72, 78), (44, 38, 36)
+    elif re_name == "Modern Age":
+        deck_c, pier_c, trim_c = (196, 202, 210), (168, 176, 186), (52, 148, 218)
+    elif re_name == "Cyber Age":
+        deck_c, pier_c, trim_c = (44, 36, 82), (32, 26, 66), (244, 82, 228)
+    else:  # Solarpunk Age & Space Age
+        deck_c, pier_c, trim_c = (232, 246, 244), (164, 216, 222), (62, 232, 244)
+
     for side in (-1, 1):
-        dx = PLAZA_X + side * 195.0
+        dx = PLAZA_X + side * 202.0
         dy_shore = river_center_y(dx, meander=meander) - 86.0
-        draw.rounded_rectangle((dx - 68, dy_shore - 14, dx + 68, dy_shore + 18), radius=6, fill=(*deck_c, alpha), outline=(*trim_c, alpha), width=3)
-        for px in (dx - 44, dx, dx + 44):
-            draw.rectangle((px - 10, dy_shore + 14, px + 10, dy_shore + 76), fill=(*pier_c, alpha), outline=(*trim_c, alpha), width=2)
-            draw.ellipse((px - 5, dy_shore + 70, px + 5, dy_shore + 79), fill=(*trim_c, alpha))
+
+        if re_name in ("Solarpunk Age", "Space Age", "Cyber Age"):
+            # Curved glowing hydro-marina quay deck!
+            draw.pieslice((dx - 82, dy_shore - 24, dx + 82, dy_shore + 64), 0, 180, fill=(*deck_c, alpha), outline=(*trim_c, alpha), width=3)
+            draw.rounded_rectangle((dx - 78, dy_shore - 14, dx + 78, dy_shore + 18), radius=10, fill=(*deck_c, alpha), outline=(*trim_c, alpha), width=3)
+            for px in (dx - 46, dx, dx + 46):
+                draw.rounded_rectangle((px - 9, dy_shore + 14, px + 9, dy_shore + 74), radius=6, fill=(*pier_c, alpha), outline=(*trim_c, alpha), width=2)
+                draw.ellipse((px - 5, dy_shore + 67, px + 5, dy_shore + 77), fill=(86, 246, 255, alpha))
+            # Moored solar-sail skiff
+            sx_b, sy_b = dx + side * 52, dy_shore + 66
+            draw.polygon([(sx_b - 22, sy_b), (sx_b + 22, sy_b), (sx_b + 14, sy_b + 10), (sx_b - 14, sy_b + 10)], fill=(236, 248, 252, alpha), outline=outline_dark, width=2)
+            draw.polygon([(sx_b - 4, sy_b - 1), (sx_b + 4, sy_b - 26), (sx_b + 18, sy_b - 6)], fill=(96, 244, 234, int(alpha * 0.85)), outline=(*trim_c, alpha), width=2)
+        else:
+            # Main quay / timber pier platform
+            draw.rounded_rectangle((dx - 76, dy_shore - 14, dx + 76, dy_shore + 20), radius=6, fill=(*deck_c, alpha), outline=outline_dark, width=3)
+            for px in (dx - 48, dx, dx + 48):
+                draw.rectangle((px - 10, dy_shore + 16, px + 10, dy_shore + 76), fill=(*pier_c, alpha), outline=outline_dark, width=2)
+                # Rope mooring post / bollard
+                draw.ellipse((px - 5, dy_shore + 68, px + 5, dy_shore + 77), fill=(*trim_c, alpha), outline=outline_dark, width=1)
+
+            if re_name in ("Bronze Age", "Classical Age"):
+                # Plank lines + terracotta clay amphorae + moored wooden canoe
+                for bx_l in range(int(dx - 64), int(dx + 66), 14):
+                    draw.line((bx_l, dy_shore - 12, bx_l, dy_shore + 18), fill=(*trim_c, int(alpha * 0.55)), width=1)
+                for ax_o in (-58, -46, 52):
+                    draw.ellipse((dx + ax_o - 5, dy_shore - 6, dx + ax_o + 5, dy_shore + 8), fill=(198, 108, 62, alpha), outline=outline_dark, width=1)
+                    draw.ellipse((dx + ax_o - 3, dy_shore - 10, dx + ax_o + 3, dy_shore - 4), fill=(214, 126, 78, alpha))
+                cx_b, cy_b = dx + side * 28, dy_shore + 64
+                draw.polygon([(cx_b - 20, cy_b), (cx_b + 20, cy_b), (cx_b + 12, cy_b + 10), (cx_b - 12, cy_b + 10)], fill=(122, 74, 36, alpha), outline=outline_dark, width=2)
+            elif re_name in ("Medieval Age", "Renaissance"):
+                # Stone quay crates + wooden cargo crane + moored sailboat
+                draw.rectangle((dx - 62, dy_shore - 8, dx - 44, dy_shore + 8), fill=(158, 112, 62, alpha), outline=outline_dark, width=2)
+                draw.rectangle((dx - 48, dy_shore - 16, dx - 34, dy_shore - 2), fill=(178, 132, 76, alpha), outline=outline_dark, width=2)
+                # Timber harbor crane boom
+                crx = dx + side * 46
+                draw.line((crx, dy_shore + 4, crx, dy_shore - 36), fill=(96, 62, 30, alpha), width=5)
+                draw.line((crx, dy_shore - 34, crx - side * 28, dy_shore - 20), fill=(116, 76, 38, alpha), width=4)
+                draw.line((crx - side * 26, dy_shore - 20, crx - side * 26, dy_shore + 4), fill=(218, 198, 152, alpha), width=2)
+                # Moored sailboat beside pier
+                sx_b, sy_b = dx + side * 26, dy_shore + 68
+                draw.polygon([(sx_b - 22, sy_b), (sx_b + 22, sy_b), (sx_b + 14, sy_b + 11), (sx_b - 14, sy_b + 11)], fill=(118, 72, 36, alpha), outline=outline_dark, width=2)
+                draw.polygon([(sx_b, sy_b - 2), (sx_b, sy_b - 28), (sx_b + side * 18, sy_b - 6)], fill=(248, 240, 218, alpha), outline=outline_dark, width=1)
+            elif re_name == "Industrial Age":
+                # Iron crane bollards + moored smokestack steamboat on west pier
+                for ix in (dx - 60, dx + 60):
+                    draw.rectangle((ix - 7, dy_shore - 10, ix + 7, dy_shore + 8), fill=(68, 72, 80, alpha), outline=outline_dark, width=2)
+                if side == -1:
+                    sx_b, sy_b = dx + 26, dy_shore + 68
+                    draw.polygon([(sx_b - 30, sy_b), (sx_b + 30, sy_b), (sx_b + 22, sy_b + 13), (sx_b - 22, sy_b + 13)], fill=(64, 68, 76, alpha), outline=outline_dark, width=2)
+                    draw.rectangle((sx_b - 14, sy_b - 14, sx_b + 14, sy_b), fill=(218, 214, 206, alpha), outline=outline_dark, width=2)
+                    draw.rectangle((sx_b - 5, sy_b - 30, sx_b + 5, sy_b - 14), fill=(176, 52, 42, alpha), outline=outline_dark, width=2)
+            elif re_name == "Modern Age":
+                # Concrete marina slip lines, red/white striped buoys, and sleek small motorboat
+                for bx_m in (dx - 64, dx + 64):
+                    draw.ellipse((bx_m - 6, dy_shore + 76, bx_m + 6, dy_shore + 88), fill=(228, 56, 52, alpha), outline=outline_dark, width=1)
+                    draw.rectangle((bx_m - 5, dy_shore + 80, bx_m + 5, dy_shore + 84), fill=(250, 250, 252, alpha))
+                mx_b, my_b = dx + side * 26, dy_shore + 64
+                draw.polygon([(mx_b - 22, my_b + 2), (mx_b + 24, my_b + 2), (mx_b + 14, my_b + 12), (mx_b - 16, my_b + 12)], fill=(246, 250, 255, alpha), outline=outline_dark, width=2)
+                draw.polygon([(mx_b - 8, my_b + 2), (mx_b + 8, my_b + 2), (mx_b + 4, my_b - 7), (mx_b - 6, my_b - 7)], fill=(48, 152, 224, alpha), outline=outline_dark, width=1)
+
         if is_flooded:
-            # Swirling floodwater washing right over the submerged wooden piers!
-            draw.ellipse((dx - 82, dy_shore - 22, dx + 82, dy_shore + 64), fill=(58, 122, 140, 128), outline=(214, 240, 245, 130), width=2)
+            draw.ellipse((dx - 84, dy_shore - 22, dx + 84, dy_shore + 66), fill=(58, 122, 140, 128), outline=(214, 240, 245, 130), width=2)
+
+
+def _draw_ocean_archipelago_frame(
+    draw: ImageDraw.ImageDraw,
+    *,
+    day: int,
+    raw_era: str,
+    pal: dict[str, Any],
+    is_snowy: bool = False,
+    is_flood: bool = False,
+    has_huts: bool = False,
+    meander: float = 88.0,
+) -> None:
+    """Frames the Season 1 Earth world as a vibrant hand-inked storybook Ocean Archipelago:
+    turquoise coastal waters (or frozen sea-ice), layered white surf foam, golden sandy beaches,
+    cliff bevels, two bridged satellite islets, and a southeast coastal lighthouse headland."""
+    re_name = str(raw_era or "Cave Era").strip()
+    if is_snowy:
+        sea_deep, sea_mid, sea_shallow = (58, 116, 148), (94, 154, 184), (168, 212, 232)
+        sand_col, cliff_col = (218, 228, 236), (118, 134, 148)
+    elif re_name == "Cyber Age":
+        sea_deep, sea_mid, sea_shallow = (16, 22, 56), (26, 46, 98), (48, 136, 178)
+        sand_col, cliff_col = (72, 68, 104), (36, 30, 62)
+    elif re_name == "Space Age":
+        sea_deep, sea_mid, sea_shallow = (12, 24, 58), (20, 56, 106), (52, 154, 198)
+        sand_col, cliff_col = (124, 138, 156), (52, 66, 88)
+    elif re_name == "Industrial Age":
+        sea_deep, sea_mid, sea_shallow = (22, 86, 108), (38, 122, 142), (76, 166, 178)
+        sand_col, cliff_col = (196, 172, 126), (102, 84, 62)
+    elif re_name == "Solarpunk Age":
+        sea_deep, sea_mid, sea_shallow = (10, 118, 138), (22, 166, 178), (82, 218, 212)
+        sand_col, cliff_col = (242, 222, 166), (112, 94, 64)
+    else:
+        sea_deep, sea_mid, sea_shallow = (12, 106, 132), (24, 152, 172), (78, 206, 214)
+        sand_col, cliff_col = (238, 212, 148), (118, 92, 60)
+
+    outline_ink = (30, 27, 24, 230)
+    foam_c = (234, 250, 255, 215)
+    # Paint ocean bays wrapping outer West, East, and lower South corners while keeping inner [340..2060] land wide open!
+    coast_in = 34 if is_flood else 0
+    west_poly = [
+        (0, 0), (310 + coast_in, 0), (260 + coast_in, 340), (210 + coast_in, 660),
+        (195 + coast_in, 1020), (225 + coast_in, 1380), (285 + coast_in, 1720),
+        (360 + coast_in, WORLD_SIZE), (0, WORLD_SIZE),
+    ]
+    east_poly = [
+        (WORLD_SIZE, 0), (WORLD_SIZE - 310 - coast_in, 0), (WORLD_SIZE - 260 - coast_in, 340),
+        (WORLD_SIZE - 210 - coast_in, 660), (WORLD_SIZE - 195 - coast_in, 1020),
+        (WORLD_SIZE - 225 - coast_in, 1380), (WORLD_SIZE - 285 - coast_in, 1720),
+        (WORLD_SIZE - 360 - coast_in, WORLD_SIZE), (WORLD_SIZE, WORLD_SIZE),
+    ]
+    south_sea = [
+        (0, 2110 - coast_in), (480, 2165 - coast_in), (920, 2140 - coast_in),
+        (1200, 2185 - coast_in), (1520, 2135 - coast_in), (1920, 2160 - coast_in),
+        (WORLD_SIZE, 2095 - coast_in), (WORLD_SIZE, WORLD_SIZE), (0, WORLD_SIZE),
+    ]
+
+    for poly, shift_x, shift_y in ((west_poly, 1, 0), (east_poly, -1, 0), (south_sea, 0, -1)):
+        # Warm golden beach + dark storybook cliff rim behind the surf line.
+        beach_pts = [(px + shift_x * 46, py + shift_y * 42) if (0 < px < WORLD_SIZE or (shift_y != 0 and py < WORLD_SIZE)) else (px, py) for px, py in poly]
+        shall_pts = [(px + shift_x * 16, py + shift_y * 14) if (0 < px < WORLD_SIZE or (shift_y != 0 and py < WORLD_SIZE)) else (px, py) for px, py in poly]
+        deep_pts = [(px - shift_x * 65, py - shift_y * 55) if (0 < px < WORLD_SIZE or (shift_y != 0 and py < WORLD_SIZE)) else (px, py) for px, py in poly]
+        draw.polygon(beach_pts, fill=sand_col, outline=cliff_col, width=6)
+        draw.polygon(shall_pts, fill=sea_shallow, outline=foam_c, width=7)
+        draw.polygon(poly, fill=sea_mid)
+        draw.polygon(deep_pts, fill=sea_deep)
+
+    # Drifting ice floes during Day 1 snow / Ice Age freeze!
+    if is_snowy:
+        for fx, fy, rx, ry in ((110, 520, 48, 22), (95, 1180, 58, 26), (2290, 560, 52, 24), (2280, 1280, 56, 26), (620, 2280, 68, 26), (1760, 2270, 74, 28)):
+            draw.ellipse((fx - rx, fy - ry, fx + rx, fy + ry), fill=(238, 248, 255, 225), outline=(146, 184, 206, 210), width=3)
+
+    # Twin charming bridged satellite islets (West & East coves) — classic Ocean Archipelago silhouette!
+    grass_top = (228, 238, 244) if is_snowy else tuple(pal.get("grass_light", (118, 178, 72)))
+    for side, (ix, iy) in ((-1, (148, 860)), (1, (WORLD_SIZE - 148, 860))):
+        # Shallow halo & surf foam around islet
+        draw.ellipse((ix - 122, iy - 88, ix + 122, iy + 96), fill=sea_shallow, outline=foam_c, width=5)
+        draw.ellipse((ix - 104, iy - 70, ix + 104, iy + 80), fill=sand_col, outline=outline_ink, width=3)
+        draw.ellipse((ix - 92, iy - 56, ix + 92, iy + 68), fill=cliff_col, outline=outline_ink, width=3)
+        draw.ellipse((ix - 90, iy - 66, ix + 90, iy + 52), fill=grass_top, outline=outline_ink, width=3)
+        # Cute miniature pine cluster on each islet
+        for ox, oy in ((-34, -22), (0, -34), (36, -18)):
+            draw.polygon([(ix + ox, iy + oy - 32), (ix + ox - 18, iy + oy + 8), (ix + ox + 18, iy + oy + 8)], fill=(48, 108, 48) if not is_snowy else (72, 118, 92), outline=outline_ink, width=2)
+            if is_snowy:
+                draw.polygon([(ix + ox, iy + oy - 32), (ix + ox - 9, iy + oy - 12), (ix + ox + 9, iy + oy - 12)], fill=(242, 250, 255))
+        # Arched connecting bridge once huts unlock on Day 4+!
+        if has_huts:
+            bx0 = ix + 78 if side == -1 else ix - 152
+            bx1 = bx0 + 74
+            br_fill = (146, 98, 52) if re_name in ("Cave Era", "Bronze Age") else ((192, 186, 174) if re_name in ("Classical Age", "Medieval Age", "Renaissance") else (152, 186, 206))
+            br_trim = (86, 242, 255) if re_name in ("Cyber Age", "Solarpunk Age", "Space Age") else (48, 36, 26)
+            draw.rounded_rectangle((bx0, iy - 16, bx1, iy + 16), radius=5, fill=br_fill, outline=br_trim, width=3)
+            for plx in range(int(bx0 + 10), int(bx1 - 6), 12):
+                draw.line((plx, iy - 14, plx, iy + 14), fill=br_trim, width=2)
+
+    # Coastal stone lighthouse perched on the southeast headland (unlocked Medieval+).
+    if day >= 15 and re_name not in ("Cave Era", "Bronze Age"):
+        lx, ly = 1885, 1805
+        draw.ellipse((lx - 38, ly - 16, lx + 38, ly + 20), fill=sand_col, outline=outline_ink, width=2)
+        tower_c = (242, 242, 238) if re_name not in ("Cyber Age", "Space Age") else (216, 238, 248)
+        stripe_c = (212, 56, 48) if re_name not in ("Cyber Age", "Space Age", "Solarpunk Age") else ((58, 198, 128) if re_name == "Solarpunk Age" else (78, 238, 255))
+        draw.polygon([(lx - 18, ly + 8), (lx + 18, ly + 8), (lx + 11, ly - 64), (lx - 11, ly - 64)], fill=tower_c, outline=outline_ink, width=3)
+        draw.polygon([(lx - 15, ly - 16), (lx + 15, ly - 16), (lx + 13, ly - 32), (lx - 13, ly - 32)], fill=stripe_c)
+        draw.rectangle((lx - 12, ly - 76, lx + 12, ly - 62), fill=(255, 228, 112), outline=outline_ink, width=2)
+        draw.polygon([(lx - 15, ly - 76), (lx, ly - 94), (lx + 15, ly - 76)], fill=stripe_c, outline=outline_ink, width=2)
+
+
+def _draw_waterfront_fishers(
+    draw: ImageDraw.ImageDraw,
+    to_screen: Any,
+    zoom: float,
+    t_s: float,
+    raw_era: str,
+    meander: float,
+    *,
+    is_frozen: bool = False,
+    is_empty_launch: bool = False,
+) -> None:
+    """Renders 2-3 stationary chibi fishers along the southern riverfront with subtle idle bob & concentric water ripples."""
+    if is_frozen or is_empty_launch:
+        return
+    re_name = str(raw_era or "Cave Era").strip()
+    spots = (
+        (PLAZA_X - 242.0, 1),
+        (PLAZA_X + 156.0, -1),
+        (PLAZA_X + 246.0, 1),
+    )
+    count = 2 if re_name in ("Cave Era", "Bronze Age") else 3
+    outline = (30, 27, 24, 245)
+    tunic_by_era = {
+        "Cave Era": (152, 108, 68),
+        "Bronze Age": (196, 146, 78),
+        "Classical Age": (240, 234, 218),
+        "Medieval Age": (74, 118, 168),
+        "Renaissance": (146, 54, 72),
+        "Industrial Age": (78, 86, 98),
+        "Modern Age": (46, 138, 214),
+        "Cyber Age": (52, 42, 96),
+        "Solarpunk Age": (236, 248, 234),
+        "Space Age": (222, 234, 246),
+    }
+    tunic = tunic_by_era.get(re_name, (148, 108, 72))
+    for idx, (fx_w, fdir) in enumerate(spots[:count]):
+        fy_w = river_center_y(fx_w, meander=meander) - (62.0 if re_name == "Cave Era" else 22.0)
+        sx, sy = to_screen(fx_w, fy_w)
+        if not (-60 <= sx <= OUT_W + 60 and -60 <= sy <= OUT_H + 60):
+            continue
+        bob = math.sin(t_s * 2.4 + idx * 1.9) * 1.4 * zoom
+        s = zoom * 0.92
+        ow = max(1, int(round(1.8 * s)))
+        # Tiny chibi body + head perched facing the river
+        draw.ellipse((sx - 6 * s, sy - 2 * s, sx + 6 * s, sy + 3 * s), fill=(12, 18, 20, 88))
+        draw.rounded_rectangle((sx - 5.5 * s, sy - 11 * s + bob, sx + 5.5 * s, sy + bob), radius=max(2, int(3 * s)), fill=tunic, outline=outline, width=ow)
+        draw.ellipse((sx - 6.2 * s, sy - 21 * s + bob, sx + 6.2 * s, sy - 9.5 * s + bob), fill=(242, 200, 164), outline=outline, width=ow)
+        # Hat / headband accent
+        if re_name in ("Industrial Age", "Modern Age"):
+            draw.pieslice((sx - 6.6 * s, sy - 22.5 * s + bob, sx + 6.6 * s, sy - 12 * s + bob), 180, 360, fill=(214, 68, 54) if re_name == "Modern Age" else (58, 60, 68), outline=outline, width=ow)
+        elif re_name in ("Solarpunk Age", "Space Age", "Cyber Age"):
+            draw.rounded_rectangle((sx - 4.8 * s, sy - 16.5 * s + bob, sx + 4.8 * s, sy - 13 * s + bob), radius=2, fill=(72, 242, 255, 210), outline=outline, width=1)
+        # Era fishing tool (spear -> bamboo rod -> net/rod -> glowing aqua scanner rod)
+        tip_x = sx + fdir * 26.0 * s
+        tip_y = sy + 28.0 * s
+        if re_name == "Cave Era":
+            draw.line((sx + fdir * 4 * s, sy - 9 * s + bob, tip_x, tip_y), fill=(116, 76, 38, 255), width=max(2, int(2.4 * s)))
+        elif re_name in ("Solarpunk Age", "Space Age", "Cyber Age"):
+            rod_tip_y = sy - 20 * s + bob
+            draw.line((sx + fdir * 4 * s, sy - 7 * s + bob, tip_x, rod_tip_y), fill=(216, 244, 252, 255), width=max(2, int(2.2 * s)))
+            draw.line((tip_x, rod_tip_y, tip_x, tip_y), fill=(78, 246, 255, 200), width=max(1, int(1.6 * s)))
+            draw.ellipse((tip_x - 3 * s, tip_y - 3 * s, tip_x + 3 * s, tip_y + 3 * s), fill=(96, 252, 255, 225))
+        else:
+            rod_tip_y = sy - 22 * s + bob
+            rod_c = (158, 118, 58, 255) if re_name in ("Bronze Age", "Classical Age") else (92, 62, 34, 255)
+            draw.line((sx + fdir * 4 * s, sy - 7 * s + bob, tip_x, rod_tip_y), fill=rod_c, width=max(2, int(2.1 * s)))
+            draw.line((tip_x, rod_tip_y, tip_x, tip_y), fill=(232, 242, 246, 175), width=1)
+            if re_name in ("Medieval Age", "Renaissance") and idx == 1:
+                draw.arc((tip_x - 7 * s, tip_y - 4 * s, tip_x + 7 * s, tip_y + 8 * s), 0, 180, fill=(214, 198, 158, 205), width=max(1, int(1.6 * s)))
+        # Looping concentric water ripples around line/spear tip!
+        for r_i in range(2):
+            ru = (t_s * 0.65 + r_i * 0.5 + idx * 0.27) % 1.0
+            rr = (3.5 + ru * 14.0) * s
+            ra = int(195 * (1.0 - ru))
+            rip_c = (118, 250, 255, ra) if re_name in ("Solarpunk Age", "Space Age", "Cyber Age") else (238, 252, 255, ra)
+            draw.ellipse((tip_x - rr, tip_y - rr * 0.45, tip_x + rr, tip_y + rr * 0.45), outline=rip_c, width=max(1, int(1.6 * s)))
+
+
+def _draw_era_road_traffic(
+    draw: ImageDraw.ImageDraw,
+    to_screen: Any,
+    zoom: float,
+    t_s: float,
+    raw_era: str,
+    *,
+    has_wheel: bool = False,
+    has_huts: bool = False,
+    is_empty_launch: bool = False,
+    has_battle: bool = False,
+) -> None:
+    """Animates 4-6 lightweight era-accurate moving vehicles along the main cardinal avenues (drawn under nameplates)."""
+    if is_empty_launch or not has_wheel:
+        return
+    re_name = str(raw_era or "Cave Era").strip()
+    outline = (30, 27, 24, 245)
+    # 4 vehicles on Cave/Bronze, 6 on Classical+ (4 E/W avenue + 2 N/S avenue).
+    lanes = (
+        ("ew", 1, PLAZA_Y - 26.0, 58.0, 0.08, (218, 56, 48)),
+        ("ew", -1, PLAZA_Y + 26.0, 52.0, 0.44, (242, 198, 52)),
+        ("ns", 1, PLAZA_X - 28.0, 48.0, 0.21, (54, 134, 224)),
+        ("ns", -1, PLAZA_X + 28.0, 50.0, 0.67, (240, 244, 248)),
+        ("ew", 1, PLAZA_Y - 26.0, 62.0, 0.58, (58, 186, 136)),
+        ("ew", -1, PLAZA_Y + 26.0, 56.0, 0.86, (238, 124, 48)),
+    )
+    count = 4 if re_name in ("Cave Era", "Bronze Age") or not has_huts else 6
+    speed_mult = 1.65 if re_name in ("Cyber Age", "Solarpunk Age", "Space Age") else (1.35 if re_name == "Modern Age" else (1.10 if re_name == "Industrial Age" else 0.78))
+    span_lo, span_hi = 340.0, 2060.0
+    span_len = span_hi - span_lo
+
+    for idx, (axis, vdir, fixed_c, spd, off_u, body_rgb) in enumerate(lanes[:count]):
+        u = (off_u + vdir * (t_s * spd * speed_mult / span_len)) % 1.0
+        pos = span_lo + u * span_len
+        if axis == "ew":
+            vx, vy = pos, fixed_c
+            # Keep clear of central cave & plaza monument center
+            if abs(vx - PLAZA_X) < 115.0:
+                continue
+        else:
+            vx, vy = fixed_c, 420.0 + u * 1340.0
+            if abs(vy - CAVE_Y) < 135.0 or (has_battle and abs(vy - (PLAZA_Y + 260.0)) < 175.0):
+                continue
+        sx, sy = to_screen(vx, vy)
+        if not (-70 <= sx <= OUT_W + 70 and -70 <= sy <= OUT_H + 70):
+            continue
+        s = zoom
+        hw, hh = (16.0 * s, 9.0 * s) if axis == "ew" else (10.0 * s, 15.0 * s)
+        # Ground drop shadow
+        draw.ellipse((sx - hw * 1.05, sy - hh * 0.4 + 4 * s, sx + hw * 1.05, sy + hh * 0.95 + 4 * s), fill=(12, 16, 20, 88))
+
+        if re_name in ("Cyber Age", "Solarpunk Age", "Space Age"):
+            # Sleek glowing cyan/amber hover-pod with translucent light trail!
+            glow_c = (82, 242, 255) if idx % 2 == 0 else ((255, 198, 72) if re_name == "Space Age" else (104, 246, 178))
+            if axis == "ew":
+                draw.line((sx - vdir * hw * 2.4, sy, sx, sy), fill=(*glow_c, 125), width=max(2, int(5 * s)))
+            else:
+                draw.line((sx, sy - vdir * hh * 2.4, sx, sy), fill=(*glow_c, 125), width=max(2, int(5 * s)))
+            draw.rounded_rectangle((sx - hw, sy - hh, sx + hw, sy + hh), radius=max(3, int(6 * s)), fill=(236, 244, 252), outline=outline, width=max(1, int(1.8 * s)))
+            draw.ellipse((sx - hw * 0.55, sy - hh * 0.55, sx + hw * 0.55, sy + hh * 0.55), fill=(*glow_c, 225))
+        elif re_name == "Modern Age":
+            # Bright tiny car with windshield & warm headlights!
+            draw.rounded_rectangle((sx - hw, sy - hh, sx + hw, sy + hh), radius=max(2, int(4 * s)), fill=body_rgb, outline=outline, width=max(1, int(1.8 * s)))
+            draw.rounded_rectangle((sx - hw * 0.52, sy - hh * 0.62, sx + hw * 0.52, sy + hh * 0.35), radius=2, fill=(168, 224, 248), outline=outline, width=1)
+            if axis == "ew":
+                hx_f = sx + vdir * hw
+                draw.polygon([(hx_f, sy - 4 * s), (hx_f + vdir * 16 * s, sy - 8 * s), (hx_f + vdir * 16 * s, sy + 8 * s), (hx_f, sy + 4 * s)], fill=(255, 246, 186, 72))
+        elif re_name == "Industrial Age":
+            # Dark iron steam tram puffing tiny white steam dots!
+            draw.rounded_rectangle((sx - hw * 1.15, sy - hh * 1.05, sx + hw * 1.15, sy + hh * 0.95), radius=max(2, int(3 * s)), fill=(58, 62, 72), outline=outline, width=max(1, int(2.0 * s)))
+            draw.rectangle((sx - hw * 0.85, sy - hh * 0.55, sx + hw * 0.85, sy - hh * 0.05), fill=(255, 214, 108))
+            for pi in range(2):
+                pu = (t_s * 1.3 + pi * 0.5 + idx * 0.2) % 1.0
+                px_s = sx - (vdir * pu * 18.0 * s if axis == "ew" else 0.0)
+                py_s = sy - hh - pu * 16.0 * s
+                pr_s = (2.5 + pu * 3.8) * s
+                draw.ellipse((px_s - pr_s, py_s - pr_s, px_s + pr_s, py_s + pr_s), fill=(232, 236, 242, int(165 * (1.0 - pu))))
+        elif re_name in ("Classical Age", "Medieval Age", "Renaissance"):
+            # Covered wooden horse carriage / supply wagon
+            draw.rounded_rectangle((sx - hw, sy - hh * 0.85, sx + hw, sy + hh * 0.75), radius=max(2, int(4 * s)), fill=(134, 88, 46), outline=outline, width=max(1, int(1.8 * s)))
+            draw.ellipse((sx - hw * 0.82, sy - hh * 1.15, sx + hw * 0.82, sy + hh * 0.28), fill=(238, 224, 192), outline=outline, width=1)
+        else:
+            # Cave (Day 5+) & Bronze: wooden hand-cart / ox-cart with spoked wheels
+            draw.rounded_rectangle((sx - hw * 0.85, sy - hh * 0.75, sx + hw * 0.85, sy + hh * 0.65), radius=2, fill=(148, 102, 54), outline=outline, width=max(1, int(1.8 * s)))
+            draw.ellipse((sx - hw * 0.5, sy - hh * 0.8, sx + hw * 0.5, sy + hh * 0.1), fill=(214, 186, 128), outline=outline, width=1)
+            for wx_o in (-hw * 0.55, hw * 0.55):
+                draw.ellipse((sx + wx_o - 3 * s, sy + hh * 0.4 - 3 * s, sx + wx_o + 3 * s, sy + hh * 0.4 + 3 * s), fill=(72, 48, 24), outline=outline, width=1)
 
 
 def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str) -> None:
@@ -2954,8 +3342,9 @@ def _draw_rocky_cave(
     is_preserved: bool = False,
     has_fire: bool = False,
     is_frosted: bool = False,
+    raw_era: str = "Cave Era",
 ) -> None:
-    """Draws the iconic Day 1 starter landmark (Earth rocky cave or seasonal biome hub)."""
+    """Draws the iconic Day 1 starter landmark (Earth rocky cave evolving into a living museum across eras)."""
     if season_name == "Mars Colony":
         # Half-buried crashed colonization pod + translucent oxygen dome
         draw.ellipse((x - 108, y - 34, x + 114, y + 48), fill=(92, 38, 24, 155), outline=(146, 68, 42, 185), width=4)
@@ -3022,10 +3411,48 @@ def _draw_rocky_cave(
             draw.ellipse((x - 98, y - 42, x + 98, y + 52), outline=(*GOLD_HIGHLIGHT, 225), width=4)
         return
 
-    # Earth: Iconic towering 2.5D Rocky Cave cliff & dark stone archway!
-    # Packed dirt entrance apron & soft cliff cast shadow
-    draw.ellipse((x - 134, y - 16, x + 158, y + 72), fill=(18, 22, 16, 86))
-    draw.ellipse((x - 116, y - 8, x + 116, y + 68), fill=(134, 114, 82, 210), outline=(94, 78, 54, 140), width=3)
+    re_name = str(raw_era or "Cave Era").strip()
+    is_ancient = re_name in ("Bronze Age", "Classical Age")
+    is_heritage = re_name in ("Medieval Age", "Renaissance")
+    is_museum = re_name in ("Industrial Age", "Modern Age")
+    is_holo = re_name in ("Cyber Age", "Solarpunk Age", "Space Age")
+
+    # Earth: Era-evolving ground terrace / paving apron beneath THE ORIGINAL CAVE!
+    draw.ellipse((x - 144, y - 22, x + 164, y + 78), fill=(18, 22, 16, 86))
+    if is_ancient:
+        # Neat carved sandstone (Bronze) / marble (Classical) paved courtyard terrace & front steps
+        pave_col = (232, 226, 212) if re_name == "Classical Age" else (196, 174, 134)
+        pave_rim = (118, 106, 86) if re_name == "Classical Age" else (112, 86, 52)
+        draw.ellipse((x - 144, y - 22, x + 144, y + 82), fill=pave_col, outline=pave_rim, width=4)
+        draw.ellipse((x - 126, y - 12, x + 126, y + 70), outline=(*GOLD_HIGHLIGHT, 185), width=2)
+        for st_y in (64, 72):
+            draw.rectangle((x - 46, y + st_y, x + 46, y + st_y + 7), fill=pave_col, outline=pave_rim, width=2)
+    elif is_heritage:
+        # Cobblestone viewing plaza apron
+        draw.ellipse((x - 148, y - 22, x + 148, y + 84), fill=(154, 148, 138), outline=(64, 58, 52), width=4)
+        for cob_x in range(-108, 112, 24):
+            draw.line((x + cob_x, y + 36, x + cob_x + 8, y + 72), fill=(108, 102, 94, 150), width=2)
+        draw.line((x - 122, y + 54, x + 122, y + 54), fill=(108, 102, 94, 150), width=2)
+    elif is_museum:
+        # Sleek paved granite tourist plaza framing the glass Origin Museum
+        draw.rounded_rectangle((x - 154, y - 16, x + 154, y + 88), radius=24, fill=(188, 194, 202), outline=(56, 64, 76), width=4)
+        draw.rounded_rectangle((x - 140, y - 6, x + 140, y + 78), radius=18, fill=(214, 218, 224), outline=(126, 136, 148), width=2)
+        for gx_p in range(-110, 115, 44):
+            draw.line((x + gx_p, y + 30, x + gx_p, y + 76), fill=(158, 166, 176), width=2)
+    elif is_holo:
+        # High-tech glowing circular neon preservation pedestal deck
+        ped_fill = (32, 54, 52) if re_name == "Solarpunk Age" else (24, 34, 58)
+        neon_c = (98, 250, 212) if re_name == "Solarpunk Age" else (78, 242, 255)
+        draw.ellipse((x - 150, y - 26, x + 150, y + 84), fill=ped_fill, outline=(14, 20, 32), width=5)
+        draw.ellipse((x - 144, y - 22, x + 144, y + 78), outline=(*neon_c, 235), width=5)
+        draw.ellipse((x - 130, y - 14, x + 130, y + 68), outline=(218, 254, 255, 190), width=2)
+    else:
+        # Cave Era bare packed dirt entrance apron
+        draw.ellipse((x - 116, y - 8, x + 116, y + 68), fill=(134, 114, 82, 210), outline=(94, 78, 54, 140), width=3)
+
+    # Rear architectural glass museum wall frame behind the cave rock (Industrial & Modern)
+    if is_museum:
+        draw.rounded_rectangle((x - 142, y - 134, x + 142, y + 52), radius=14, fill=(142, 202, 236, 62), outline=(44, 54, 68), width=5)
 
     # Secondary flanking rock crags (back layer)
     draw.polygon(
@@ -3114,8 +3541,103 @@ def _draw_rocky_cave(
     for px_o, py_o, pr_o in ((-52, 46, 4.5), (-26, 52, 3.2), (18, 50, 3.8), (48, 44, 4.2), (76, 48, 3.0), (-78, 46, 3.2)):
         draw.ellipse((x + px_o - pr_o, y + py_o - pr_o * 0.6, x + px_o + pr_o, y + py_o + pr_o * 0.6), fill=(112, 104, 92), outline=(58, 52, 46), width=1)
 
-    # Preserved historical heritage border, gold stanchions & bronze plaque (Day 7-49 `THE ORIGINAL CAVE`!)
-    if is_preserved:
+    # Foreground era-evolving monument & museum architecture around THE ORIGINAL CAVE!
+    if is_ancient:
+        # Bronze & Classical Ages: twin carved stone/marble pillars + warm torch braziers!
+        pil_col = (244, 240, 232) if re_name == "Classical Age" else (206, 182, 142)
+        pil_sh = (198, 192, 180) if re_name == "Classical Age" else (156, 132, 96)
+        cap_col = GOLD_HIGHLIGHT if re_name == "Classical Age" else (188, 134, 62)
+        for side_p in (-1.0, 1.0):
+            px_p = x + side_p * 114.0
+            # Pedestal plinth + fluted column shaft + ornate capital
+            draw.rectangle((px_p - 15, y + 32, px_p + 15, y + 48), fill=pil_sh, outline=(46, 38, 30), width=2)
+            draw.rectangle((px_p - 10, y - 54, px_p + 10, y + 32), fill=pil_col, outline=(46, 38, 30), width=2)
+            draw.rectangle((px_p, y - 54, px_p + 9, y + 32), fill=pil_sh)
+            draw.line((px_p - 4, y - 50, px_p - 4, y + 28), fill=(142, 132, 118), width=1)
+            draw.rounded_rectangle((px_p - 16, y - 64, px_p + 16, y - 52), radius=4, fill=cap_col, outline=(46, 38, 30), width=2)
+            # Warm bronze torch brazier flanking the cave steps
+            bx_t = x + side_p * 82.0
+            by_t = y + 36.0
+            draw.polygon([(bx_t - 6, by_t), (bx_t + 6, by_t), (bx_t + 3, by_t - 18), (bx_t - 3, by_t - 18)], fill=(84, 58, 32), outline=(34, 24, 16), width=2)
+            draw.chord((bx_t - 12, by_t - 28, bx_t + 12, by_t - 12), 0, 180, fill=(156, 108, 46), outline=(34, 24, 16), width=2)
+            draw.polygon([(bx_t - 6, by_t - 22), (bx_t, by_t - 36), (bx_t + 6, by_t - 22)], fill=(255, 164, 38))
+            draw.polygon([(bx_t - 3, by_t - 22), (bx_t, by_t - 31), (bx_t + 3, by_t - 22)], fill=(255, 236, 128))
+        draw.rounded_rectangle((x - 40, y + 54, x + 40, y + 72), radius=5, fill=(44, 34, 22), outline=GOLD_HIGHLIGHT, width=3)
+        draw.line((x - 26, y + 61, x + 26, y + 61), fill=GOLD_HIGHLIGHT, width=2)
+        draw.line((x - 18, y + 66, x + 18, y + 66), fill=(248, 232, 168), width=2)
+    elif is_heritage:
+        # Medieval & Renaissance: wrought-iron heritage railings + royal crimson & gold banners on poles!
+        for side_f in (-1.0, 1.0):
+            for ox_f, oy_f, h_f in ((124.0, 26.0, 112.0), (84.0, 44.0, 96.0)):
+                fx_p = x + side_f * ox_f
+                fy_p = y + oy_f
+                draw.line((fx_p, fy_p, fx_p, fy_p - h_f), fill=(52, 42, 34), width=4)
+                draw.ellipse((fx_p - 4, fy_p - h_f - 6, fx_p + 4, fy_p - h_f + 2), fill=GOLD_HIGHLIGHT, outline=(42, 30, 16), width=1)
+                banner_c = (176, 28, 42) if re_name == "Medieval Age" else (148, 24, 58)
+                draw.polygon(
+                    [(fx_p - 12, fy_p - h_f + 6), (fx_p + 12, fy_p - h_f + 6), (fx_p + 12, fy_p - h_f + 44), (fx_p, fy_p - h_f + 56), (fx_p - 12, fy_p - h_f + 44)],
+                    fill=banner_c, outline=GOLD_HIGHLIGHT, width=2,
+                )
+                draw.ellipse((fx_p - 4, fy_p - h_f + 22, fx_p + 4, fy_p - h_f + 30), fill=GOLD_HIGHLIGHT)
+        # Semicircular wrought-iron heritage fence railings with vertical pickets
+        draw.arc((x - 134, y - 16, x + 134, y + 76), 12, 168, fill=(32, 36, 42), width=4)
+        draw.arc((x - 134, y - 2, x + 134, y + 90), 12, 168, fill=(32, 36, 42), width=3)
+        for ang_d in range(16, 168, 14):
+            rad = math.radians(ang_d)
+            px = x + 134 * math.cos(rad)
+            py = y + 30 + 46 * math.sin(rad)
+            draw.line((px, py, px, py + 14), fill=(38, 42, 48), width=2)
+            draw.ellipse((px - 2.5, py - 3, px + 2.5, py + 2), fill=GOLD_HIGHLIGHT)
+        draw.rounded_rectangle((x - 42, y + 54, x + 42, y + 74), radius=6, fill=(44, 24, 24), outline=GOLD_HIGHLIGHT, width=3)
+        draw.line((x - 28, y + 62, x + 28, y + 62), fill=GOLD_HIGHLIGHT, width=2)
+        draw.line((x - 18, y + 67, x + 18, y + 67), fill=(248, 232, 168), width=2)
+    elif is_museum:
+        # Industrial & Modern Ages: sleek glass museum enclosure + warm spotlights + ORIGIN MUSEUM plaque!
+        # Soft conical warm museum spotlight beams aimed down at the rocky cave archway
+        for sx_l in (-72, 0, 72):
+            draw.polygon(
+                [(x + sx_l - 6, y - 126), (x + sx_l + 6, y - 126), (x + sx_l * 0.55 + 34, y + 36), (x + sx_l * 0.55 - 34, y + 36)],
+                fill=(255, 234, 164, 34),
+            )
+            draw.rounded_rectangle((x + sx_l - 8, y - 132, x + sx_l + 8, y - 124), radius=2, fill=(34, 40, 48))
+            draw.ellipse((x + sx_l - 5, y - 126, x + sx_l + 5, y - 120), fill=(255, 244, 188, 235))
+        # Translucent front glass showcase wall with crisp diagonal specular gleam bands
+        draw.rounded_rectangle((x - 142, y - 134, x + 142, y + 52), radius=14, fill=(176, 224, 250, 38), outline=(44, 54, 68), width=5)
+        draw.polygon([(x - 120, y - 130), (x - 92, y - 130), (x - 136, y + 20), (x - 136, y - 18)], fill=(255, 255, 255, 58))
+        draw.polygon([(x + 64, y - 130), (x + 86, y - 130), (x + 22, y + 48), (x + 2, y + 48)], fill=(255, 255, 255, 42))
+        # Dark steel architectural mullions & roof beam
+        mull_c = (48, 56, 68) if re_name == "Modern Age" else (62, 54, 48)
+        for mx_f in (-142, -72, 72, 142):
+            draw.line((x + mx_f, y - 132, x + mx_f, y + 52), fill=mull_c, width=4)
+        draw.rectangle((x - 148, y - 140, x + 148, y - 128), fill=mull_c, outline=(24, 28, 34), width=2)
+        draw.rectangle((x - 144, y + 46, x + 144, y + 56), fill=(72, 80, 92), outline=(28, 32, 38), width=2)
+        # Crisp architectural `ORIGIN MUSEUM` plaque at front center pedestal
+        draw.rounded_rectangle((x - 62, y + 54, x + 62, y + 78), radius=6, fill=(22, 28, 38), outline=GOLD_HIGHLIGHT, width=3)
+        plaque_font = _load_font(12)
+        draw.text((x, y + 66), "ORIGIN MUSEUM", fill=(255, 240, 182), font=plaque_font, anchor="mm")
+    elif is_holo:
+        # Cyber / Solarpunk / Space Ages: glowing translucent cyan holographic preservation dome + emitter nodes!
+        neon_c = (98, 250, 212) if re_name == "Solarpunk Age" else (78, 242, 255)
+        dome_box = (x - 142, y - 152, x + 142, y + 86)
+        draw.pieslice(dome_box, 180, 360, fill=(*neon_c, 42), outline=(*neon_c, 225), width=4)
+        # Translucent holographic latitude & meridian scan rings
+        draw.ellipse((x - 140, y - 48, x + 140, y + 4), outline=(*neon_c, 128), width=2)
+        draw.ellipse((x - 118, y - 92, x + 118, y - 50), outline=(*neon_c, 118), width=2)
+        draw.arc((x - 76, y - 150, x + 76, y + 84), 185, 355, fill=(218, 254, 255, 118), width=2)
+        # Glossy curved specular highlight on upper-left dome surface
+        draw.arc((x - 128, y - 138, x + 128, y + 72), 205, 255, fill=(238, 255, 255, 195), width=5)
+        # 6 glowing hologram emitter pylons around the neon pedestal rim
+        for ang_e in (18, 54, 90, 126, 162):
+            rad = math.radians(ang_e)
+            ex = x + 140 * math.cos(rad)
+            ey = y + 28 + 48 * math.sin(rad)
+            draw.rounded_rectangle((ex - 5, ey - 8, ex + 5, ey + 4), radius=2, fill=(32, 44, 64), outline=neon_c, width=2)
+            draw.ellipse((ex - 3, ey - 10, ex + 3, ey - 4), fill=(228, 255, 255))
+        draw.rounded_rectangle((x - 54, y + 58, x + 54, y + 78), radius=6, fill=(16, 28, 44), outline=neon_c, width=3)
+        plaque_font = _load_font(11)
+        draw.text((x, y + 68), "HOLO ARCHIVE", fill=(218, 254, 255), font=plaque_font, anchor="mm")
+    elif is_preserved:
+        # Fallback preserved gold stanchions & bronze plaque (Day 7 Cave Era transition)
         draw.arc((x - 128, y - 18, x + 128, y + 76), 0, 180, fill=(*GOLD_HIGHLIGHT, 230), width=4)
         for ang_d in (18, 52, 90, 128, 162):
             rad = math.radians(ang_d)
@@ -3123,7 +3645,6 @@ def _draw_rocky_cave(
             py = y + 29 + 47 * math.sin(rad)
             draw.rectangle((px - 3, py - 14, px + 3, py + 2), fill=(116, 86, 42), outline=(42, 30, 18), width=1)
             draw.ellipse((px - 4, py - 18, px + 4, py - 10), fill=GOLD_HIGHLIGHT, outline=(62, 44, 16), width=1)
-        # Mounted miniature bronze-and-gold monument plaque at front center pedestal
         draw.rounded_rectangle((x - 36, y + 54, x + 36, y + 72), radius=5, fill=(44, 34, 22), outline=GOLD_HIGHLIGHT, width=3)
         draw.line((x - 24, y + 61, x + 24, y + 61), fill=GOLD_HIGHLIGHT, width=2)
         draw.line((x - 16, y + 66, x + 16, y + 66), fill=(248, 232, 168), width=2)
@@ -3470,6 +3991,17 @@ def bake_world_canvas(
     draw = ImageDraw.Draw(world, "RGBA")
 
     _draw_biome_environment(draw, season_name, era_index, pal, has_huts)
+    if season_name == "Earth":
+        _draw_ocean_archipelago_frame(
+            draw,
+            day=day,
+            raw_era=era,
+            pal=pal,
+            is_snowy=(snow_mode in ("day1_snow", "day2_melt", "ice_age")),
+            is_flood=bool(rprof["is_flood"]),
+            has_huts=has_huts,
+            meander=float(rprof["meander"]),
+        )
     _draw_scenic_north_horizon(
         draw,
         day=day,
@@ -3484,8 +4016,8 @@ def bake_world_canvas(
     if snow_mode in ("day1_snow", "ice_age"):
         frng = random.Random(607 + season * 29 + day)
         for _ in range(95):
-            fx = frng.uniform(70, WORLD_SIZE - 70)
-            fy = frng.uniform(310, WORLD_SIZE - 70)
+            fx = frng.uniform(305 if season_name == "Earth" else 70, WORLD_SIZE - (305 if season_name == "Earth" else 70))
+            fy = frng.uniform(310, 2045 if season_name == "Earth" else (WORLD_SIZE - 70))
             if abs(fy - river_center_y(fx)) < 98:
                 continue
             rx_s = frng.uniform(32.0, 98.0)
@@ -3541,7 +4073,7 @@ def bake_world_canvas(
         if season_name in ("Earth", "Frostpunk Ice Age"):
             _draw_river_bridge(draw, float(PLAZA_X), river_center_y(PLAZA_X, meander=rprof["meander"]), pal, era)
         _draw_local_road_connectors(draw, baked_citizens, pal, season_name)
-        if has_docks and season_name == "Earth":
+        if season_name == "Earth":
             _draw_era_docks(draw, era, pal, is_flooded=rprof["is_flood"], meander=rprof["meander"])
         if has_walls and season_name == "Earth":
             wr = 490.0
@@ -3604,6 +4136,7 @@ def bake_world_canvas(
         if season_name == "Earth":
             clr_fill = (206, 222, 238, 128) if snow_mode == "day1_snow" else (138, 122, 84, 112)
             draw.ellipse((CAVE_X - 185, CAVE_Y - 10, CAVE_X + 185, PLAZA_Y + 115), fill=clr_fill)
+            _draw_era_docks(draw, era, pal, is_flooded=rprof["is_flood"], meander=rprof["meander"])
         if has_fire:
             _draw_bare_campfire_ring(draw, PLAZA_X, PLAZA_Y)
 
@@ -3614,6 +4147,9 @@ def bake_world_canvas(
     ]
     if has_colosseum and season_name == "Earth":
         avoid.append((1585.0, 1345.0, 165.0))
+    season_len_b = int(state.get("season_length") or (70 if season == 1 else (35 if season == 2 else 49)))
+    if day >= season_len_b - 6:
+        avoid.append((PLAZA_X + 265.0, PLAZA_Y - 95.0, 118.0))
     if has_huts:
         for c in baked_citizens[:420]:
             avoid.append((float(c["x"]), float(c["y"]), 88.0))
@@ -3650,9 +4186,11 @@ def bake_world_canvas(
     render_queue: list[tuple[float, str, Any]] = []
     tree_count = 440 if season_name not in ("Ocean World", "Sky Islands", "Moon Base") else 140
     min_tree_y = 352.0 if season_name in ("Earth", "Frostpunk Ice Age") else 70.0
+    max_tree_y = 2045.0 if season_name == "Earth" else (WORLD_SIZE - 70.0)
+    min_tree_x = 305.0 if season_name == "Earth" else 70.0
     for i in range(tree_count):
-        tx = rng.uniform(70, WORLD_SIZE - 70)
-        ty = rng.uniform(min_tree_y, WORLD_SIZE - 70)
+        tx = rng.uniform(min_tree_x, WORLD_SIZE - min_tree_x)
+        ty = rng.uniform(min_tree_y, max_tree_y)
         if has_huts and (abs(tx - PLAZA_X) < 76 or abs(ty - PLAZA_Y) < 76):
             continue
         if has_aqueduct and abs(ty - 485.0) < 75:
@@ -3685,6 +4223,8 @@ def bake_world_canvas(
             if math.hypot(cx_b - CAVE_X, cy_b - CAVE_Y) < 180.0:
                 continue
             if has_colosseum and season_name == "Earth" and math.hypot(cx_b - 1585.0, cy_b - 1345.0) < 140.0:
+                continue
+            if day >= season_len_b - 6 and math.hypot(cx_b - (PLAZA_X + 265.0), cy_b - (PLAZA_Y - 95.0)) < 102.0:
                 continue
             if int(c["id"]) not in dynamic_citizen_ids:
                 render_queue.append((cy_b, "building", c))
@@ -3792,7 +4332,7 @@ def bake_world_canvas(
             draw.ellipse((rx - rw * 0.55, ry - rh * 0.55, rx + rw * 0.12, ry - rh * 0.05), fill=(235, 238, 245, 72))
         elif kind == "cave":
             cave_fr = ice_active or (snow_mode == "day1_snow")
-            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire, is_frosted=cave_fr)
+            _draw_rocky_cave(draw, obj[0], obj[1], season_name=season_name, is_preserved=(day >= 7), has_fire=has_fire, is_frosted=cave_fr, raw_era=era)
         elif kind == "cart":
             _draw_wooden_cart(draw, obj[0], obj[1], facing=obj[2])
         elif kind == "building":
@@ -3838,7 +4378,7 @@ def bake_world_canvas(
                 draw.text((px0 + 7, py0 + 2), tag_txt, font=cr_badge_font, fill=(252, 246, 228))
         elif kind == "monument":
             if str(obj.get("kind")) == "original_cave":
-                _draw_rocky_cave(draw, float(obj["x"]), float(obj["y"]), season_name=season_name, is_preserved=True, has_fire=True, is_frosted=ice_active)
+                _draw_rocky_cave(draw, float(obj["x"]), float(obj["y"]), season_name=season_name, is_preserved=True, has_fire=True, is_frosted=ice_active, raw_era=era)
             else:
                 _draw_monument(draw, obj, pal, c_era, season_name=season_name)
 
@@ -3848,7 +4388,7 @@ def bake_world_canvas(
             rw_h = float(rprof["width"])
             rm_b = float(rprof["meander"])
             for li in range(38):
-                lx = rng.uniform(110, WORLD_SIZE - 110)
+                lx = rng.uniform(310, WORLD_SIZE - 310)
                 if abs(lx - PLAZA_X) < 120:
                     continue
                 side_r = -1.0 if li % 2 == 0 else 1.0
@@ -3858,10 +4398,10 @@ def bake_world_canvas(
                 if li % 4 == 0:
                     draw.ellipse((lx - 2.6, ly - 2.2, lx + 2.6, ly + 1.8), fill=(255, 204, 220, 235))
 
-        # Rich organic meadow details: painted grass blade tufts, mossy pebbles & wildflowers (avoiding plaza/cave/river/roads).
+        # Rich organic meadow details: painted grass blade tufts, mossy pebbles & wildflowers (inside archipelago shoreline!).
         for k_g in range(360):
-            gx = rng.uniform(90, WORLD_SIZE - 90)
-            gy = rng.uniform(355, WORLD_SIZE - 90)
+            gx = rng.uniform(305, WORLD_SIZE - 305)
+            gy = rng.uniform(355, 2040)
             if abs(gy - river_center_y(gx, meander=float(rprof["meander"]))) < float(rprof["width"]) + 28 or math.hypot(gx - PLAZA_X, gy - PLAZA_Y) < 252:
                 continue
             if math.hypot(gx - CAVE_X, gy - CAVE_Y) < 155:
@@ -3890,7 +4430,7 @@ def bake_world_canvas(
                 draw.line((gx, gy, gx, gy - bh), fill=b_col, width=2)
                 draw.line((gx, gy, gx + 4.2, gy - bh * 0.82), fill=b_col, width=2)
 
-    return _apply_cinematic_grade(world, era=era, season_name=season_name, snow_mode=snow_mode, ice_active=ice_active)
+    return _apply_cinematic_grade(world, era=era, season_name=season_name, snow_mode=snow_mode, ice_active=ice_active, day=day)
 
 
 def _apply_cinematic_grade(
@@ -3899,9 +4439,10 @@ def _apply_cinematic_grade(
     season_name: str,
     snow_mode: str = "none",
     ice_active: bool = False,
+    day: int = 1,
 ) -> Image.Image:
     """Fast (~0.1s) NumPy + GaussianBlur post-pass adding subtle emissive bloom on lanterns/windows/neon,
-    directional golden-hour or sci-fi rim lighting, velvety contrast, and rich color vibrance."""
+    era-distinct atmospheric lighting moods, velvety contrast, and rich color vibrance."""
     arr = np.asarray(world, dtype=np.float32)
     h_w, w_w, _ = arr.shape
     re_name = str(era or "Cave Era").strip()
@@ -3909,39 +4450,67 @@ def _apply_cinematic_grade(
     is_cyber = (re_name == "Cyber Age")
     is_space = (re_name == "Space Age")
     is_solar = (re_name == "Solarpunk Age")
+    is_ind = (re_name == "Industrial Age")
+    is_mod = (re_name == "Modern Age")
+    is_cave_day1 = (re_name == "Cave Era" and int(day) <= 1 and season_name == "Earth")
+    is_cave_fire = (re_name == "Cave Era" and int(day) >= 2 and not ice_active and season_name == "Earth")
 
     # 1. Soft 1/4-res emissive bloom on bright lanterns, windows, firelight, golden domes & neon strips!
     small = world.resize((w_w // 4, h_w // 4), Image.Resampling.BILINEAR)
     s_arr = np.asarray(small, dtype=np.float32)
-    if is_cyber:
-        # Neon magenta/cyan bloom catches high-chroma highlights even on dark cyberpunk backgrounds
+    if is_cyber or is_space:
+        # Neon cyan/magenta/gold bloom stays luminous even after Space twilight indigo grade!
         sat = np.max(s_arr, axis=2) - np.min(s_arr, axis=2)
-        hi_mask = np.clip((sat - 95.0) / 110.0, 0.0, 1.0)[..., None] * np.clip((np.max(s_arr, axis=2) - 120.0) / 100.0, 0.0, 1.0)[..., None]
-        bloom_w = 0.42
-    elif is_space:
-        luma_s = s_arr[..., 0] * 0.25 + s_arr[..., 1] * 0.45 + s_arr[..., 2] * 0.30
-        hi_mask = np.clip((luma_s - 175.0) / 80.0, 0.0, 1.0)[..., None]
-        bloom_w = 0.30
+        hi_mask = np.clip((sat - 85.0) / 110.0, 0.0, 1.0)[..., None] * np.clip((np.max(s_arr, axis=2) - 115.0) / 100.0, 0.0, 1.0)[..., None]
+        bloom_w = 0.44 if is_cyber else 0.40
     elif is_snowy:
         luma_s = s_arr[..., 0] * 0.299 + s_arr[..., 1] * 0.587 + s_arr[..., 2] * 0.114
         hi_mask = np.clip((luma_s - 228.0) / 27.0, 0.0, 1.0)[..., None]
         bloom_w = 0.14
+    elif is_ind:
+        # Lift warm amber brick-building furnace windows before subtle sepia smog dusk!
+        warm_win = np.clip((s_arr[..., 0] - s_arr[..., 2] - 55.0) / 90.0, 0.0, 1.0) * np.clip((s_arr[..., 0] - 165.0) / 70.0, 0.0, 1.0)
+        hi_mask = warm_win[..., None]
+        bloom_w = 0.30
     else:
         luma_s = s_arr[..., 0] * 0.299 + s_arr[..., 1] * 0.587 + s_arr[..., 2] * 0.114
-        hi_mask = np.clip((luma_s - 192.0) / 63.0, 0.0, 1.0)[..., None]
-        bloom_w = 0.24 if is_solar else 0.20
+        hi_mask = np.clip((luma_s - 188.0) / 67.0, 0.0, 1.0)[..., None]
+        bloom_w = 0.28 if is_solar else (0.16 if is_mod else 0.20)
 
     emissive = Image.fromarray(np.clip(s_arr * hi_mask, 0, 255).astype(np.uint8))
     emissive = emissive.filter(ImageFilter.GaussianBlur(radius=8.5))
     bloom_up = np.asarray(emissive.resize((w_w, h_w), Image.Resampling.BILINEAR), dtype=np.float32)
+
+    # 2. Era-specific subtle atmospheric wash (applied BEFORE emissive bloom so lights & neon visibly glow!)
+    if is_space and season_name == "Earth":
+        # Deep twilight indigo grade (alpha ~24%) so neon towers, hover-pods, rocket flames & holo dome pop!
+        indigo = np.array([14.0, 18.0, 56.0], dtype=np.float32)
+        arr = arr * 0.78 + indigo * 0.22
+    elif is_ind and season_name == "Earth":
+        # Subtle warm amber/sepia smog dusk (alpha ~10%)
+        sepia = np.array([154.0, 114.0, 66.0], dtype=np.float32)
+        arr = arr * 0.90 + sepia * 0.10
+    elif is_cave_day1:
+        # Cool twilight blue wash before fire is discovered
+        twi = np.array([32.0, 54.0, 108.0], dtype=np.float32)
+        arr = arr * 0.90 + twi * 0.10
+
     arr += bloom_up * bloom_w
 
-    # 2. Gentle directional golden-hour / atmospheric lighting gradient (sun from upper-left!)
+    # 3. Gentle directional golden-hour / atmospheric lighting gradient (sun from upper-left!)
     gx = np.linspace(1.0, 0.0, w_w, dtype=np.float32)[None, :]
     gy = np.linspace(1.0, 0.0, h_w, dtype=np.float32)[:, None]
     sun = np.clip(gx * 0.56 + gy * 0.44, 0.0, 1.0)
     cool_sh = 1.0 - sun
-    if is_snowy:
+    if is_cave_day1:
+        sun_rgb = np.array([-4.0, 6.0, 18.0], dtype=np.float32)
+        sh_rgb = np.array([-14.0, -4.0, 16.0], dtype=np.float32)
+        vib = 1.06
+    elif is_cave_fire:
+        sun_rgb = np.array([18.0, 10.0, -6.0], dtype=np.float32)
+        sh_rgb = np.array([-6.0, -4.0, 6.0], dtype=np.float32)
+        vib = 1.13
+    elif is_snowy:
         sun_rgb = np.array([4.0, 8.0, 14.0], dtype=np.float32)
         sh_rgb = np.array([-10.0, -4.0, 10.0], dtype=np.float32)
         vib = 1.05
@@ -3950,26 +4519,32 @@ def _apply_cinematic_grade(
         sh_rgb = np.array([-6.0, -8.0, 8.0], dtype=np.float32)
         vib = 1.18
     elif is_space:
-        sun_rgb = np.array([-4.0, 10.0, 16.0], dtype=np.float32)
-        sh_rgb = np.array([-10.0, -4.0, 6.0], dtype=np.float32)
-        vib = 1.15
+        sun_rgb = np.array([-2.0, 12.0, 22.0], dtype=np.float32)
+        sh_rgb = np.array([-12.0, -6.0, 12.0], dtype=np.float32)
+        vib = 1.20
     elif is_solar:
-        sun_rgb = np.array([16.0, 14.0, 0.0], dtype=np.float32)
-        sh_rgb = np.array([-6.0, 2.0, 8.0], dtype=np.float32)
-        vib = 1.16
-    elif re_name == "Industrial Age":
-        sun_rgb = np.array([16.0, 9.0, -4.0], dtype=np.float32)
-        sh_rgb = np.array([-8.0, -8.0, -2.0], dtype=np.float32)
+        # Lush sunlit emerald / warm-gold bloom
+        sun_rgb = np.array([18.0, 16.0, -2.0], dtype=np.float32)
+        sh_rgb = np.array([-8.0, 8.0, 4.0], dtype=np.float32)
+        vib = 1.18
+    elif is_mod:
+        # Crisp bright daylight with cool glass sky sheen
+        sun_rgb = np.array([10.0, 11.0, 12.0], dtype=np.float32)
+        sh_rgb = np.array([-4.0, -1.0, 6.0], dtype=np.float32)
         vib = 1.12
+    elif is_ind:
+        sun_rgb = np.array([18.0, 10.0, -6.0], dtype=np.float32)
+        sh_rgb = np.array([-8.0, -8.0, -4.0], dtype=np.float32)
+        vib = 1.10
     else:
-        # Warm golden-hour sunlit valley spill + subtle cool shadow depth in lower-right!
-        sun_rgb = np.array([15.0, 9.0, -4.0], dtype=np.float32)
+        # Bronze / Classical / Medieval / Renaissance: crisp golden-hour sunlight!
+        sun_rgb = np.array([17.0, 10.0, -5.0], dtype=np.float32)
         sh_rgb = np.array([-8.0, -5.0, 7.0], dtype=np.float32)
-        vib = 1.14
+        vib = 1.15
 
     arr += sun[..., None] * sun_rgb + cool_sh[..., None] * sh_rgb
 
-    # 3. Vibrance lift + velvety soft-S micro-contrast (richer shadows & sparkling highlights!)
+    # 4. Vibrance lift + velvety soft-S micro-contrast (richer shadows & sparkling highlights!)
     luma = (arr[..., 0] * 0.299 + arr[..., 1] * 0.587 + arr[..., 2] * 0.114)[..., None]
     arr = luma + (arr - luma) * vib
     arr = (arr - 128.0) * (1.03 if is_snowy else 1.07) + 128.0
@@ -3992,8 +4567,154 @@ def _build_vignette_overlay() -> Image.Image:
     return Image.fromarray(arr, mode="RGBA")
 
 
+def _find_phrase_time(
+    phrase: str,
+    word_events: list[dict[str, Any]],
+    win_lo: float,
+    win_hi: float,
+) -> float | None:
+    """Returns exact millisecond start time when `phrase` (1+ words) is spoken inside `[win_lo, win_hi]`."""
+    tokens = [t for t in re.findall(r"[a-z0-9]+", str(phrase or "").lower()) if len(t) >= 2]
+    if not tokens or not word_events:
+        return None
+    norm_words = [
+        (re.sub(r"[^a-z0-9]", "", str(ev.get("text") or "").lower()), float(ev.get("start", 0.0)))
+        for ev in word_events
+    ]
+    n_tok = len(tokens)
+    best_t: float | None = None
+    best_dist = 1e9
+    mid = (win_lo + win_hi) * 0.5
+    for i in range(len(norm_words) - n_tok + 1):
+        ws = norm_words[i][1]
+        if ws < win_lo or ws > win_hi:
+            continue
+        if all(
+            norm_words[i + k][0] == tokens[k]
+            or (len(tokens[k]) >= 4 and norm_words[i + k][0].startswith(tokens[k]))
+            for k in range(n_tok)
+        ):
+            d = abs(ws - mid)
+            if d < best_dist:
+                best_dist = d
+                best_t = ws
+    if best_t is not None:
+        return best_t
+    # Single primary token fallback (skip generic stopwords)
+    stop = {"the", "and", "our", "day", "age", "era", "new", "city", "great", "grand", "royal"}
+    for tok in tokens:
+        if len(tok) < 3 or tok in stop:
+            continue
+        for w_txt, ws in norm_words:
+            if win_lo <= ws <= win_hi and (w_txt == tok or (len(tok) >= 4 and w_txt.startswith(tok))):
+                d = abs(ws - mid)
+                if d < best_dist:
+                    best_dist = d
+                    best_t = ws
+        if best_t is not None:
+            return best_t
+    return None
+
+
+def align_waypoints_to_speech(
+    waypoints: list[dict[str, Any]],
+    entity_targets: list[dict[str, Any]],
+    word_events: list[dict[str, Any]],
+    total_dur: float,
+    pan_s: float = 0.40,
+) -> list[dict[str, Any]]:
+    """Snaps each waypoint's camera arrival (`t_arrive`) to the exact millisecond its entity name is spoken.
+
+    Executes a snappy `pan_s` (0.40s) cubic ease-in-out pan ending at `t_arrive`, then holds dead-center
+    with an ultra-subtle 1% slow zoom until the next named entity.
+    """
+    if not waypoints:
+        return []
+    aligned = [dict(w) for w in waypoints]
+    aligned[0]["t_start"] = 0.0
+    aligned[0]["t_arrive"] = 0.0
+    if len(aligned) == 1 or not word_events:
+        aligned[-1]["t_end"] = float(total_dur)
+        return aligned
+
+    ent_by_fid: dict[int, dict[str, Any]] = {}
+    for et in entity_targets or ():
+        if isinstance(et, dict):
+            fid_e = int(et.get("focus_id", -1))
+            if fid_e >= 0 and fid_e not in ent_by_fid:
+                ent_by_fid[fid_e] = et
+
+    min_beat_s = 1.15
+    for idx in range(1, len(aligned)):
+        wp = aligned[idx]
+        orig_s = float(wp.get("t_start", 0.0))
+        orig_e = float(wp.get("t_end", total_dur))
+        win_lo = max(float(aligned[idx - 1]["t_start"]) + min_beat_s, orig_s - 3.6)
+        win_hi = min(float(total_dur) - min_beat_s * (len(aligned) - idx), orig_e + 2.4)
+        if win_hi <= win_lo:
+            continue
+
+        # Gather prioritized candidate phrases for this camera beat
+        candidates: list[tuple[str, dict[str, Any] | None]] = []
+        fid = int(wp.get("focus_id", -1))
+        hint = str(wp.get("entity_hint") or "").strip()
+        if hint:
+            matched_et = next(
+                (et for et in (entity_targets or ()) if isinstance(et, dict) and str(et.get("token") or "").strip().lower() == hint.lower()),
+                ent_by_fid.get(fid) if fid >= 0 else None,
+            )
+            candidates.append((hint, matched_et))
+        sp = wp.get("spotlight")
+        if isinstance(sp, dict):
+            sp_name = str(sp.get("display_name") or sp.get("name") or "").strip()
+            if sp_name:
+                candidates.append((sp_name, ent_by_fid.get(fid) if fid >= 0 else None))
+        if fid >= 0 and fid in ent_by_fid:
+            et_tok = str(ent_by_fid[fid].get("token") or "").strip()
+            if et_tok:
+                candidates.append((et_tok, ent_by_fid[fid]))
+        beat_name = str(wp.get("beat") or "")
+        if beat_name in ("monument", "great_work"):
+            for et in entity_targets or ():
+                if isinstance(et, dict) and str(et.get("kind") or "") in ("monument", "building", "battle"):
+                    tok_e = str(et.get("token") or "").strip()
+                    if tok_e and tok_e.lower() != "cave":
+                        candidates.append((tok_e, et))
+
+        snapped_t: float | None = None
+        snapped_et: dict[str, Any] | None = None
+        for phrase, et_obj in candidates:
+            found_t = _find_phrase_time(phrase, word_events, win_lo, win_hi)
+            if found_t is not None:
+                snapped_t = found_t
+                snapped_et = et_obj
+                break
+
+        if snapped_t is not None:
+            new_start = max(float(aligned[idx - 1]["t_start"]) + min_beat_s, snapped_t - pan_s)
+            max_start = float(total_dur) - min_beat_s * (len(aligned) - idx)
+            new_start = _clamp(new_start, float(aligned[idx - 1]["t_start"]) + min_beat_s, max(float(aligned[idx - 1]["t_start"]) + min_beat_s, max_start))
+            wp["t_start"] = round(new_start, 3)
+            wp["t_arrive"] = round(max(new_start + 0.12, snapped_t), 3)
+            if snapped_et is not None and beat_name != "cta":
+                # Keep dead-center target coordinates synced with tagged entity (without overriding battle/rocket framing).
+                if "x" in snapped_et and "y" in snapped_et:
+                    wp["target_x"] = float(snapped_et["x"])
+                    wp["target_y"] = float(snapped_et["y"])
+        else:
+            clamped_s = max(float(aligned[idx - 1]["t_start"]) + min_beat_s, orig_s)
+            max_start = float(total_dur) - min_beat_s * (len(aligned) - idx)
+            wp["t_start"] = round(min(clamped_s, max(float(aligned[idx - 1]["t_start"]) + min_beat_s, max_start)), 3)
+            wp["t_arrive"] = round(wp["t_start"] + pan_s, 3)
+
+    for idx in range(len(aligned) - 1):
+        aligned[idx]["t_end"] = float(aligned[idx + 1]["t_start"])
+    aligned[-1]["t_end"] = float(total_dur)
+    return aligned
+
+
 def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, float, float, dict[str, Any]]:
-    """Snappy 0.6s cubic ease-in-out camera pan followed by a rock-steady hold with subtle 1% slow zoom."""
+    """Snappy 0.40s cubic ease-in-out pan ending at exact `t_arrive`, followed by dead-center hold + 1% slow zoom."""
     if not waypoints:
         return PLAZA_X, PLAZA_Y, 1.15, {}
     n = len(waypoints)
@@ -4003,7 +4724,11 @@ def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, 
         if t_s <= te or idx == n - 1:
             span = max(0.001, te - ts)
             elapsed = _clamp(t_s - ts, 0.0, span)
-            trans_s = min(0.60, span * 0.45) if idx > 0 else 0.0
+            if idx > 0:
+                raw_trans = float(wp.get("t_arrive", ts + 0.40)) - ts
+                trans_s = min(_clamp(raw_trans, 0.22, 0.44), span * 0.45)
+            else:
+                trans_s = 0.0
             tgt_x = float(wp["target_x"])
             tgt_y = float(wp["target_y"])
             tgt_z = float(wp["zoom"])
@@ -4134,10 +4859,13 @@ def _draw_hud(
     draw.text((OUT_W // 2, 124), header, fill=(255, 250, 236), font=title_font, anchor="mm")
 
     vote = plan.get("active_vote") or {}
-    vote_str = f"VOTE: {vote.get('option_a', '#FARM')} vs {vote.get('option_b', '#FORT')}"
+    if day == 1 and season == 1:
+        vote_str = "UNLOCK: DAY 2 FIRE"
+    else:
+        vote_str = f"VOTE: {vote.get('option_a', '#FARM')} vs {vote.get('option_b', '#FORT')}"
     pop_str = f"POP: {pop}" if season <= 1 else f"POP: {pop}  •  {season_name.split()[0].upper()}"
     draw.text((76, 166), pop_str, fill=accent, font=fonts["hud_sub"], anchor="lm")
-    draw.text((OUT_W - 76, 166), vote_str, fill=(224, 238, 255), font=fonts["hud_sub"], anchor="rm")
+    draw.text((OUT_W - 76, 166), vote_str, fill=(255, 224, 128) if (day == 1 and season == 1) else (224, 238, 255), font=fonts["hud_sub"], anchor="rm")
 
     bx0, by0, bx1, by1 = 74, 192, OUT_W - 74, 224
     draw.rounded_rectangle((bx0, by0, bx1, by1), radius=14, fill=(38, 46, 58, 235), outline=(92, 106, 126, 180), width=2)
@@ -4354,7 +5082,7 @@ def _draw_narrator_badge(
     fonts: dict[str, Any],
     narrator_name: str = "MILO",
 ) -> None:
-    """Composites Milo's compact talking medallion cleanly in the lower-left beside burned-in captions."""
+    """Composites Milo's compact talking medallion in the upper-right safe zone below `@CommentCiv` & event banner."""
     sprite_mood, ring_mood, is_speaking = _resolve_mascot_state(t_s, speech_dur, word_events, mood_cues)
     medallion = (mascot_pack["active"] if is_speaking else mascot_pack["rest"]).get(sprite_mood)
     if medallion is None:
@@ -4362,14 +5090,16 @@ def _draw_narrator_badge(
 
     diameter = int(mascot_pack["diameter"])
     pad = int(mascot_pack["pad"])
-    cx = 112.0
+    # Docked cleanly in upper-right (OUT_W - 102, 434) — completely clear of bottom Shorts/Reels UI, captions,
+    # the upper-left Day 1 Flashback PiP (x=42..282), and the upper-left RPG Shoutout Card (x=42..368)!
+    cx = float(OUT_W - 102)
     # Subtle natural speech bounce only while actively speaking (0px when silent).
     bob_y = -4.2 * abs(math.sin(t_s * 14.5)) if is_speaking else 0.0
-    # Smooth entrance slide-up in the first 0.24s.
+    # Smooth entrance slide-down in the first 0.24s.
     if t_s < 0.24:
         ent = _ease_in_out_cubic(_clamp(t_s / 0.24, 0.0, 1.0))
-        bob_y += (1.0 - ent) * 26.0
-    cy = 1344.0 + bob_y
+        bob_y -= (1.0 - ent) * 24.0
+    cy = 434.0 + bob_y
 
     half_card = (diameter + pad * 2) * 0.5
     px = int(round(cx - half_card))
@@ -4410,6 +5140,125 @@ def _draw_narrator_badge(
         )
 
 
+def _find_denied_gag_events(word_events: list[dict[str, Any]], raw_script: str = "") -> list[dict[str, Any]]:
+    """Finds exact millisecond timestamps where Milo triggers the Era-Accuracy `DENIED` visual gag."""
+    events: list[dict[str, Any]] = []
+    if not word_events:
+        return events
+    last_t = -9.0
+    for i, ev in enumerate(word_events):
+        tok = re.sub(r"[^a-z0-9]", "", str(ev.get("text") or "").lower())
+        if tok in ("denied", "rejected", "blocked"):
+            ws = float(ev.get("start", 0.0))
+            if ws - last_t < 1.2:
+                continue
+            ctx_words = " ".join(
+                re.sub(r"[^a-z0-9]", "", str(word_events[j].get("text") or "").lower())
+                for j in range(max(0, i - 7), min(len(word_events), i + 4))
+            )
+            if any(k in ctx_words for k in ("car", "truck", "lambo", "ferrari")):
+                item = "car"
+            elif any(k in ctx_words for k in ("laser", "blaster", "nuke", "gun")):
+                item = "laser"
+            elif any(k in ctx_words for k in ("robot", "drone", "wifi", "phone", "computer")):
+                item = "robot"
+            else:
+                item = "rocket"
+            events.append({"t_start": ws, "duration": 0.94, "item": item})
+            last_t = ws
+    return events
+
+
+def _draw_denied_gag_overlay(
+    frame: Image.Image,
+    draw_ui: ImageDraw.ImageDraw,
+    t_s: float,
+    gag_events: list[dict[str, Any]],
+    fonts: dict[str, Any],
+) -> None:
+    """Pops a mini denied-item icon near Milo for ~0.94s with a bouncing diagonal red `X DENIED` stamp (1.35x -> 1.0x)."""
+    active = None
+    for ev in gag_events:
+        ts = float(ev["t_start"])
+        dur = float(ev.get("duration", 0.94))
+        if ts - 0.14 <= t_s <= ts + dur:
+            active = ev
+            break
+    if active is None:
+        return
+
+    ts = float(active["t_start"])
+    dur = float(active.get("duration", 0.94))
+    item = str(active.get("item") or "rocket")
+    dt_card = t_s - (ts - 0.14)
+    tot_card = dur + 0.14
+    fade = _clamp(min(dt_card / 0.10, (tot_card - dt_card) / 0.14), 0.0, 1.0)
+    card_pop = pop_in_scale(dt_card, 0.16) if dt_card < 0.16 else 1.0
+
+    # Positioned cleanly just to the left of Milo's upper-right medallion (zero overlap w/ Shoutout Card or captions!).
+    gx = float(OUT_W - 266)
+    gy = 438.0
+    bw = 132.0 * card_pop
+    bh = 114.0 * card_pop
+    x0, y0, x1, y1 = gx - bw * 0.5, gy - bh * 0.5, gx + bw * 0.5, gy + bh * 0.5
+    draw_ui.rounded_rectangle((x0 + 4, y0 + 6, x1 + 4, y1 + 6), radius=18, fill=(8, 10, 16, int(155 * fade)))
+    draw_ui.rounded_rectangle((x0, y0, x1, y1), radius=18, fill=(22, 26, 38, int(238 * fade)), outline=(238, 68, 62, int(242 * fade)), width=3)
+
+    # Vector mini denied-item silhouette inside card
+    s = card_pop
+    a_i = int(255 * fade)
+    out_c = (24, 20, 18, a_i)
+    if item == "car":
+        draw_ui.rounded_rectangle((gx - 32 * s, gy - 4 * s, gx + 32 * s, gy + 16 * s), radius=7, fill=(232, 68, 58, a_i), outline=out_c, width=2)
+        draw_ui.polygon([(gx - 18 * s, gy - 4 * s), (gx - 10 * s, gy - 20 * s), (gx + 12 * s, gy - 20 * s), (gx + 22 * s, gy - 4 * s)], fill=(128, 224, 255, a_i), outline=out_c, width=2)
+        for wx_c in (-18, 18):
+            draw_ui.ellipse((gx + (wx_c - 8) * s, gy + 10 * s, gx + (wx_c + 8) * s, gy + 26 * s), fill=(42, 46, 54, a_i), outline=out_c, width=2)
+    elif item == "robot":
+        draw_ui.rounded_rectangle((gx - 22 * s, gy - 18 * s, gx + 22 * s, gy + 20 * s), radius=8, fill=(176, 194, 214, a_i), outline=out_c, width=2)
+        draw_ui.line((gx, gy - 18 * s, gx, gy - 32 * s), fill=out_c, width=3)
+        draw_ui.ellipse((gx - 5 * s, gy - 37 * s, gx + 5 * s, gy - 27 * s), fill=(82, 238, 255, a_i), outline=out_c, width=2)
+        for ex_r in (-9, 9):
+            draw_ui.ellipse((gx + (ex_r - 5) * s, gy - 8 * s, gx + (ex_r + 5) * s, gy + 2 * s), fill=(82, 238, 255, a_i), outline=out_c, width=1)
+    elif item == "laser":
+        draw_ui.rounded_rectangle((gx - 28 * s, gy - 10 * s, gx + 12 * s, gy + 8 * s), radius=6, fill=(142, 158, 178, a_i), outline=out_c, width=2)
+        draw_ui.line((gx + 12 * s, gy - 1 * s, gx + 38 * s, gy - 1 * s), fill=(255, 78, 198, a_i), width=max(2, int(6 * s)))
+    else:
+        # Crisp tilted cartoon Space Rocket icon!
+        draw_ui.polygon([(gx - 12 * s, gy + 10 * s), (gx - 26 * s, gy + 24 * s), (gx - 12 * s, gy - 4 * s)], fill=(228, 62, 52, a_i), outline=out_c, width=2)
+        draw_ui.polygon([(gx + 12 * s, gy + 10 * s), (gx + 26 * s, gy + 24 * s), (gx + 12 * s, gy - 4 * s)], fill=(186, 46, 38, a_i), outline=out_c, width=2)
+        draw_ui.polygon([(gx - 7 * s, gy + 18 * s), (gx, gy + 38 * s), (gx + 7 * s, gy + 18 * s)], fill=(255, 162, 38, a_i))
+        draw_ui.rounded_rectangle((gx - 12 * s, gy - 20 * s, gx + 12 * s, gy + 18 * s), radius=6, fill=(242, 248, 255, a_i), outline=out_c, width=2)
+        draw_ui.polygon([(gx - 12 * s, gy - 18 * s), (gx, gy - 40 * s), (gx + 12 * s, gy - 18 * s)], fill=(230, 62, 52, a_i), outline=out_c, width=2)
+        draw_ui.ellipse((gx - 5 * s, gy - 10 * s, gx + 5 * s, gy), fill=(76, 234, 255, a_i), outline=out_c, width=2)
+
+    # Diagonal red `X DENIED` stamp slamming over the icon synced right to `t_start` (`1.35x -> 1.0x` bounce!)
+    dt_st = t_s - ts
+    if dt_st >= -0.02:
+        u_st = _clamp((dt_st + 0.02) / 0.18, 0.0, 1.0)
+        # Fast slam from 1.35x down to 1.0x with subtle settle overshoot
+        if u_st < 0.72:
+            st_scale = 1.35 - 0.39 * (u_st / 0.72) ** 2
+        else:
+            st_scale = 0.96 + 0.04 * ((u_st - 0.72) / 0.28)
+        st_w, st_h = 158, 50
+        stamp = Image.new("RGBA", (st_w, st_h), (0, 0, 0, 0))
+        sd = ImageDraw.Draw(stamp, "RGBA")
+        sd.rounded_rectangle((2, 2, st_w - 3, st_h - 3), radius=10, fill=(192, 22, 28, 226), outline=(255, 232, 228, 255), width=4)
+        # Bold vector X icon (zero emoji tofu!)
+        sd.line((16, 14, 34, 36), fill=(255, 255, 255, 255), width=5)
+        sd.line((34, 14, 16, 36), fill=(255, 255, 255, 255), width=5)
+        sd.text((94, 25), "DENIED", fill=(255, 252, 245, 255), font=fonts["pop"], anchor="mm")
+        rot = stamp.rotate(14, resample=Image.Resampling.BICUBIC, expand=True)
+        rw = max(16, int(round(rot.width * st_scale)))
+        rh = max(16, int(round(rot.height * st_scale)))
+        rot = rot.resize((rw, rh), Image.Resampling.BILINEAR)
+        if fade < 0.999:
+            r_c, g_c, b_c, a_c = rot.split()
+            a_c = a_c.point(lambda v: int(v * fade))
+            rot = Image.merge("RGBA", (r_c, g_c, b_c, a_c))
+        frame.paste(rot, (int(round(gx - rw * 0.5)), int(round(gy - rh * 0.5))), rot)
+
+
 def _draw_captions(
     draw: ImageDraw.ImageDraw,
     t_s: float,
@@ -4435,8 +5284,10 @@ def _draw_captions(
     font_hi = fonts["cap_hi_steps"][scale_idx]
     cy = 1350 + (6 - scale_idx * 3)
 
-    min_x = 198.0 if mascot_active else 48.0
-    max_x = 936.0 if mascot_active else 932.0
+    # Milo now sits in the upper-right safe zone, so captions span cleanly centered above Shorts/Reels UI!
+    _ = mascot_active
+    min_x = 48.0
+    max_x = 936.0
     max_w = max_x - min_x
 
     def _layout_words(fn_norm: Any, fn_hi: Any, sp_base: float) -> tuple[list[tuple[str, Any, float, bool]], float, float]:
@@ -4454,7 +5305,7 @@ def _draw_captions(
 
     rendered, total_w, space_w = _layout_words(font_norm, font_hi, 22.0)
     stroke_w = 8
-    if mascot_active and total_w > max_w and "cap_norm_sm_steps" in fonts and "cap_hi_sm_steps" in fonts:
+    if total_w > max_w and "cap_norm_sm_steps" in fonts and "cap_hi_sm_steps" in fonts:
         rendered, total_w, space_w = _layout_words(
             fonts["cap_norm_sm_steps"][scale_idx],
             fonts["cap_hi_sm_steps"][scale_idx],
@@ -4462,8 +5313,8 @@ def _draw_captions(
         )
         stroke_w = 7
 
-    # Stay safely clear of Milo's medallion on the left and YT/IG action icons on the right (~936px max x).
-    center_x = (min_x + max_x) * 0.5 if mascot_active else OUT_W * 0.48
+    # Stay safely clear of YT/IG right-hand action icons (~936px max x).
+    center_x = OUT_W * 0.48
     cursor_x = max(min_x, min(center_x - total_w * 0.5, max_x - total_w))
     for txt, fnt, ww, is_active in rendered:
         wy = cy - (5 if is_active else 0)
@@ -4903,7 +5754,8 @@ def _draw_chibi_citizen(
             _draw_chibi_prop(draw, bhx, bhy, -eff_facing, s, ow, "Stone Age", "Scholar", t_s, cid)
     draw.ellipse((bhx - hand_r, bhy - hand_r, bhx + hand_r, bhy + hand_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow)
 
-    # 6. Chunky rounded torso: minimal cave loincloth on Days 1-2 (`not has_clothes`), era tunic on Day 3+
+    # 6. Chunky rounded torso: bold 10-era outfits unmistakably readable on a phone screen!
+    re_name = str(era or "Cave Era").strip()
     oidx = w["outfit_idx"]
     sleeve_col = w["skin"]
     if not has_clothes and c_era == "Stone Age":
@@ -4922,16 +5774,26 @@ def _draw_chibi_citizen(
         )
         draw.line((cx - torso_hw + 1, waist_y, cx + torso_hw - 1, waist_y), fill=(62, 40, 22), width=max(2, int(round(1.9 * s))))
     else:
-        if c_era == "Stone Age":
+        if re_name == "Cave Era" or c_era == "Stone Age":
             tunic = _STONE_AGE_TUNICS[oidx]
-        elif c_era == "Bronze & Iron Age":
-            tunic = _BRONZE_AGE_TUNICS[oidx]
-        elif c_era == "Medieval & Renaissance":
+        elif re_name == "Bronze Age":
+            tunic = ((204, 152, 74), (186, 128, 58), (218, 174, 96), (168, 114, 54))[oidx % 4]
+        elif re_name == "Classical Age":
+            tunic = ((246, 244, 238), (238, 236, 228), (250, 248, 242), (242, 238, 226))[oidx % 4]
+        elif re_name == "Medieval Age":
             tunic = _MEDIEVAL_TUNICS[oidx]
-        elif c_era == "Industrial & Modern":
-            tunic = _INDUSTRIAL_COATS[oidx]
-        else:
-            tunic = _SPACE_SUITS[oidx]
+        elif re_name == "Renaissance":
+            tunic = ((146, 34, 58), (34, 56, 118), (28, 108, 74), (108, 42, 116))[oidx % 4]
+        elif re_name == "Industrial Age":
+            tunic = ((54, 58, 66), (72, 58, 48), (44, 52, 68), (64, 64, 62))[oidx % 4]
+        elif re_name == "Modern Age":
+            tunic = ((226, 62, 58), (44, 128, 226), (246, 192, 46), (48, 62, 82))[oidx % 4]
+        elif re_name == "Cyber Age":
+            tunic = ((34, 28, 66), (26, 44, 72), (52, 26, 76), (30, 38, 62))[oidx % 4]
+        elif re_name == "Solarpunk Age":
+            tunic = ((240, 248, 240), (74, 176, 98), (228, 246, 232), (92, 194, 112))[oidx % 4]
+        else:  # Space Age
+            tunic = ((236, 244, 252), (206, 220, 236), (224, 240, 250), (192, 212, 232))[oidx % 4]
         sleeve_col = tunic
 
         draw.rounded_rectangle(
@@ -4941,31 +5803,64 @@ def _draw_chibi_citizen(
         )
 
         # Era-specific outfit detailing on chest
-        if c_era == "Stone Age":
-            # Diagonal fur/leather sash strap across chest
+        if re_name == "Cave Era" or c_era == "Stone Age":
+            # Shaggy fur pelt tunic with diagonal leather strap & jagged/fluffy trim hem
             draw.line(
-                (cx - f * (torso_hw * 0.68), body_top + 1.5 * s, cx + f * (torso_hw * 0.68), body_bot - 1.6 * s),
-                fill=(74, 46, 26), width=max(2, int(round(2.4 * s))),
+                (cx - f * (torso_hw * 0.72), body_top + 1.4 * s, cx + f * (torso_hw * 0.72), body_bot - 1.6 * s),
+                fill=(74, 46, 26), width=max(2, int(round(2.6 * s))),
             )
-            # Subtle warm fur trim accent on bottom hem
-            draw.line((cx - torso_hw * 0.72, body_bot - 1.8 * s, cx + torso_hw * 0.72, body_bot - 1.8 * s), fill=(232, 212, 176), width=max(1, int(round(1.6 * s))))
-        elif c_era == "Bronze & Iron Age":
+            draw.line((cx - torso_hw * 0.78, body_bot - 1.8 * s, cx + torso_hw * 0.78, body_bot - 1.8 * s), fill=(236, 218, 184), width=max(2, int(round(2.0 * s))))
+        elif re_name == "Bronze Age":
+            # Draped ochre belt + bright bronze buckle
             by_b = body_bot - torso_h * 0.34
-            draw.line((cx - torso_hw + 1, by_b, cx + torso_hw - 1, by_b), fill=(92, 58, 32), width=max(2, int(round(2.2 * s))))
-            draw.rectangle((cx + f * 0.8 * s - 2.3 * s, by_b - 1.8 * s, cx + f * 0.8 * s + 2.3 * s, by_b + 1.8 * s), fill=(228, 178, 62), outline=_CHIBI_OUTLINE, width=1)
-        elif c_era == "Medieval & Renaissance":
-            # Colored tabard strip indicating job color
-            tw_t = torso_hw * 0.48
+            draw.line((cx - torso_hw + 1, by_b, cx + torso_hw - 1, by_b), fill=(92, 56, 28), width=max(2, int(round(2.4 * s))))
+            draw.rectangle((cx + f * 0.8 * s - 2.5 * s, by_b - 2.0 * s, cx + f * 0.8 * s + 2.5 * s, by_b + 2.0 * s), fill=(236, 184, 62), outline=_CHIBI_OUTLINE, width=1)
+        elif re_name == "Classical Age":
+            # Crisp white toga with bold gold diagonal shoulder sash & hem trim
+            sash_col = (212, 54, 48) if (rank in (1, 2) or cid % 3 == 0) else (238, 192, 58)
+            draw.line((cx - f * (torso_hw * 0.74), body_top + 1.2 * s, cx + f * (torso_hw * 0.70), body_bot - 2.0 * s), fill=sash_col, width=max(2, int(round(3.0 * s))))
+            draw.line((cx - torso_hw * 0.80, body_bot - 1.8 * s, cx + torso_hw * 0.80, body_bot - 1.8 * s), fill=GOLD_HIGHLIGHT, width=max(2, int(round(1.9 * s))))
+        elif re_name == "Medieval Age":
+            # Bright heraldic tabard strip + leather belt + tiny shield emblem dot
+            tw_t = torso_hw * 0.54
             draw.rectangle((cx - tw_t, body_top + 1.0 * s, cx + tw_t, body_bot - 1.0 * s), fill=w["color"], outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
-        elif c_era == "Industrial & Modern":
-            # Overall straps / coat collar + brass buttons
-            draw.line((cx - 3.0 * s, body_top + 1.0 * s, cx - 3.0 * s, body_bot - 2.0 * s), fill=w["color"], width=max(2, int(round(1.8 * s))))
-            draw.line((cx + 3.0 * s, body_top + 1.0 * s, cx + 3.0 * s, body_bot - 2.0 * s), fill=w["color"], width=max(2, int(round(1.8 * s))))
-            draw.ellipse((cx - 3.7 * s, body_top + 4.8 * s, cx - 2.1 * s, body_top + 6.4 * s), fill=GOLD_HIGHLIGHT)
-            draw.ellipse((cx + 2.1 * s, body_top + 4.8 * s, cx + 3.7 * s, body_top + 6.4 * s), fill=GOLD_HIGHLIGHT)
+            draw.line((cx - torso_hw + 1, body_bot - torso_h * 0.32, cx + torso_hw - 1, body_bot - torso_h * 0.32), fill=(62, 42, 26), width=max(2, int(round(1.8 * s))))
+            draw.ellipse((cx - 1.8 * s, body_top + 3.2 * s, cx + 1.8 * s, body_top + 6.8 * s), fill=GOLD_HIGHLIGHT)
+        elif re_name == "Renaissance":
+            # Rich velvet doublet with crisp white/gold ruffled collar & vertical gold piping
+            draw.line((cx, body_top + 2.2 * s, cx, body_bot - 1.2 * s), fill=GOLD_HIGHLIGHT, width=max(2, int(round(2.0 * s))))
+            draw.ellipse((cx - torso_hw * 0.78, body_top - 1.4 * s, cx + torso_hw * 0.78, body_top + 3.4 * s), fill=(252, 248, 238), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        elif re_name == "Industrial Age":
+            # Dark wool coat/overall straps + shiny brass buttons
+            draw.line((cx - 3.0 * s, body_top + 1.0 * s, cx - 3.0 * s, body_bot - 1.8 * s), fill=(118, 92, 62), width=max(2, int(round(2.0 * s))))
+            draw.line((cx + 3.0 * s, body_top + 1.0 * s, cx + 3.0 * s, body_bot - 1.8 * s), fill=(118, 92, 62), width=max(2, int(round(2.0 * s))))
+            draw.ellipse((cx - 3.8 * s, body_top + 4.4 * s, cx - 2.0 * s, body_top + 6.2 * s), fill=GOLD_HIGHLIGHT)
+            draw.ellipse((cx + 2.0 * s, body_top + 4.4 * s, cx + 3.8 * s, body_top + 6.2 * s), fill=GOLD_HIGHLIGHT)
+        elif re_name == "Modern Age":
+            if oidx % 4 == 3 or job in ("Scholar", "Merchant"):
+                # Crisp suit: white shirt V + bright tie
+                draw.polygon([(cx - 3.2 * s, body_top + 0.8 * s), (cx + 3.2 * s, body_top + 0.8 * s), (cx, body_top + 7.2 * s)], fill=(250, 250, 252))
+                draw.line((cx, body_top + 1.8 * s, cx, body_bot - 2.4 * s), fill=(224, 52, 58), width=max(2, int(round(1.9 * s))))
+            else:
+                # Bright hoodie: drawstrings + front kangaroo pocket
+                draw.line((cx - 2.0 * s, body_top + 1.4 * s, cx - 2.0 * s, body_top + 5.8 * s), fill=(250, 252, 255), width=max(1, int(round(1.4 * s))))
+                draw.line((cx + 2.0 * s, body_top + 1.4 * s, cx + 2.0 * s, body_top + 5.8 * s), fill=(250, 252, 255), width=max(1, int(round(1.4 * s))))
+                draw.rounded_rectangle((cx - torso_hw * 0.58, body_bot - 5.2 * s, cx + torso_hw * 0.58, body_bot - 1.4 * s), radius=max(1, int(1.8 * s)), fill=tuple(max(0, ch - 28) for ch in tunic), outline=_CHIBI_OUTLINE, width=1)
+        elif re_name == "Cyber Age":
+            neon_c = (244, 78, 228) if cid % 2 == 0 else (76, 242, 255)
+            draw.line((cx - torso_hw + 2, body_top + 2.4 * s, cx + torso_hw - 2, body_top + 2.4 * s), fill=neon_c, width=max(2, int(round(2.4 * s))))
+            draw.line((cx, body_top + 2.4 * s, cx, body_bot - 1.6 * s), fill=neon_c, width=max(2, int(round(1.9 * s))))
+        elif re_name == "Solarpunk Age":
+            # Crisp white & leaf-green botanical eco-tunic with leaf sash
+            eco_trim = (46, 158, 86) if oidx % 2 == 0 else (244, 250, 242)
+            draw.line((cx - f * (torso_hw * 0.65), body_top + 1.4 * s, cx + f * (torso_hw * 0.65), body_bot - 1.8 * s), fill=eco_trim, width=max(2, int(round(2.6 * s))))
+            draw.ellipse((cx - 2.2 * s, body_top + 4.4 * s, cx + 2.2 * s, body_top + 7.6 * s), fill=(252, 214, 76))
         else:
-            # Space Age sleek glowing jumpsuit stripe
-            draw.line((cx - torso_hw + 2, body_top + torso_h * 0.42, cx + torso_hw - 2, body_top + torso_h * 0.42), fill=(86, 238, 255), width=max(2, int(round(2.4 * s))))
+            # Space Age sleek glowing cyan/silver spacesuit chest band & collar ring
+            suit_neon = (78, 240, 255) if cid % 2 == 0 else (242, 92, 232)
+            draw.line((cx - torso_hw + 1, body_top + 1.6 * s, cx + torso_hw - 1, body_top + 1.6 * s), fill=(116, 134, 158), width=max(2, int(round(2.4 * s))))
+            draw.line((cx - torso_hw + 2, body_top + torso_h * 0.48, cx + torso_hw - 2, body_top + torso_h * 0.48), fill=suit_neon, width=max(2, int(round(2.4 * s))))
+            draw.ellipse((cx - 2.2 * s, body_top + torso_h * 0.48 - 2.0 * s, cx + 2.2 * s, body_top + torso_h * 0.48 + 2.0 * s), fill=(242, 254, 255))
 
     # 7. Oversized round chibi head (~50% of total height!)
     head_rx = 8.4 * s * wx_stretch
@@ -5025,52 +5920,125 @@ def _draw_chibi_citizen(
         ckx = cx + eye_shift + side * 4.5 * s
         draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, cheek_a))
 
-    # Space Age sleek visor stripe across the eyes
-    if c_era == "Space Age":
-        vx0 = cx + eye_shift - 6.0 * s
-        vx1 = cx + eye_shift + 6.0 * s
-        draw.rounded_rectangle((vx0, eye_y - 2.6 * s, vx1, eye_y + 2.2 * s), radius=max(1, int(2 * s)), fill=(78, 224, 248, 175), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
-        draw.line((vx0 + 1.6 * s, eye_y - 1.1 * s, vx0 + 4.4 * s, eye_y - 1.1 * s), fill=(255, 255, 255, 210), width=max(1, int(1.2 * s)))
+    # Glowing cyan/magenta visors for Cyber Age & Space Age (plus translucent Space Age helmet rim)
+    if re_name in ("Cyber Age", "Space Age"):
+        vx0 = cx + eye_shift - 6.2 * s
+        vx1 = cx + eye_shift + 6.2 * s
+        v_col = (244, 78, 228, 195) if (cid % 3 == 0) else (72, 236, 255, 200)
+        draw.rounded_rectangle((vx0, eye_y - 2.8 * s, vx1, eye_y + 2.3 * s), radius=max(1, int(2 * s)), fill=v_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        draw.line((vx0 + 1.5 * s, eye_y - 1.1 * s, vx0 + 4.8 * s, eye_y - 1.1 * s), fill=(255, 255, 255, 230), width=max(1, int(1.3 * s)))
+        if re_name == "Space Age":
+            draw.ellipse((cx - head_rx * 1.12, head_cy - head_ry * 1.12, cx + head_rx * 1.12, head_cy + head_ry * 1.06), outline=(186, 244, 255, 195), width=max(1, int(1.7 * s)))
 
     top_y = head_top
 
-    # Deterministic hair / head styles (4 silhouettes) or Medieval Guard helmet cap
-    if c_era == "Medieval & Renaissance" and job == "Guard" and rank != 1:
-        draw.pieslice((cx - head_rx * 1.04, head_cy - head_ry * 1.12, cx + head_rx * 1.04, head_cy + head_ry * 0.65), 185, 355, fill=(168, 178, 190), outline=_CHIBI_OUTLINE, width=ow)
-        draw.rectangle((cx + eye_shift - 1.1 * s, head_cy - 2.5 * s, cx + eye_shift + 1.1 * s, head_cy + 1.8 * s), fill=(152, 162, 174), outline=_CHIBI_OUTLINE, width=1)
-        top_y = head_cy - head_ry * 1.12
-    elif h_style == 0:
-        draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.08, cx + head_rx * 1.02, head_cy + head_ry * 0.55), 188, 352, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-        top_y = head_cy - head_ry * 1.08
-    elif h_style == 1:
-        draw.pieslice((cx - head_rx * 1.0, head_cy - head_ry * 1.02, cx + head_rx * 1.0, head_cy + head_ry * 0.45), 192, 348, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-        draw.polygon(
-            [
-                (cx - 5.2 * s, head_top + 2.2 * s),
-                (cx - 4.0 * s, head_top - 4.2 * s),
-                (cx - 1.0 * s, head_top + 0.5 * s),
-                (cx + 0.8 * s, head_top - 5.4 * s),
-                (cx + 3.2 * s, head_top + 0.6 * s),
-                (cx + 5.6 * s, head_top - 3.4 * s),
-                (cx + 5.5 * s, head_top + 2.6 * s),
-            ],
-            fill=h_col, outline=_CHIBI_OUTLINE, width=ow,
-        )
-        top_y = head_top - 5.4 * s
-    elif h_style == 2:
-        draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.05, cx + head_rx * 1.02, head_cy + head_ry * 0.48), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-        if cid % 2 == 0:
-            br = 3.7 * s
-            draw.ellipse((cx - br, head_top - br * 1.45, cx + br, head_top + br * 0.55), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-            top_y = head_top - br * 1.45
-        else:
-            top_y = head_cy - head_ry * 1.05
-    else:
+    # Base hair cap (drawn beneath headbands/wreaths/leaf headpieces)
+    def _draw_base_hair() -> float:
+        if h_style == 0:
+            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.08, cx + head_rx * 1.02, head_cy + head_ry * 0.55), 188, 352, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            return head_cy - head_ry * 1.08
+        if h_style == 1:
+            draw.pieslice((cx - head_rx * 1.0, head_cy - head_ry * 1.02, cx + head_rx * 1.0, head_cy + head_ry * 0.45), 192, 348, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            draw.polygon(
+                [
+                    (cx - 5.2 * s, head_top + 2.2 * s),
+                    (cx - 4.0 * s, head_top - 4.2 * s),
+                    (cx - 1.0 * s, head_top + 0.5 * s),
+                    (cx + 0.8 * s, head_top - 5.4 * s),
+                    (cx + 3.2 * s, head_top + 0.6 * s),
+                    (cx + 5.6 * s, head_top - 3.4 * s),
+                    (cx + 5.5 * s, head_top + 2.6 * s),
+                ],
+                fill=h_col, outline=_CHIBI_OUTLINE, width=ow,
+            )
+            return head_top - 5.4 * s
+        if h_style == 2:
+            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.05, cx + head_rx * 1.02, head_cy + head_ry * 0.48), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            if cid % 2 == 0:
+                br = 3.7 * s
+                draw.ellipse((cx - br, head_top - br * 1.45, cx + br, head_top + br * 0.55), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+                return head_top - br * 1.45
+            return head_cy - head_ry * 1.05
         draw.arc((cx - head_rx * 0.52, head_top + 1.5 * s, cx + head_rx * 0.25, head_top + 5.2 * s), 200, 315, fill=(255, 255, 255, 110), width=max(1, int(1.4 * s)))
         by_h = head_cy - 3.3 * s
         draw.line((cx - head_rx * 0.94, by_h, cx + head_rx * 0.94, by_h), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
         draw.line((cx - head_rx * 0.90, by_h, cx + head_rx * 0.90, by_h), fill=w["band_color"], width=max(2, int(round(2.0 * s))))
         draw.line((cx - f * head_rx * 0.92, by_h, cx - f * (head_rx + 3.6 * s), by_h + 2.8 * s), fill=w["band_color"], width=max(2, int(round(1.8 * s))))
+        return head_top
+
+    # Bold era-specific headgear silhouettes (keeping 2px #1E1B18 outline!)
+    if re_name == "Bronze Age":
+        top_y = _draw_base_hair()
+        by_b = head_cy - 3.2 * s
+        draw.line((cx - head_rx * 0.98, by_b, cx + head_rx * 0.98, by_b), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
+        draw.line((cx - head_rx * 0.94, by_b, cx + head_rx * 0.94, by_b), fill=(214, 146, 52), width=max(2, int(round(2.0 * s))))
+        draw.line((cx - f * head_rx * 0.94, by_b, cx - f * (head_rx + 3.8 * s), by_b + 3.2 * s), fill=(214, 146, 52), width=max(2, int(round(1.8 * s))))
+    elif re_name == "Classical Age":
+        top_y = _draw_base_hair()
+        wy_c = head_top + 2.2 * s
+        if cid % 2 == 0:
+            # Green laurel wreath
+            for lx_o in (-6.4, -3.8, -1.2, 1.4, 4.0, 6.4):
+                draw.ellipse((cx + lx_o * s - 2.0 * s, wy_c - 1.8 * s, cx + lx_o * s + 2.0 * s, wy_c + 1.5 * s), fill=(62, 168, 72), outline=_CHIBI_OUTLINE, width=1)
+        else:
+            # Gold circlet band
+            draw.line((cx - head_rx * 0.94, wy_c, cx + head_rx * 0.94, wy_c), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
+            draw.line((cx - head_rx * 0.90, wy_c, cx + head_rx * 0.90, wy_c), fill=GOLD_HIGHLIGHT, width=max(2, int(round(2.1 * s))))
+    elif re_name == "Medieval Age" and rank != 1:
+        if job == "Guard":
+            # Grey steel knight helmet with nose-guard & crest rivet
+            draw.pieslice((cx - head_rx * 1.08, head_cy - head_ry * 1.18, cx + head_rx * 1.08, head_cy + head_ry * 0.62), 182, 358, fill=(166, 178, 192), outline=_CHIBI_OUTLINE, width=ow)
+            draw.arc((cx - head_rx * 0.72, head_cy - head_ry * 0.96, cx + head_rx * 0.35, head_cy), 195, 295, fill=(236, 244, 252), width=max(1, int(1.6 * s)))
+            draw.rectangle((cx + eye_shift - 1.3 * s, head_cy - 2.6 * s, cx + eye_shift + 1.3 * s, head_cy + 2.2 * s), fill=(142, 154, 168), outline=_CHIBI_OUTLINE, width=1)
+            top_y = head_cy - head_ry * 1.18
+        else:
+            # Pointed medieval cloth hood (Builders/Farmers/Merchants)
+            hood_col = ((78, 128, 66), (168, 92, 48), (64, 102, 154), (146, 56, 58))[oidx % 4]
+            draw.pieslice((cx - head_rx * 1.08, head_cy - head_ry * 1.08, cx + head_rx * 1.08, head_cy + head_ry * 0.42), 184, 356, fill=hood_col, outline=_CHIBI_OUTLINE, width=ow)
+            draw.polygon([(cx - head_rx * 0.85, head_top + 2.4 * s), (cx - f * 4.5 * s, head_top - 7.0 * s), (cx + head_rx * 0.78, head_top + 2.2 * s)], fill=hood_col, outline=_CHIBI_OUTLINE, width=ow)
+            top_y = head_top - 7.0 * s
+    elif re_name == "Renaissance" and rank != 1:
+        # Puffy velvet feathered beret / cap
+        beret_col = ((156, 36, 62), (38, 62, 132), (32, 118, 82), (124, 48, 128))[oidx % 4]
+        draw.ellipse((cx - head_rx * 1.18, head_top - 4.2 * s, cx + head_rx * 1.18, head_top + 4.4 * s), fill=beret_col, outline=_CHIBI_OUTLINE, width=ow)
+        # Curving bright feather plume tucked into beret band
+        draw.polygon([(cx - f * 3.5 * s, head_top - 1.2 * s), (cx - f * 10.5 * s, head_top - 7.2 * s), (cx - f * 6.5 * s, head_top - 6.8 * s), (cx - f * 1.2 * s, head_top - 2.0 * s)], fill=(252, 236, 154), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        top_y = head_top - 7.2 * s
+    elif re_name == "Industrial Age" and rank != 1:
+        if job in ("Scholar", "Merchant") or (cid % 3 == 0):
+            # Distinct tall black Victorian top hat with crimson/gold ribbon band
+            draw.rectangle((cx - head_rx * 0.72, head_top - 9.4 * s, cx + head_rx * 0.72, head_top + 1.8 * s), fill=(28, 30, 36), outline=_CHIBI_OUTLINE, width=ow)
+            draw.rectangle((cx - head_rx * 0.68, head_top - 1.8 * s, cx + head_rx * 0.68, head_top + 0.8 * s), fill=(192, 52, 46))
+            draw.rounded_rectangle((cx - head_rx * 1.18, head_top + 0.2 * s, cx + head_rx * 1.18, head_top + 3.2 * s), radius=max(1, int(1.5 * s)), fill=(34, 36, 44), outline=_CHIBI_OUTLINE, width=ow)
+            top_y = head_top - 9.4 * s
+        else:
+            # Classic tweed worker flat cap
+            cap_col = (88, 78, 66) if cid % 2 == 0 else (68, 74, 84)
+            draw.ellipse((cx - head_rx * 1.06, head_top - 3.0 * s, cx + head_rx * 1.02, head_top + 3.6 * s), fill=cap_col, outline=_CHIBI_OUTLINE, width=ow)
+            draw.line((cx, head_top + 2.4 * s, cx + f * (head_rx * 1.28), head_top + 3.2 * s), fill=_CHIBI_OUTLINE, width=max(2, int(round(3.0 * s))))
+            top_y = head_top - 3.4 * s
+    elif re_name == "Modern Age" and rank != 1:
+        # Colorful baseball cap with forward visor brim
+        bcap = ((228, 56, 52), (42, 126, 228), (246, 194, 46), (52, 186, 98))[cid % 4]
+        draw.pieslice((cx - head_rx * 1.04, head_cy - head_ry * 1.12, cx + head_rx * 1.04, head_cy + head_ry * 0.44), 184, 356, fill=bcap, outline=_CHIBI_OUTLINE, width=ow)
+        draw.polygon([(cx + f * 2.0 * s, head_top + 2.2 * s), (cx + f * (head_rx * 1.38), head_top + 3.6 * s), (cx + f * (head_rx * 1.18), head_top + 5.2 * s), (cx + f * 1.0 * s, head_top + 4.0 * s)], fill=bcap, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        top_y = head_cy - head_ry * 1.12
+    elif re_name == "Solarpunk Age":
+        top_y = _draw_base_hair()
+        # Small vibrant green leaf / botanical headpiece sprouting on top
+        lx_s = cx + f * 1.5 * s
+        ly_s = head_top + 0.5 * s
+        draw.polygon([(lx_s, ly_s), (lx_s - 5.4 * s, ly_s - 5.8 * s), (lx_s - 0.8 * s, ly_s - 4.4 * s)], fill=(64, 198, 92), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        draw.polygon([(lx_s, ly_s), (lx_s + 5.8 * s, ly_s - 5.2 * s), (lx_s + 1.2 * s, ly_s - 3.8 * s)], fill=(112, 228, 118), outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        top_y = min(top_y, ly_s - 6.0 * s)
+    elif re_name == "Space Age" and rank != 1:
+        # Sleek white/cyan space helmet cap & tiny glowing antenna nib
+        draw.pieslice((cx - head_rx * 1.08, head_cy - head_ry * 1.14, cx + head_rx * 1.08, head_cy + head_ry * 0.35), 185, 355, fill=(238, 246, 255), outline=_CHIBI_OUTLINE, width=ow)
+        draw.line((cx - f * head_rx * 0.92, head_cy - 1.5 * s, cx - f * head_rx * 0.92, head_top - 4.5 * s), fill=(118, 138, 162), width=max(1, int(1.8 * s)))
+        draw.ellipse((cx - f * head_rx * 0.92 - 1.6 * s, head_top - 6.2 * s, cx - f * head_rx * 0.92 + 1.6 * s, head_top - 3.0 * s), fill=(78, 242, 255))
+        top_y = head_top - 5.8 * s
+    else:
+        top_y = _draw_base_hair()
 
     # 8. #1 Ranked Leader: gold headband on Days 1-2, full 5-feather Chief Headdress on Day 3+, or 3-point gold crown!
     if rank == 1:
@@ -5185,6 +6153,7 @@ def compute_steady_nameplate_y(
 ) -> float:
     """Returns a strictly steady (non-bouncing) Y-offset above ground `sy` for floating nameplates & bubbles."""
     c_era = _canonical_era(era)
+    re_name = str(era or "Cave Era").strip()
     base_scale = 1.12 if (is_veteran and (has_clothes or rank == 1)) else 1.0
     s = max(0.75, zoom) * base_scale * max(0.5, scale_mult)
     # Base rest head top (zero hop_y, zero squash/stretch wobble) plus constant max-hop clearance (3.8 * s).
@@ -5198,6 +6167,12 @@ def compute_steady_nameplate_y(
         top = min(top, head_top - 5.4 * s)
     elif hair_style == 2 and cid % 2 == 0:
         top = min(top, head_top - 5.4 * s)
+    if re_name == "Industrial Age":
+        top = min(top, head_top - 9.4 * s)
+    elif re_name in ("Medieval Age", "Renaissance"):
+        top = min(top, head_top - 7.2 * s)
+    elif re_name in ("Solarpunk Age", "Space Age"):
+        top = min(top, head_top - 6.0 * s)
     if rank == 1:
         if c_era == "Stone Age":
             top = min(top, head_top - (8.8 if has_clothes else 0.4) * s)
@@ -6350,49 +7325,118 @@ def _draw_finale_rocket(
     zoom: float,
     t_s: float,
 ) -> None:
-    """Draws the Day 49 Space Age rocket lifting off toward the next seasonal planet."""
-    launch_t = max(0.0, t_s - 2.0)
-    lift = (launch_t ** 2.15) * 14.5 * zoom
-    shake = math.sin(t_s * 55.0) * (3.2 * zoom if launch_t < 2.2 else 1.2 * zoom)
+    """Draws the prominent Day 70 multi-stage Space Age rocket liftoff beside the Original Cave."""
+    t_eff = max(0.0, float(t_s))
+    ignite_t = 0.85
+    liftoff_t = 1.85
+    launch_t = max(0.0, t_eff - liftoff_t)
+    lift = (launch_t ** 2.18) * 19.5 * zoom
+    if t_eff >= ignite_t and launch_t < 4.8:
+        rumble = 4.2 if launch_t < 1.6 else 1.8
+        shake = math.sin(t_eff * 62.0) * rumble * zoom
+    else:
+        shake = 0.0
     rx = sx + shake
     ry = sy - lift
 
-    # Launchpad blast ring on ground
-    pad_r = 46.0 * zoom
-    draw.ellipse((sx - pad_r, sy - pad_r * 0.48, sx + pad_r, sy + pad_r * 0.48), fill=(52, 62, 78, 225), outline=(92, 238, 255, 220), width=max(2, int(3 * zoom)))
-    draw.line((sx - 34 * zoom, sy - 6 * zoom, sx - 34 * zoom, sy - 98 * zoom), fill=(116, 128, 146, 235), width=max(2, int(4 * zoom)))
+    # Concrete & neon-lit orbital launchpad deck with flame deflector pit
+    pad_rx, pad_ry = 76.0 * zoom, 36.0 * zoom
+    draw.ellipse((sx - pad_rx - 4 * zoom, sy - pad_ry + 4 * zoom, sx + pad_rx + 4 * zoom, sy + pad_ry + 8 * zoom), fill=(8, 12, 22, 165))
+    draw.ellipse((sx - pad_rx, sy - pad_ry, sx + pad_rx, sy + pad_ry), fill=(46, 56, 74, 240), outline=(88, 240, 255, 240), width=max(2, int(3.2 * zoom)))
+    draw.ellipse((sx - pad_rx * 0.68, sy - pad_ry * 0.66, sx + pad_rx * 0.68, sy + pad_ry * 0.66), fill=(28, 34, 46, 245), outline=(255, 196, 72, 210), width=max(1, int(2.0 * zoom)))
 
-    # Billowing exhaust cloud at pad while ascending
-    if t_s >= 1.2 and launch_t < 11.0:
-        smoke_fade = _clamp(1.0 - max(0.0, launch_t - 6.0) / 5.0, 0.0, 1.0)
-        for k in range(7):
-            ang = k * 0.9 + t_s * 1.4
-            dist = (14.0 + min(launch_t, 3.5) * 18.0) * zoom * (0.65 + 0.35 * math.sin(ang * 2.0))
-            cx_s = sx + math.cos(ang) * dist
-            cy_s = sy + math.sin(ang) * dist * 0.42
-            sr = (14.0 + (k % 3) * 7.0 + min(launch_t, 2.5) * 6.0) * zoom
-            draw.ellipse((cx_s - sr, cy_s - sr * 0.72, cx_s + sr, cy_s + sr * 0.72), fill=(232, 236, 244, int(145 * smoke_fade)))
+    # Tall truss gantry tower on left of pad with retracting umbilical arm
+    gx0 = sx - 52.0 * zoom
+    gx1 = sx - 38.0 * zoom
+    gtop = sy - 134.0 * zoom
+    draw.rectangle((gx0, gtop, gx1, sy - 4 * zoom), fill=(86, 98, 118, 235), outline=_CHIBI_OUTLINE, width=max(1, int(1.6 * zoom)))
+    for step_y in range(1, 6):
+        y_a = sy - 4 * zoom - (step_y - 1) * 26.0 * zoom
+        y_b = sy - 4 * zoom - step_y * 26.0 * zoom
+        draw.line((gx0, y_a, gx1, y_b), fill=(196, 212, 230, 220), width=max(1, int(1.4 * zoom)))
+        draw.line((gx1, y_a, gx0, y_b), fill=(196, 212, 230, 220), width=max(1, int(1.4 * zoom)))
+    retract = _clamp((t_eff - ignite_t) / 0.9, 0.0, 1.0)
+    arm_len = (34.0 * (1.0 - 0.65 * retract)) * zoom
+    draw.line((gx1, sy - 86.0 * zoom, gx1 + arm_len, sy - 86.0 * zoom - retract * 18.0 * zoom), fill=(228, 86, 62, 240), width=max(2, int(3.0 * zoom)))
+    # Top red beacon light on gantry tower
+    b_pulse = 0.55 + 0.45 * math.sin(t_eff * 9.0)
+    draw.ellipse((gx0 + 3 * zoom, gtop - 8 * zoom, gx1 - 3 * zoom, gtop), fill=(255, 68, 68, int(165 + 90 * b_pulse)))
 
-    if ry < -260:
+    # Venting cryogenic white steam before ignition
+    if t_eff < liftoff_t + 0.8:
+        v_fade = _clamp(1.0 - max(0.0, t_eff - liftoff_t) / 0.8, 0.0, 1.0)
+        for vi in range(4):
+            vu = (t_eff * 0.75 + vi * 0.25) % 1.0
+            vx = sx + (18.0 + vu * 34.0) * zoom
+            vy = sy - (62.0 + vu * 18.0) * zoom
+            vr = (4.5 + vu * 9.5) * zoom
+            draw.ellipse((vx - vr, vy - vr * 0.7, vx + vr, vy + vr * 0.7), fill=(236, 246, 255, int(118 * (1.0 - vu) * v_fade)))
+
+    # Intense ignition flash glow + expanding white/orange exhaust smoke clouds across launchpad!
+    if t_eff >= ignite_t and launch_t < 11.5:
+        ramp = _clamp((t_eff - ignite_t) / 0.85, 0.0, 1.0)
+        smoke_fade = ramp * _clamp(1.0 - max(0.0, launch_t - 5.5) / 6.0, 0.0, 1.0)
+        ign_alpha = int(205 * ramp * _clamp(1.0 - launch_t / 4.2, 0.25, 1.0))
+        _draw_radial_glow(draw, sx, sy + 2 * zoom, (78.0 + ramp * 58.0) * zoom, (255, 142, 36), ign_alpha)
+        for k in range(12):
+            ang = k * (math.pi / 6.0) + t_eff * 0.75
+            spread = (18.0 + ramp * 22.0 + min(launch_t, 4.2) * 28.0) * zoom * (0.62 + 0.38 * math.sin(ang * 2.3 + k))
+            cx_s = sx + math.cos(ang) * spread
+            cy_s = sy + math.sin(ang) * spread * 0.44 - min(launch_t, 2.0) * 4.0 * zoom
+            sr = (14.0 + (k % 3) * 8.0 + min(launch_t, 3.0) * 10.0) * zoom
+            # Inner clouds tinted warm fiery orange by nozzle light; outer billows dense luminous white!
+            is_orange_lit = (k % 3 == 0) and (launch_t < 4.0)
+            col_s = (255, 184, 108, int(175 * smoke_fade)) if is_orange_lit else (240, 244, 252, int(185 * smoke_fade))
+            draw.ellipse((cx_s - sr, cy_s - sr * 0.70, cx_s + sr, cy_s + sr * 0.70), fill=col_s)
+
+    if ry < -340:
         return
 
-    # Exhaust flame plume
-    if t_s >= 1.0:
-        flk = 1.0 + 0.24 * math.sin(t_s * 34.0)
-        plen = (42.0 + min(launch_t, 4.0) * 18.0) * zoom * flk
-        _draw_radial_glow(draw, rx, ry + 18 * zoom, 52.0 * zoom * flk, (255, 148, 42), 165)
-        draw.polygon([(rx - 14 * zoom, ry), (rx, ry + plen), (rx + 14 * zoom, ry)], fill=(255, 118, 28, 245))
-        draw.polygon([(rx - 8 * zoom, ry), (rx, ry + plen * 0.65), (rx + 8 * zoom, ry)], fill=(255, 242, 152, 250))
+    # Layered accelerating exhaust flame plume (core engine + twin side SRB plumes)
+    if t_eff >= ignite_t:
+        ramp_p = _clamp((t_eff - ignite_t) / 0.70, 0.25, 1.0)
+        flk = 1.0 + 0.22 * math.sin(t_eff * 42.0)
+        plen = (52.0 + min(launch_t, 4.5) * 36.0) * zoom * flk * ramp_p
+        _draw_radial_glow(draw, rx, ry + 26 * zoom, (68.0 + min(launch_t, 3.0) * 18.0) * zoom * flk, (255, 138, 32), int(195 * ramp_p))
+        for side_srb in (-1.0, 1.0):
+            bx_n = rx + side_srb * 23.0 * zoom
+            spl = plen * 0.68
+            draw.polygon([(bx_n - 8 * zoom, ry + 2 * zoom), (bx_n, ry + spl), (bx_n + 8 * zoom, ry + 2 * zoom)], fill=(255, 108, 22, 238))
+            draw.polygon([(bx_n - 4.5 * zoom, ry + 2 * zoom), (bx_n, ry + spl * 0.62), (bx_n + 4.5 * zoom, ry + 2 * zoom)], fill=(255, 242, 168, 248))
+        draw.polygon([(rx - 18 * zoom, ry), (rx, ry + plen * 1.18), (rx + 18 * zoom, ry)], fill=(255, 92, 18, 242))
+        draw.polygon([(rx - 13 * zoom, ry), (rx, ry + plen * 0.92), (rx + 13 * zoom, ry)], fill=(255, 168, 38, 248))
+        draw.polygon([(rx - 7.5 * zoom, ry), (rx, ry + plen * 0.62), (rx + 7.5 * zoom, ry)], fill=(255, 252, 224, 255))
 
-    # Multi-stage metallic rocket fuselage, fins, porthole, and nose cone
-    bw = 16.0 * zoom
-    bh = 82.0 * zoom
-    draw.polygon([(rx - bw, ry - 4 * zoom), (rx - bw * 1.9, ry + 12 * zoom), (rx - bw, ry - 26 * zoom)], fill=(224, 62, 54), outline=_CHIBI_OUTLINE, width=2)
-    draw.polygon([(rx + bw, ry - 4 * zoom), (rx + bw * 1.9, ry + 12 * zoom), (rx + bw, ry - 26 * zoom)], fill=(178, 44, 38), outline=_CHIBI_OUTLINE, width=2)
-    draw.rounded_rectangle((rx - bw, ry - bh, rx + bw, ry), radius=max(3, int(6 * zoom)), fill=(238, 244, 252), outline=_CHIBI_OUTLINE, width=2)
-    draw.rectangle((rx, ry - bh, rx + bw, ry), fill=(196, 208, 224))
-    draw.polygon([(rx - bw, ry - bh + 4 * zoom), (rx, ry - bh - 34 * zoom), (rx + bw, ry - bh + 4 * zoom)], fill=(228, 66, 56), outline=_CHIBI_OUTLINE, width=2)
-    draw.ellipse((rx - 7 * zoom, ry - bh * 0.66 - 7 * zoom, rx + 7 * zoom, ry - bh * 0.66 + 7 * zoom), fill=(86, 232, 255), outline=_CHIBI_OUTLINE, width=2)
+    # Multi-stage metallic Space Age rocket fuselage, twin side SRB boosters, stage rings, porthole & fairing
+    bw = 18.0 * zoom
+    bh = 104.0 * zoom
+    ow = max(2, int(round(2.0 * min(1.5, zoom))))
+    # Twin side solid rocket boosters (SRBs)
+    for side_srb in (-1.0, 1.0):
+        bx_c = rx + side_srb * (bw + 7.5 * zoom)
+        srb_w = 7.5 * zoom
+        srb_h = 62.0 * zoom
+        fill_srb = (232, 238, 248) if side_srb < 0 else (196, 208, 224)
+        draw.rounded_rectangle((bx_c - srb_w, ry - srb_h, bx_c + srb_w, ry + 2 * zoom), radius=max(2, int(3 * zoom)), fill=fill_srb, outline=_CHIBI_OUTLINE, width=ow)
+        draw.polygon([(bx_c - srb_w, ry - srb_h + 2 * zoom), (bx_c, ry - srb_h - 17 * zoom), (bx_c + srb_w, ry - srb_h + 2 * zoom)], fill=(228, 72, 54), outline=_CHIBI_OUTLINE, width=ow)
+        draw.rectangle((bx_c - srb_w + 1, ry - 18 * zoom, bx_c + srb_w - 1, ry - 11 * zoom), fill=(48, 56, 72))
+    # Swept crimson/gold aero tail fins
+    draw.polygon([(rx - bw, ry - 4 * zoom), (rx - bw * 2.25, ry + 14 * zoom), (rx - bw, ry - 30 * zoom)], fill=(224, 58, 48), outline=_CHIBI_OUTLINE, width=ow)
+    draw.polygon([(rx + bw, ry - 4 * zoom), (rx + bw * 2.25, ry + 14 * zoom), (rx + bw, ry - 30 * zoom)], fill=(176, 42, 36), outline=_CHIBI_OUTLINE, width=ow)
+    # Main core stage body + shaded right half + glossy left highlight
+    draw.rounded_rectangle((rx - bw, ry - bh, rx + bw, ry), radius=max(3, int(6 * zoom)), fill=(242, 248, 255), outline=_CHIBI_OUTLINE, width=ow)
+    draw.rectangle((rx, ry - bh + 2 * zoom, rx + bw - 1, ry - 1), fill=(196, 210, 228))
+    draw.rectangle((rx - bw + 3 * zoom, ry - bh + 6 * zoom, rx - bw + 7 * zoom, ry - 6 * zoom), fill=(255, 255, 255, 195))
+    # Stage interstage dark bands & glowing cyan telemetry stripe
+    for band_y, band_col in ((0.28, (36, 44, 60)), (0.56, (36, 44, 60)), (0.60, (78, 240, 255))):
+        by_s = ry - bh * band_y
+        draw.rectangle((rx - bw + 1, by_s - 3.5 * zoom, rx + bw - 1, by_s + 3.5 * zoom), fill=band_col)
+    # Pointed nose fairing + glowing gold/cyan tip spire
+    draw.polygon([(rx - bw, ry - bh + 4 * zoom), (rx, ry - bh - 40 * zoom), (rx + bw, ry - bh + 4 * zoom)], fill=(230, 64, 52), outline=_CHIBI_OUTLINE, width=ow)
+    draw.line((rx, ry - bh - 40 * zoom, rx, ry - bh - 54 * zoom), fill=(255, 224, 96), width=max(2, int(2.4 * zoom)))
+    # Glowing cyan crew capsule porthole window
+    draw.ellipse((rx - 8.5 * zoom, ry - bh * 0.76 - 8.5 * zoom, rx + 8.5 * zoom, ry - bh * 0.76 + 8.5 * zoom), fill=(76, 236, 255), outline=_CHIBI_OUTLINE, width=ow)
+    draw.ellipse((rx - 4.8 * zoom, ry - bh * 0.76 - 5.2 * zoom, rx - 1.2 * zoom, ry - bh * 0.76 - 1.6 * zoom), fill=(242, 254, 255))
 
 
 def _draw_lunar_rocket_stage(
@@ -7246,6 +8290,13 @@ def render_episode(
         }
         for w in raw_wps
     ]
+    waypoints = align_waypoints_to_speech(
+        waypoints,
+        list(plan.get("entity_targets") or []),
+        word_events,
+        total_dur,
+    )
+    denied_gags = _find_denied_gag_events(word_events, script)
     chunks = build_caption_chunks(word_events, raw_script=script, max_words=3, max_chars=19)
 
     # Generate seamless 35-second procedural era music bed & mix with voice + warm SFX.
@@ -7279,6 +8330,7 @@ def render_episode(
     t_spawn_beat = beat_starts.get("spawn", total_dur * 0.16)
     t_up_beat = beat_starts.get("upgrade", total_dur * 0.33)
     t_roadmap_start = beat_starts.get("roadmap", total_dur * 0.50) + 0.35
+    t_cta_beat = beat_starts.get("cta", max(0.0, total_dur - 5.2))
     spawn_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "spawn"), -1)
     up_focus_id = next((int(w.get("focus_id", -1)) for w in waypoints if w.get("beat") == "upgrade"), -1)
     all_focus_ids = {int(w.get("focus_id", -1)) for w in waypoints if int(w.get("focus_id", -1)) >= 0}
@@ -7688,10 +8740,14 @@ def render_episode(
                 amp = 4.5 * (1.0 - t_s / 2.6)
                 cam_x += amp * math.sin(t_s * 38.0)
                 cam_y += amp * math.cos(t_s * 33.0)
-            elif is_finale and 1.8 <= t_s <= 6.2:
-                amp = 5.5 * (1.0 - (t_s - 1.8) / 4.4)
+            elif is_finale and 1.4 <= t_s <= 6.2:
+                amp = 5.5 * (1.0 - (t_s - 1.4) / 4.8)
                 cam_x += amp * math.sin(t_s * 49.0)
                 cam_y += amp * math.cos(t_s * 41.0)
+            elif is_finale and (t_cta_beat + 0.4) <= t_s <= (t_cta_beat + 4.4):
+                amp = 4.8 * (1.0 - (t_s - (t_cta_beat + 0.4)) / 4.0)
+                cam_x += amp * math.sin(t_s * 51.0)
+                cam_y += amp * math.cos(t_s * 43.0)
 
             vw = OUT_W / zoom
             vh = OUT_H / zoom
@@ -7764,6 +8820,35 @@ def render_episode(
                     scaled_br = bridge_sprite.resize((bw_s, bh_s), Image.Resampling.BICUBIC)
                     frame.paste(scaled_br, (int(round(br_sx - bw_s * 0.5)), int(round(br_sy - bh_s * 0.5))), scaled_br)
 
+            # 1b-waterfront. 2-3 stationary chibi fishers with looping water ripples + Industrial moored steamboat smoke.
+            if season_name == "Earth":
+                _draw_waterfront_fishers(
+                    draw, to_screen, zoom, t_s, era, meander,
+                    is_frozen=bool(rprof["is_frozen"]),
+                    is_empty_launch=is_empty_launch,
+                )
+                if era == "Industrial Age" and has_huts and not rprof["is_frozen"]:
+                    sb_x = PLAZA_X - 195.0 + 26.0
+                    sb_y = river_center_y(PLAZA_X - 195.0, meander=meander) - 36.0
+                    if x0 - 90 <= sb_x <= x1 + 90 and y0 - 90 <= sb_y <= y1 + 90:
+                        ssx, ssy = to_screen(sb_x, sb_y)
+                        for p_i in range(4):
+                            pu = (t_s * 0.62 + p_i * 0.25) % 1.0
+                            px_s = ssx + pu * 18.0 * zoom + math.sin(t_s * 2.5 + p_i) * 3.0 * zoom
+                            py_s = ssy - pu * 36.0 * zoom
+                            pr_s = (3.5 + pu * 7.5) * zoom
+                            draw.ellipse((px_s - pr_s, py_s - pr_s * 0.8, px_s + pr_s, py_s + pr_s * 0.8), fill=(192, 190, 186, int(148 * (1.0 - pu))))
+
+            # 1b-traffic. 4-6 lightweight era-evolving moving vehicles along cardinal avenues (strictly under nameplates!).
+            if season_name == "Earth":
+                _draw_era_road_traffic(
+                    draw, to_screen, zoom, t_s, era,
+                    has_wheel=has_wheel,
+                    has_huts=has_huts,
+                    is_empty_launch=is_empty_launch,
+                    has_battle=(battle is not None),
+                )
+
             # 1c. Empty Day 1 launch mode: pulsing golden beacon marker right at cave entrance!
             if is_empty_launch and x0 - 160 <= CAVE_X <= x1 + 160 and y0 - 160 <= CAVE_Y + 92 <= y1 + 160:
                 msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
@@ -7780,6 +8865,32 @@ def render_episode(
                 ay = msy - (28.0 + 9.0 * pulse) * zoom
                 aw = 13.0 * zoom
                 draw.polygon([(msx, ay + 14 * zoom), (msx - aw, ay - 6 * zoom), (msx, ay), (msx + aw, ay - 6 * zoom)], fill=GOLD_HIGHLIGHT, outline=_CHIBI_OUTLINE, width=2)
+
+            # 1d. Evolving Original Cave Museum dynamic accents (Bronze/Classical torch braziers & Holo Dome light motes!).
+            if season_name == "Earth" and x0 - 180 <= CAVE_X <= x1 + 180 and y0 - 180 <= CAVE_Y <= y1 + 180:
+                if era in ("Bronze Age", "Classical Age"):
+                    for side_b in (-1.0, 1.0):
+                        bsx, bsy = to_screen(CAVE_X + side_b * 82.0, CAVE_Y + 12.0)
+                        flk_b = 1.0 + 0.16 * math.sin(t_s * 12.0 + side_b)
+                        _draw_radial_glow(draw, bsx, bsy, 22.0 * zoom * flk_b, (255, 164, 48), 115)
+                        fr_b = 4.2 * zoom * flk_b
+                        draw.polygon([(bsx - fr_b, bsy + 2 * zoom), (bsx, bsy - fr_b * 2.1), (bsx + fr_b, bsy + 2 * zoom)], fill=(255, 224, 96, 240))
+                elif era in ("Cyber Age", "Solarpunk Age", "Space Age"):
+                    csx_d, csy_d = to_screen(CAVE_X, CAVE_Y - 12.0)
+                    hp = 0.55 + 0.45 * math.sin(t_s * 3.4)
+                    ring_col = (108, 250, 218) if era == "Solarpunk Age" else (78, 242, 255)
+                    _draw_radial_glow(draw, csx_d, csy_d - 16 * zoom, 118.0 * zoom, ring_col, int(42 + 28 * hp))
+                    draw.ellipse((csx_d - 134 * zoom, csy_d - 22 * zoom, csx_d + 134 * zoom, csy_d + 78 * zoom), outline=(*ring_col, int(115 + 95 * hp)), width=max(2, int(2.6 * zoom)))
+                    # 10 floating translucent holographic preservation dome light particles
+                    for h_i in range(10):
+                        hu = (t_s * (0.28 + (h_i % 3) * 0.08) + h_i * 0.10) % 1.0
+                        ang_h = h_i * 0.628 + t_s * 0.55
+                        hx_p = csx_d + math.cos(ang_h) * (96.0 - hu * 32.0) * zoom
+                        hy_p = csy_d + 36.0 * zoom - hu * 145.0 * zoom
+                        hr_p = max(1.5, (2.6 + (h_i % 2) * 1.2) * zoom)
+                        ha_p = int(215 * math.sin(hu * math.pi))
+                        draw.ellipse((hx_p - hr_p * 2.2, hy_p - hr_p * 2.2, hx_p + hr_p * 2.2, hy_p + hr_p * 2.2), fill=(*ring_col, int(ha_p * 0.35)))
+                        draw.ellipse((hx_p - hr_p, hy_p - hr_p, hx_p + hr_p, hy_p + hr_p), fill=(224, 255, 255, ha_p))
 
             # 2. Frostpunk glowing orange central Heat Generator core pulse.
             if season_name == "Frostpunk Ice Age" and x0 - 160 <= CAVE_X <= x1 + 160 and y0 - 160 <= CAVE_Y <= y1 + 160:
@@ -7857,12 +8968,13 @@ def render_episode(
                 if x0 - 240 <= PLAZA_X <= x1 + 240 and y0 - 160 <= PLAZA_Y + 260.0 <= y1 + 160:
                     _draw_faction_battle_scene(draw, to_screen, zoom, battle, t_s=t_s, font_pill=fonts["plot_label"])
 
-            # 4c. Final-week staged Lunar launchpad/gantry/rocket assembly -> Day 70 Blast Off!
+            # 4c. Final-week staged Lunar launchpad/gantry/rocket assembly -> Day 70 Blast Off! (>=220px clear of Cave!)
             if day >= season_len - 6:
-                r_wx, r_wy = PLAZA_X + 185.0, PLAZA_Y - 115.0
-                if x0 - 180 <= r_wx <= x1 + 180:
+                r_wx, r_wy = PLAZA_X + 265.0, PLAZA_Y - 95.0
+                if x0 - 220 <= r_wx <= x1 + 220:
                     rsx, rsy = to_screen(r_wx, r_wy)
-                    _draw_lunar_rocket_stage(draw, rsx, rsy, zoom, day=day, season_length=season_len, t_s=t_s)
+                    rocket_t = (t_s - t_cta_beat + 1.0) if (is_finale and t_s >= t_cta_beat - 0.15) else t_s
+                    _draw_lunar_rocket_stage(draw, rsx, rsy, zoom, day=day, season_length=season_len, t_s=rocket_t)
 
             # 5. Unified 2.5D Y-sorted pass: dynamic buildings + foreground occluding houses/trees + citizens + wildlife + tamed dog!
             wp_idx = next((i for i, item in enumerate(waypoints) if item is wp), 0)
@@ -8098,7 +9210,8 @@ def render_episode(
                     steady_scale_mult=steady_mult,
                 )
 
-                if 365 < sy < 1235 and 55 < sx < OUT_W - 55:
+                in_cave_exclusion = (season_name == "Earth") and (math.hypot(wx - CAVE_X, wy - CAVE_Y) < 115.0)
+                if (not in_cave_exclusion) and 365 < sy < 1235 and 55 < sx < OUT_W - 55:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
                     is_vip = is_active_spotlight or (cid == active_focus_id) or (cid in active_frozen_ids) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
                     if is_vip or (zoom >= 1.25 and dist_center < 440):
@@ -8136,9 +9249,17 @@ def render_episode(
                         b_prio = dist_center - (220.0 if is_vip else 0.0)
                         bubble_candidates.append((b_prio, sx, steady_top_y, b_icon, b_pop, zoom))
 
-            # 5b. Subtle cool twilight lighting before fire is discovered (Day 1 snow wash is applied in step 7).
-            if (not has_fire) and season_name == "Earth" and day > 1:
-                draw.rectangle((0, 0, OUT_W, OUT_H), fill=(14, 24, 52, 56))
+            # 5b. Light dynamic atmospheric tint (main ~10% Industrial sepia & ~22% Space indigo washes live in
+            # _apply_cinematic_grade BEFORE emissive bloom so dynamic rocket flames, hover-pods & holo dome glow brightly!).
+            if season_name == "Earth":
+                if (not has_fire) and day == 1:
+                    draw.rectangle((0, 0, OUT_W, OUT_H), fill=(18, 34, 74, 18))
+                elif (not has_fire) and day > 1:
+                    draw.rectangle((0, 0, OUT_W, OUT_H), fill=(14, 24, 52, 56))
+                elif era == "Space Age":
+                    draw.rectangle((0, 0, OUT_W, OUT_H), fill=(12, 16, 48, 12))
+
+            roadmap_visible_now = is_empty_launch and bool(roadmap_teaser) and (t_roadmap_start <= t_s <= t_roadmap_start + 2.2)
 
             # Evaluate mini RPG Shoutout Card visibility (delays past t > 1.65s on Beat 1 if Day 1 PiP is active).
             wp_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
@@ -8162,6 +9283,9 @@ def render_episode(
             # Reserve upper-left zone while the 1.5s 240x240 `DAY 1` flashback PiP is visible on Day 4+.
             if day1_pip_img is not None and 0.0 <= t_s <= 1.50:
                 placed_boxes.append((34.0, 352.0, 298.0, 616.0))
+            # Reserve upper-right zone occupied by Milo's narrator medallion & pill so labels never clip behind him.
+            if mascot_pack is not None:
+                placed_boxes.append((float(OUT_W - 190), 348.0, float(OUT_W - 14), 532.0))
             # Reserve upper-left zone while the mini RPG Shoutout Card is visible so labels/bubbles never clip behind it.
             if card_walker is not None:
                 placed_boxes.append((
@@ -8171,17 +9295,10 @@ def render_episode(
                     float(SHOUTOUT_CARD_Y + SHOUTOUT_CARD_H + 10),
                 ))
 
-            for prio, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
-                if cid == active_focus_id:
-                    _draw_pill_label(
-                        draw, sx, sy_top, lbl, fonts["tag"],
-                        fill_bg=(16, 20, 28, 228), border_col=(*GOLD_HIGHLIGHT, 245),
-                        text_col=(255, 248, 220), placed_boxes=placed_boxes, pad_x=14.0, pad_y=6.0,
-                        badge_text=og_badge, badge_col=GOLD_HIGHLIGHT,
-                    )
-
             # Prioritize the permanent `THE ORIGINAL CAVE` monument plaque (Day 7+) / bare cave label (Days 1-6)
-            # BEFORE all other monuments so it is ALWAYS visible and never suppressed by collision avoidance.
+            # BEFORE all citizen tags so it is ALWAYS visible and never suppressed by collision avoidance.
+            cave_sx_scr, cave_sy_scr = to_screen(CAVE_X, CAVE_Y)
+            cave_excl_r_scr = 115.0 * min(1.15, max(0.75, zoom))
             if not has_orig_cave_monument and x0 - 40 <= CAVE_X <= x1 + 40 and y0 - 40 <= CAVE_Y <= y1 + 40:
                 csx, csy = to_screen(CAVE_X, CAVE_Y - 114.0)
                 if 366 < csy < 1180:
@@ -8190,7 +9307,7 @@ def render_episode(
                         fill_bg=(24, 20, 16, 212), border_col=(*pal["accent"], 220),
                         text_col=(255, 240, 186), placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
                     )
-            if is_empty_launch and x0 - 120 <= CAVE_X <= x1 + 120 and y0 - 120 <= CAVE_Y + 92 <= y1 + 120:
+            if is_empty_launch and (not roadmap_visible_now) and x0 - 120 <= CAVE_X <= x1 + 120 and y0 - 120 <= CAVE_Y + 92 <= y1 + 120:
                 msx, msy = to_screen(CAVE_X, CAVE_Y + 92.0)
                 if 366 < msy < 1180:
                     _draw_pill_label(
@@ -8206,16 +9323,30 @@ def render_episode(
                 mx, my = _resolve_monument_pos(m)
                 is_cave_mon = str(m.get("kind")) == "original_cave"
                 if x0 - 40 <= mx <= x1 + 40 and y0 - 40 <= my <= y1 + 40:
-                    y_off = -118.0 if is_cave_mon else 46.0
+                    y_off = -126.0 if (is_cave_mon and era in ("Industrial Age", "Modern Age", "Cyber Age", "Solarpunk Age", "Space Age")) else (-118.0 if is_cave_mon else 46.0)
                     sx, sy = to_screen(mx, my + y_off)
                     if 360 < sy < 1235:
+                        m_lbl = str(m.get("name") or "").upper()
+                        if is_cave_mon and season_name == "Earth" and era in ("Industrial Age", "Modern Age"):
+                            m_lbl = "ORIGIN MUSEUM  •  THE ORIGINAL CAVE"
                         _draw_pill_label(
-                            draw, sx, sy + (0.0 if is_cave_mon else 28.0), str(m.get("name") or "").upper(), fonts["mon_label"],
+                            draw, sx, sy + (0.0 if is_cave_mon else 28.0), m_lbl, fonts["mon_label"],
                             fill_bg=(26, 20, 14, 232) if is_cave_mon else (26, 20, 14, 220),
                             border_col=(*GOLD_HIGHLIGHT, 250) if is_cave_mon else (*pal["accent"], 235),
                             text_col=GOLD_HIGHLIGHT if is_cave_mon else (255, 238, 178),
                             placed_boxes=placed_boxes, pad_x=14.0, pad_y=5.0,
                         )
+
+            for prio, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
+                if cid == active_focus_id:
+                    if season_name == "Earth" and math.hypot(sx - cave_sx_scr, sy_top - cave_sy_scr) < cave_excl_r_scr * 0.82:
+                        continue
+                    _draw_pill_label(
+                        draw, sx, sy_top, lbl, fonts["tag"],
+                        fill_bg=(16, 20, 28, 228), border_col=(*GOLD_HIGHLIGHT, 245),
+                        text_col=(255, 248, 220), placed_boxes=placed_boxes, pad_x=14.0, pad_y=6.0,
+                        badge_text=og_badge, badge_col=GOLD_HIGHLIGHT,
+                    )
 
             for d in districts:
                 dx_w, dy_w = float(d["x"]), float(d["y"])
@@ -8229,11 +9360,14 @@ def render_episode(
                         )
 
             # Cap floating citizen nameplates to top 4 spotlighted/nearest on Day 4+ (max 5 on Days 1-3) for crispness.
+            # Enforce strict 115px radius no-label exclusion zone around the Original Cave entrance `(1200, 1075)`.
             max_floating_tags = 4 if has_huts else 5
             tag_candidates.sort(key=lambda item: item[0])
             drawn_citizens = 1 if active_focus_id >= 0 and any(c[6] == active_focus_id for c in tag_candidates) else 0
             for _, sx, sy_top, lbl, og_badge, is_vip, cid in tag_candidates:
                 if cid == active_focus_id or drawn_citizens >= max_floating_tags:
+                    continue
+                if season_name == "Earth" and math.hypot(sx - cave_sx_scr, sy_top - cave_sy_scr) < cave_excl_r_scr:
                     continue
                 ok = _draw_pill_label(
                     draw, sx, sy_top, lbl, fonts["tag"],
@@ -8380,11 +9514,11 @@ def render_episode(
                     has_fire=has_fire,
                 )
             draw_ui = ImageDraw.Draw(frame, "RGBA")
-            if is_empty_launch and roadmap_teaser and (t_roadmap_start <= t_s <= t_roadmap_start + 2.2):
-                # 2.2-second high-retention Week 1 unlock roadmap flash banner!
+            if roadmap_visible_now:
+                # 2.2-second high-retention Week 1 unlock roadmap flash banner (shifted +40px down for zero overlap!).
                 dt_r = t_s - t_roadmap_start
                 fade_r = _clamp(min(dt_r / 0.18, (2.2 - dt_r) / 0.25), 0.0, 1.0)
-                by0, by1 = 1045, 1188
+                by0, by1 = 1085, 1228
                 draw_ui.rounded_rectangle(
                     (46, by0, OUT_W - 46, by1),
                     radius=22,
@@ -8430,6 +9564,8 @@ def render_episode(
                     fonts,
                     narrator_name=narrator_name,
                 )
+            if denied_gags:
+                _draw_denied_gag_overlay(frame, draw_ui, t_s, denied_gags, fonts)
             _draw_captions(draw_ui, t_s, chunks, fonts, mascot_active=(mascot_pack is not None))
 
             proc.stdin.write(frame.tobytes())

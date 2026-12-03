@@ -1453,6 +1453,83 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(render_video._resolve_mascot_state(4.0, 10.0, we, cues), ("idle", "idle", False))
         self.assertEqual(render_video._resolve_mascot_state(7.5, 10.0, we, cues)[0], "smug")
 
+    def test_ocean_archipelago_polish_and_camera_sync(self):
+        import math
+        import render_video
+
+        # 1. Phonetic TTS sanitizer maps tricky terms while preserving Solarpunk in captions.
+        spoken = render_video.sanitize_tts_phonetics("Solarpunk arcologies across 10 epic eras!")
+        self.assertIn("Solar Punk", spoken)
+        self.assertIn("eco towers", spoken)
+        self.assertIn("ten epic eras", spoken)
+        restored = render_video._restore_caption_phonetics([
+            {"text": "Solar", "start": 1.0, "end": 1.25},
+            {"text": "Punk", "start": 1.26, "end": 1.55},
+            {"text": "Age", "start": 1.56, "end": 1.85},
+        ])
+        self.assertEqual(len(restored), 2)
+        self.assertEqual(restored[0]["text"], "Solarpunk")
+
+        # 2. Speech-synced camera waypoint alignment snaps t_arrive to exact spoken millisecond (0.40s pan).
+        wps = [
+            {"t_start": 0.0, "t_end": 4.2, "target_x": 1200, "target_y": 1200, "zoom": 1.12, "beat": "hook", "focus_id": -1},
+            {"t_start": 4.2, "t_end": 8.6, "target_x": 900, "target_y": 900, "zoom": 1.78, "beat": "spawn", "focus_id": 2, "entity_hint": "Maya"},
+            {"t_start": 8.6, "t_end": 14.0, "target_x": 1585, "target_y": 1345, "zoom": 1.62, "beat": "monument", "focus_id": -1, "entity_hint": "Colosseum"},
+        ]
+        ents = [
+            {"token": "Maya", "x": 912, "y": 905, "zoom": 1.75, "kind": "citizen", "focus_id": 2},
+            {"token": "Colosseum", "x": 1585, "y": 1345, "zoom": 1.62, "kind": "monument", "focus_id": -1},
+        ]
+        wevs = [
+            {"text": "Welcome", "start": 0.1, "end": 0.5},
+            {"text": "Maya", "start": 5.80, "end": 6.10},
+            {"text": "Colosseum", "start": 10.00, "end": 10.60},
+        ]
+        aligned = render_video.align_waypoints_to_speech(wps, ents, wevs, 15.0)
+        self.assertAlmostEqual(aligned[1]["t_arrive"], 5.80, places=2)
+        self.assertAlmostEqual(aligned[1]["t_start"], 5.40, places=2)
+        self.assertEqual(aligned[1]["target_x"], 912.0)
+        self.assertAlmostEqual(aligned[2]["t_arrive"], 10.00, places=2)
+        self.assertEqual(aligned[-1]["t_end"], 15.0)
+
+        # 3. Milo's DENIED visual gag matches spoken "Denied" and infers denied item icon.
+        gags = render_video._find_denied_gag_events([
+            {"text": "Ask", "start": 10.0, "end": 10.2},
+            {"text": "for", "start": 10.2, "end": 10.3},
+            {"text": "a", "start": 10.3, "end": 10.4},
+            {"text": "rocket?", "start": 10.4, "end": 10.8},
+            {"text": "Denied", "start": 10.9, "end": 11.4},
+        ])
+        self.assertEqual(len(gags), 1)
+        self.assertEqual(gags[0]["item"], "rocket")
+        self.assertAlmostEqual(gags[0]["t_start"], 10.9, places=2)
+
+        # 4. Evolving Original Cave museum, Ocean Archipelago frame, docks, and lighting bake cleanly across eras.
+        for day_t, era_t, eidx_t in (
+            (1, "Cave Era", 0),
+            (8, "Bronze Age", 1),
+            (25, "Medieval Age", 3),
+            (38, "Industrial Age", 5),
+            (45, "Modern Age", 6),
+            (60, "Solarpunk Age", 8),
+            (70, "Space Age", 9),
+        ):
+            st = {
+                "season": 1, "season_name": "Earth", "season_length": 70,
+                "day": day_t, "era": era_t, "era_index": eidx_t,
+                "unlocked_techs": [] if day_t == 1 else ["fire", "clothes", "huts", "wheel", "tools", "bronze_docks"],
+                "citizens": {}, "districts": [], "custom_resources": [], "disasters": [],
+                "monuments": (
+                    [{"kind": "original_cave", "name": "The Original Cave", "x": 1200, "y": 1075}]
+                    if day_t >= 7 else []
+                ),
+            }
+            canvas = render_video.bake_world_canvas(st, dynamic_citizen_ids=set())
+            self.assertEqual(canvas.size, (render_video.WORLD_SIZE, render_video.WORLD_SIZE))
+
+        # 5. Day 70 rocket launchpad keeps >= 220px clearance from the Original Cave (1200, 1075).
+        self.assertGreaterEqual(math.hypot((render_video.PLAZA_X + 265) - 1200, (render_video.PLAZA_Y - 95) - 1075), 220.0)
+
 
 if __name__ == "__main__":
     unittest.main()
