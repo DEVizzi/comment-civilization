@@ -2347,7 +2347,7 @@ def _apply_live_ocean_shader(
     so waves physically travel inward and break organically along EVERY edge of the main island, NW/NE islets,
     all unlocked expansion islands, and all dynamic clustered mini-islands across all 10 eras!
     """
-    sw, sh = 360, 640
+    sw, sh = 270, 480
     h_g, w_g = shore_dist_480.shape
     cell_px = float(WORLD_SIZE) / float(w_g)
 
@@ -6711,8 +6711,114 @@ def _compute_audio_amplitude_envelope(mp3_path: Path, total_frames: int, fps: in
         return None
 
 
+_MILO_SHOCK_WORDS = frozenset({
+    "freezing", "empty", "zero", "whoa", "wait", "blast", "boom", "meteor", "volcano", "plague",
+    "war", "clash", "raiders", "crisis", "emergency", "chaos", "attack", "destroyed", "flood",
+    "wild", "insane", "explode", "liftoff", "launch", "alert", "struck", "disaster", "earthquake",
+    "blaze", "famine", "freeze", "collapsed", "shattered", "panic", "shocking",
+})
+_MILO_SMUG_WORDS = frozenset({
+    "strict", "rule", "rules", "nothing", "before", "denied", "rejected", "blocked", "nope",
+    "sorry", "nice", "try", "until", "claim", "permanent", "badge", "crown", "richest", "king",
+    "emperor", "queen", "legend", "rival", "beat", "steal", "dare", "watch", "throne", "boss",
+    "power", "impossible", "nope", "dominates", "overtook", "leads", "stealing",
+})
+_MILO_HAPPY_WORDS = frozenset({
+    "milo", "timekeeper", "jumping", "history", "fire", "done", "welcome", "built", "comment",
+    "follow", "tomorrow", "spark", "spawn", "spawns", "peace", "golden", "space", "moon",
+    "era", "eras", "powered", "unlocked", "celebrate", "festival", "thriving", "booming",
+})
+
+_MILO_ALL_EXPRESSIONS: tuple[str, ...] = (
+    "idle", "idle_blink", "talking_half", "talking", "talking_o",
+    "smug", "smug_talk", "smug_o",
+    "shocked", "shocked_closed", "shocked_wide",
+)
+
+
+def _graft_mouth_patch(base_face: Image.Image, mouth_src: Image.Image) -> Image.Image:
+    """Seamlessly grafts Milo's painted mouth oval from `mouth_src` onto `base_face` using a cosine-feathered mask."""
+    w, h = base_face.size
+    src_im = mouth_src if mouth_src.size == (w, h) else mouth_src.resize((w, h), Image.Resampling.LANCZOS)
+    b_arr = np.asarray(base_face, dtype=np.float32)
+    s_arr = np.asarray(src_im, dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    cx, cy = w * 0.500, h * 0.692
+    rx, ry = w * 0.165, h * 0.088
+    r = np.hypot((xx - cx) / rx, (yy - cy) / ry)
+    t = np.clip((1.0 - r) / 0.34, 0.0, 1.0)
+    mask = (0.5 - 0.5 * np.cos(t * math.pi))[..., None]
+    out = b_arr.copy()
+    out[..., :3] = b_arr[..., :3] * (1.0 - mask) + s_arr[..., :3] * mask
+    return Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+
+
+def _make_half_open_mouth(idle_face: Image.Image, talk_face: Image.Image) -> Image.Image:
+    """Builds a painted half-open jaw intermediate by vertically squashing `talk_face`'s lip region anchored at upper lip."""
+    w, h = idle_face.size
+    t_im = talk_face if talk_face.size == (w, h) else talk_face.resize((w, h), Image.Resampling.LANCZOS)
+    t_arr = np.asarray(t_im, dtype=np.float32)
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    y_lip = h * 0.638
+    # Compress lower jaw upward 0.62x toward upper lip so teeth/dark cavity/tongue peek halfway open with clean chin below.
+    src_y = np.where(yy >= y_lip, y_lip + (yy - y_lip) * 1.56, yy)
+    src_y = np.clip(src_y, 0.0, float(h - 1) - 1e-4)
+    iy0 = src_y.astype(np.int32)
+    iy1 = iy0 + 1
+    fy = (src_y - iy0)[..., None]
+    ix = xx.astype(np.int32)
+    squashed = t_arr[iy0, ix] * (1.0 - fy) + t_arr[iy1, ix] * fy
+    sq_im = Image.fromarray(np.clip(squashed, 0, 255).astype(np.uint8))
+    return _graft_mouth_patch(idle_face, sq_im)
+
+
+def _make_blink_face(base_face: Image.Image) -> Image.Image:
+    """Synthesizes a natural soft closed-eye blink matching the exact era's warm skin lighting."""
+    w, h = base_face.size
+    arr = np.asarray(base_face, dtype=np.float32)
+    # Sample clean bridge-of-nose skin tone right between Milo's eyes so lighting matches Cave/Medieval/Cyber/Space!
+    sy0, sy1 = max(0, int(h * 0.45)), min(h, int(h * 0.51))
+    sx0, sx1 = max(0, int(w * 0.46)), min(w, int(w * 0.54))
+    skin = np.median(arr[sy0:sy1, sx0:sx1, :3].reshape(-1, 3), axis=0)
+    skin_lid = np.clip(skin * 0.96, 0, 255)
+
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    eye_mask = np.zeros((h, w), dtype=np.float32)
+    for ecx_r in (0.318, 0.682):
+        ecx, ecy = w * ecx_r, h * 0.526
+        erx, ery = w * 0.108, h * 0.096
+        r = np.hypot((xx - ecx) / erx, (yy - ecy) / ery)
+        t = np.clip((1.0 - r) / 0.28, 0.0, 1.0)
+        eye_mask = np.maximum(eye_mask, 0.5 - 0.5 * np.cos(t * math.pi))
+
+    out = arr.copy()
+    m3 = eye_mask[..., None]
+    out[..., :3] = arr[..., :3] * (1.0 - m3) + skin_lid[None, None, :] * m3
+    im_out = Image.fromarray(np.clip(out, 0, 255).astype(np.uint8))
+    d = ImageDraw.Draw(im_out, "RGBA")
+    lw = max(3, int(round(w * 0.028)))
+    for ecx_r in (0.318, 0.682):
+        ecx, ecy = w * ecx_r, h * 0.532
+        arx, ary = w * 0.074, h * 0.036
+        # Soft dark espresso curved closed-eye blink arc + subtle happy upward curve
+        d.arc((ecx - arx, ecy - ary, ecx + arx, ecy + ary), 12, 168, fill=(52, 30, 22, 248), width=lw)
+    return im_out
+
+
+def _count_syllables_rough(tok: str) -> int:
+    """Fast heuristic syllable count (`'completely'->3`, `'Milo'->2`, `'fire'->1`) for lively lip-flap cadence."""
+    clean = re.sub(r"[^a-z]", "", tok.lower())
+    if not clean:
+        return 1
+    groups = re.findall(r"[aeiouy]+", clean)
+    n = len(groups)
+    if clean.endswith("e") and not clean.endswith(("le", "ye", "ee", "oe")) and n > 1:
+        n -= 1
+    return max(1, min(5, n))
+
+
 def load_mascot_pack(era_index: int, *, diameter: int = 132, pad: int = 24) -> dict[str, Any] | None:
-    """Loads Milo's 4-pose RGBA portrait pack (`assets/mascot/era_X_*`) and pre-bakes 2x-supersampled medallions."""
+    """Loads Milo's 4-pose RGBA era pack (`assets/mascot/era_X_*`) and pre-bakes 11 painted lip-sync & emotion medallions."""
     if not MASCOT_DIR.is_dir():
         return None
     clamped = max(0, min(len(MASCOT_ERA_DIRS) - 1, int(era_index)))
@@ -6728,25 +6834,42 @@ def load_mascot_pack(era_index: int, *, diameter: int = 132, pad: int = 24) -> d
     if chosen_dir is None:
         return None
 
-    raw_faces: dict[str, Image.Image] = {}
+    base_faces: dict[str, Image.Image] = {}
     for mood in ("idle", "talking", "smug", "shocked"):
         p = _safe_path(chosen_dir / f"{mood}.png")
         if p.is_file():
             with Image.open(p) as im:
-                raw_faces[mood] = im.convert("RGBA")
-    if "idle" not in raw_faces or "talking" not in raw_faces:
+                base_faces[mood] = im.convert("RGBA")
+    if "idle" not in base_faces or "talking" not in base_faces:
         return None
-    raw_faces.setdefault("smug", raw_faces["idle"])
-    raw_faces.setdefault("shocked", raw_faces["talking"])
+    f_idle = base_faces["idle"]
+    f_talk = base_faces["talking"]
+    f_smug = base_faces.get("smug", f_idle)
+    f_shock = base_faces.get("shocked", f_talk)
+
+    # Pre-compose 11 zero-seam hand-painted expressions (3 eye emotions x closed/half/wide/O mouths + natural blink)!
+    raw_faces: dict[str, Image.Image] = {
+        "idle": f_idle,
+        "idle_blink": _make_blink_face(f_idle),
+        "talking_half": _make_half_open_mouth(f_idle, f_talk),
+        "talking": f_talk,
+        "talking_o": _graft_mouth_patch(f_idle, f_shock),
+        "smug": f_smug,
+        "smug_talk": _graft_mouth_patch(f_smug, f_talk),
+        "smug_o": _graft_mouth_patch(f_smug, f_shock),
+        "shocked": f_shock,
+        "shocked_closed": _graft_mouth_patch(f_shock, f_idle),
+        "shocked_wide": _graft_mouth_patch(f_shock, f_talk),
+    }
 
     active_medals: dict[str, Image.Image] = {}
     rest_medals: dict[str, Image.Image] = {}
     for mood, face_img in raw_faces.items():
-        if mood == "talking":
+        if mood.startswith("talking"):
             col = GOLD_HIGHLIGHT  # #FFD54F cohesive gold accent matching high-contrast gold captions
-        elif mood == "smug":
+        elif mood.startswith("smug"):
             col = MASCOT_MOOD_COLORS.get("smug", (255, 198, 72))
-        elif mood == "shocked":
+        elif mood.startswith("shocked"):
             col = MASCOT_MOOD_COLORS.get("shocked", (255, 92, 92))
         else:
             col = MASCOT_MOOD_COLORS.get("idle", (212, 192, 138))
@@ -6771,46 +6894,122 @@ def _resolve_mascot_state(
     *,
     voice_amp: float | None = None,
 ) -> tuple[str, str, bool]:
-    """Returns `(sprite_mood, ring_mood, is_speaking)` for solo Milo synced to voiceover amplitude & word boundaries."""
+    """Returns `(sprite_mood, ring_mood, is_speaking)` for solo Milo with true syllable lip-sync, natural blinking & dynamic emotions."""
     t_norm = _clamp(t_s / max(0.5, speech_dur), 0.0, 1.0)
-    base_mood = "talking"
+    beat_mood = "talking"
     for cue in mood_cues or ():
         if float(cue.get("t_norm", 0.0)) <= t_norm <= float(cue.get("t_end_norm", 1.0)) + 1e-6:
             cand = str(cue.get("mood") or "talking").lower()
             if cand in MASCOT_MOOD_COLORS:
-                base_mood = cand
+                beat_mood = cand
             break
 
     active_word: dict[str, Any] | None = None
+    recent_eye_mood: str | None = None
     for w in word_events or ():
         ws = float(w.get("start", 0.0))
         we = float(w.get("end", ws))
-        if ws - 0.025 <= t_s <= we + 0.035:
+        if ws - 0.025 <= t_s <= we + 0.025 and active_word is None:
             active_word = w
+        # Keep brief emotional eye reaction across `[-0.06s .. +0.42s]` around expressive words so eyes never feel static!
+        if ws - 0.06 <= t_s <= we + 0.42:
+            wt = re.sub(r"[^a-z]", "", str(w.get("text") or "").lower())
+            if wt in _MILO_SMUG_WORDS:
+                recent_eye_mood = "smug"
+            elif wt in _MILO_SHOCK_WORDS:
+                recent_eye_mood = "shocked"
+            elif wt in _MILO_HAPPY_WORDS:
+                recent_eye_mood = "happy"
+        if ws > t_s + 0.08:
             break
-        if ws > t_s + 0.05:
-            break
+
+    # Resolve upper-face eye/brow emotion (`happy`, `smug`, or `shocked`).
+    if recent_eye_mood is not None:
+        eye_mood = recent_eye_mood
+    elif beat_mood == "shocked":
+        eye_mood = "shocked"
+    elif beat_mood == "smug":
+        eye_mood = "smug"
+    else:
+        eye_mood = "happy"
+
+    ring_mood = "shocked" if eye_mood == "shocked" else ("smug" if eye_mood == "smug" else "talking")
 
     if voice_amp is not None:
         amp = float(voice_amp)
         is_speaking = amp >= 0.085 or (active_word is not None and amp >= 0.045)
     else:
+        amp = 0.65 if active_word is not None else 0.0
         is_speaking = active_word is not None
 
-    if not is_speaking:
-        if base_mood == "shocked":
-            return ("shocked", "shocked", False)
-        if base_mood == "smug":
-            return ("smug", "smug", False)
-        return ("idle", "idle", False)
+    # Natural periodic blink every ~3.45s for 0.11s (on happy bright eyes so shocked/smug expressions stay punchy).
+    in_blink = (eye_mood == "happy") and (t_s > 0.55) and ((t_s % 3.45) < 0.11)
 
-    tok_clean = re.sub(r"[^a-z]", "", str((active_word or {}).get("text") or "").lower())
-    if tok_clean in ("denied", "rejected", "blocked"):
-        return ("smug", "smug", True)
-    if base_mood == "shocked" or tok_clean in ("blast", "boom", "meteor", "volcano", "war"):
-        return ("shocked", "shocked", True)
-    if base_mood == "smug":
-        return ("smug", "smug", True)
+    if not is_speaking:
+        if eye_mood == "shocked":
+            return ("shocked_closed", "shocked", False)
+        if eye_mood == "smug":
+            return ("smug", "smug", False)
+        return ("idle_blink" if in_blink else "idle", "idle", False)
+
+    # Determine mouth viseme (`closed`, `half`, `wide`, or `round_o`) synced to word syllables AND real voiceover RMS!
+    raw_txt = str((active_word or {}).get("text") or "")
+    tok_clean = re.sub(r"[^a-z]", "", raw_txt.lower())
+    viseme = "wide"
+    if active_word is not None:
+        ws = float(active_word.get("start", 0.0))
+        we = float(active_word.get("end", ws))
+        wdur = max(0.08, we - ws)
+        u_word = _clamp((t_s - ws) / wdur, 0.0, 0.999)
+        n_syl = _count_syllables_rough(tok_clean)
+        # Keep syllables readable at 30fps (~0.13s+ per lip flap cycle).
+        max_syl = max(1, int(round(wdur / 0.13)))
+        n_cycles = max(1, min(n_syl, max_syl))
+        cyc_pos = u_word * n_cycles
+        syl_idx = int(cyc_pos)
+        sub = cyc_pos - syl_idx
+
+        vowel_groups = re.findall(r"[aeiouy]+", tok_clean)
+        cur_vg = vowel_groups[syl_idx % len(vowel_groups)] if vowel_groups else ""
+        is_round = any(ch in cur_vg for ch in ("o", "u")) or ("w" in tok_clean and len(tok_clean) <= 5)
+
+        if (voice_amp is not None and amp < 0.095) or sub < 0.14 or sub > 0.86:
+            viseme = "closed"
+        elif sub < 0.27 or sub > 0.73 or (voice_amp is not None and amp < 0.22):
+            viseme = "half"
+        elif is_round and not (voice_amp is not None and amp > 0.88):
+            viseme = "round_o"
+        else:
+            viseme = "wide"
+    else:
+        # Speaking amplitude outside exact word bounds (e.g. breath / exclamation tail): oscillate smoothly at ~6.5 Hz.
+        osc = 0.5 + 0.5 * math.sin(t_s * 41.0)
+        if amp < 0.11 or osc < 0.24:
+            viseme = "closed"
+        elif amp < 0.28 or osc < 0.52:
+            viseme = "half"
+        else:
+            viseme = "wide"
+
+    if eye_mood == "shocked":
+        if viseme == "closed":
+            return ("shocked_closed", "shocked", True)
+        if viseme in ("round_o", "half"):
+            return ("shocked", "shocked", True)
+        return ("shocked_wide", "shocked", True)
+    if eye_mood == "smug":
+        if viseme == "closed":
+            return ("smug", "smug", True)
+        if viseme == "round_o":
+            return ("smug_o", "smug", True)
+        return ("smug_talk", "smug", True)
+    # Happy / default eyes
+    if viseme == "closed":
+        return ("idle_blink" if in_blink else "idle", "talking", True)
+    if viseme == "half":
+        return ("talking_half", "talking", True)
+    if viseme == "round_o":
+        return ("talking_o", "talking", True)
     return ("talking", "talking", True)
 
 
@@ -6914,7 +7113,7 @@ def _draw_narrator_badge(
     is_snowy: bool = False,
     denied_active: bool = False,
 ) -> None:
-    """Composites Milo's era-themed portrait medallion + floating micro-icon in the upper-right safe zone."""
+    """Composites Milo's lip-synced, emotion-animated era portrait medallion + micro-icon in the upper-right safe zone."""
     sprite_mood, ring_mood, is_speaking = _resolve_mascot_state(
         t_s, speech_dur, word_events, mood_cues, voice_amp=voice_amp,
     )
@@ -6929,16 +7128,28 @@ def _draw_narrator_badge(
     # completely clear of bottom-left YT Shorts/IG Reels UI danger zone, captions, Day 1 PiP & RPG Shoutout Card.
     cx = float(OUT_W - 102)
     amp_scale = float(voice_amp) if voice_amp is not None else (0.72 if is_speaking else 0.0)
-    bob_y = -(1.8 + 4.0 * amp_scale) * abs(math.sin(t_s * 14.5)) if is_speaking else 0.0
+    bob_y = -(1.8 + 4.2 * amp_scale) * abs(math.sin(t_s * 14.5)) if is_speaking else -0.8 * math.sin(t_s * 2.4)
     if t_s < 0.24:
         ent = _ease_in_out_cubic(_clamp(t_s / 0.24, 0.0, 1.0))
         bob_y -= (1.0 - ent) * 24.0
     cy = 434.0 + bob_y
 
+    # Expressive subtle head-tilt sway while talking (snappier tilt on shocked/smug reactions) within 24px transparent pad.
+    if is_speaking:
+        if ring_mood == "shocked":
+            tilt_deg = math.sin(t_s * 13.5) * (2.6 + 1.4 * amp_scale)
+        elif ring_mood == "smug":
+            tilt_deg = -2.2 + math.sin(t_s * 5.2) * 1.4
+        else:
+            tilt_deg = math.sin(t_s * 6.4) * (1.8 + 1.4 * amp_scale)
+        draw_medal = medallion.rotate(tilt_deg, resample=Image.Resampling.BILINEAR, expand=False)
+    else:
+        draw_medal = medallion
+
     half_card = (diameter + pad * 2) * 0.5
     px = int(round(cx - half_card))
     py = int(round(cy - half_card))
-    frame.paste(medallion, (px, py), medallion)
+    frame.paste(draw_medal, (px, py), draw_medal)
 
     micro = _resolve_micro_icon(t_s, word_events, ring_mood, is_snowy=is_snowy, denied_active=denied_active)
     if micro is not None:

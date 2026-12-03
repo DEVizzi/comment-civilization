@@ -1434,15 +1434,15 @@ class TestCommentCivilization(unittest.TestCase):
         )
         self.assertEqual(state["agent_memory"]["repeat_denials"]["maya"]["count"], 1)
 
-        # 4. Milo sprite packs load dedicated 4-pose RGBA portraits for all 10 eras (0..9).
+        # 4. Milo sprite packs load dedicated era costumes for all 10 eras (0..9) with all 11 painted lip-sync & emotion poses.
         for idx_era, expected_key in enumerate(render_video.MASCOT_ERA_DIRS):
             pack = render_video.load_mascot_pack(idx_era)
             self.assertIsNotNone(pack, f"Missing mascot pack for {expected_key}")
             self.assertEqual(pack["era_key"], expected_key)
             self.assertEqual(pack.get("character"), "milo")
-            for m in ("idle", "talking", "smug", "shocked"):
-                self.assertIn(m, pack["active"])
-                self.assertIn(m, pack["rest"])
+            for m in render_video._MILO_ALL_EXPRESSIONS:
+                self.assertIn(m, pack["active"], f"Missing active pose {m} in {expected_key}")
+                self.assertIn(m, pack["rest"], f"Missing rest pose {m} in {expected_key}")
                 self.assertEqual(pack["active"][m].mode, "RGBA")
 
         # 5. Solo Milo voice config (en-US-AndrewNeural @ +15%, +2Hz) & gold highlight captions.
@@ -1451,21 +1451,43 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(render_video.TTS_PITCH, "+2Hz")
         self.assertEqual(render_video.GOLD_HIGHLIGHT, (255, 213, 79))
 
-        # 6. Solo Milo state resolver syncs to both voiceover amplitude & word timestamps.
+        # 6. Solo Milo lip-sync visibly flaps closed/half/wide/O across syllables AND switches eyes dynamically per word.
         we_solo = [
-            {"text": "freezing", "start": 0.5, "end": 0.8, "speaker": "mascot"},
+            {"text": "freezing", "start": 0.5, "end": 0.9, "speaker": "mascot"},
             {"text": "gold", "start": 1.2, "end": 1.5, "speaker": "mascot"},
-            {"text": "world", "start": 5.0, "end": 5.2, "speaker": "mascot"},
-            {"text": "Denied", "start": 7.4, "end": 7.7, "speaker": "mascot"},
+            {"text": "Milo", "start": 4.9, "end": 5.3, "speaker": "mascot"},
+            {"text": "Denied", "start": 7.3, "end": 7.7, "speaker": "mascot"},
         ]
         cues = [
             {"t_norm": 0.0, "t_end_norm": 0.3, "mood": "talking"},
             {"t_norm": 0.3, "t_end_norm": 0.7, "mood": "talking"},
             {"t_norm": 0.7, "t_end_norm": 1.0, "mood": "smug"},
         ]
-        self.assertEqual(render_video._resolve_mascot_state(5.1, 10.0, we_solo, cues, voice_amp=0.72), ("talking", "talking", True))
-        self.assertEqual(render_video._resolve_mascot_state(6.0, 10.0, we_solo, cues, voice_amp=0.01), ("idle", "idle", False))
-        self.assertEqual(render_video._resolve_mascot_state(7.52, 10.0, we_solo, cues, voice_amp=0.45), ("smug", "smug", True))
+        # Shocked word ("freezing") -> shocked eyes with actively moving mouth (closed at start vs open peak).
+        fr_poses = {
+            render_video._resolve_mascot_state(0.50 + k * 0.03, 10.0, we_solo, cues, voice_amp=0.65)[0]
+            for k in range(13)
+        }
+        self.assertIn("shocked_closed", fr_poses)
+        self.assertTrue(bool(fr_poses & {"shocked", "shocked_wide"}), f"Expected open shocked mouth in {fr_poses}")
+        # Happy word ("Milo") -> happy eyes cycling through closed + half + open/round-O lip shapes!
+        milo_poses = {
+            render_video._resolve_mascot_state(4.90 + k * 0.03, 10.0, we_solo, cues, voice_amp=0.65)[0]
+            for k in range(13)
+        }
+        self.assertGreaterEqual(len(milo_poses), 3, f"Expected multi-viseme lip motion on 'Milo', got {milo_poses}")
+        self.assertIn("talking_o", milo_poses)
+        # Silence between words -> mouth snaps closed (`is_speaking=False`).
+        st_sil = render_video._resolve_mascot_state(6.0, 10.0, we_solo, cues, voice_amp=0.01)
+        self.assertIn(st_sil[0], ("idle", "idle_blink"))
+        self.assertFalse(st_sil[2])
+        # Smug word ("Denied") -> smug eyes with actively moving mouth (`smug` closed <-> `smug_talk` open!).
+        den_poses = {
+            render_video._resolve_mascot_state(7.30 + k * 0.03, 10.0, we_solo, cues, voice_amp=0.55)[0]
+            for k in range(13)
+        }
+        self.assertIn("smug", den_poses)
+        self.assertIn("smug_talk", den_poses)
 
         # 7. Reactive vector micro-icons (snow, crown, deny, spark) & no double-X during full DENIED gag.
         self.assertEqual(render_video._resolve_micro_icon(0.6, we_solo, "talking", is_snowy=True), "snow")
