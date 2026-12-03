@@ -1293,6 +1293,37 @@ def _compute_shore_distance_px(solid_mask: np.ndarray, *, cell_px: float = 5.0) 
     return (d * float(cell_px)).astype(np.float32)
 
 
+def _scanline_fill_grid(grid: bytearray, w: int, h: int, seeds: tuple[tuple[int, int], ...], target: int, repl: int) -> None:
+    """Fast iterative 4-connected scanline floodfill on a flat `w * h` bytearray (zero Pillow/recursion quirks)."""
+    if target == repl:
+        return
+    for sx, sy in seeds:
+        if not (0 <= sx < w and 0 <= sy < h) or grid[sy * w + sx] != target:
+            continue
+        stack = [(sx, sy)]
+        while stack:
+            x, y = stack.pop()
+            row = y * w
+            if grid[row + x] != target:
+                continue
+            while x > 0 and grid[row + x - 1] == target:
+                x -= 1
+            up = dn = False
+            while x < w and grid[row + x] == target:
+                grid[row + x] = repl
+                if y > 0:
+                    v = (grid[row - w + x] == target)
+                    if v and not up:
+                        stack.append((x, y - 1))
+                    up = v
+                if y + 1 < h:
+                    v = (grid[row + w + x] == target)
+                    if v and not dn:
+                        stack.append((x, y + 1))
+                    dn = v
+                x += 1
+
+
 def _get_base_solid_island_480() -> np.ndarray:
     """Extracts a crisp 480x480 solid island mask (grass + beaches + cliffs + twin bridges, EXCLUDING static foam)."""
     global _ARCHIPELAGO_BASE_SOLID_480
@@ -1300,6 +1331,7 @@ def _get_base_solid_island_480() -> np.ndarray:
         return _ARCHIPELAGO_BASE_SOLID_480
     full = _load_ocean_archipelago_array("base")
     small = full[::5, ::5].astype(np.int16)
+    h, w = small.shape[:2]
     r_c, g_c, b_c = small[..., 0], small[..., 1], small[..., 2]
     is_grass = (g_c - b_c > 34) & (g_c > r_c - 14)
     is_sand = (r_c - b_c > 24) & (g_c - b_c > 12) & (r_c > 118)
@@ -1319,18 +1351,22 @@ def _get_base_solid_island_480() -> np.ndarray:
                 closed &= np.roll(np.roll(dil, dy, axis=0), dx, axis=1)
     closed[0, :] = closed[-1, :] = closed[:, 0] = closed[:, -1] = False
 
-    # Seal any interior island holes via C floodfill of the exterior ocean, then keep only the main island + NW/NE islets.
-    buf = np.where(closed, 255, 0).astype(np.uint8)
-    mask_im = Image.fromarray(buf)
-    ImageDraw.floodfill(mask_im, (0, 0), 128)
-    filled = np.where(np.asarray(mask_im) == 128, 0, 255).astype(np.uint8)
-    comp_im = Image.fromarray(filled)
-    for sx_w, sy_w in ((1200, 1200), (553, 495), (1847, 495)):
-        px_i = max(0, min(479, sx_w // 5))
-        py_i = max(0, min(479, sy_w // 5))
-        if comp_im.getpixel((px_i, py_i)) == 255:
-            ImageDraw.floodfill(comp_im, (px_i, py_i), 200)
-    solid = (np.asarray(comp_im) == 200)
+    # 1. Floodfill exterior ocean (0 -> 2) from all 4 outer corners to seal any tiny interior island holes.
+    ext = bytearray(np.where(closed, 1, 0).astype(np.uint8).tobytes())
+    _scanline_fill_grid(ext, w, h, ((0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)), 0, 2)
+    filled = bytearray(0 if v == 2 else 1 for v in ext)
+
+    # 2. Keep only connected landmass containing main island center + NW/NE islets (drops any stray ocean specks).
+    seeds = (
+        (max(0, min(w - 1, 1200 // 5)), max(0, min(h - 1, 1200 // 5))),
+        (max(0, min(w - 1, 553 // 5)), max(0, min(h - 1, 495 // 5))),
+        (max(0, min(w - 1, 1847 // 5)), max(0, min(h - 1, 495 // 5))),
+    )
+    _scanline_fill_grid(filled, w, h, seeds, 1, 3)
+    solid = (np.frombuffer(filled, dtype=np.uint8).reshape((h, w)) == 3).copy()
+    if int(solid.sum()) < 1000:
+        print(f"[WARN] solid_480 unexpected count={int(solid.sum())}, raw={int(raw.sum())}, closed={int(closed.sum())}, center_rgb={tuple(int(v) for v in small[h//2, w//2])}")
+        solid = closed.copy()
     _ARCHIPELAGO_BASE_SOLID_480 = solid
     return solid
 
