@@ -1,14 +1,16 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 0,
+  "day": 1,
   "era_index": 0,
   "year": -10000,
   "era": "Cave Era",
   "total_population": 0,
   "next_citizen_id": 1,
   "dynasty_year_bank": 0,
-  "unlocked_techs": [],
+  "unlocked_techs": [
+    "cave"
+  ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
   "active_vote": {
@@ -24,5 +26,29 @@
   "great_works": [],
   "disasters": [],
   "seen_video_users": {},
-  "published_videos": []
+  "published_videos": [
+    {
+      "day": 1,
+      "youtube_id": "DqB_HHtOzdA",
+      "instagram_id": "",
+      "date": "2026-12-03"
+    }
+  ],
+  "season_length": 70,
+  "custom_resources": [],
+  "agent_memory": {
+    "narrator_name": "Milo",
+    "narrator_title": "The Timekeeper",
+    "recent_days": [
+      {
+        "day": 1,
+        "era": "Cave Era",
+        "year": "10,000 BC",
+        "pop": 0
+      }
+    ],
+    "repeat_denials": {},
+    "memorable_moments": [],
+    "last_engine": "day1_crafted"
+  }
 }
