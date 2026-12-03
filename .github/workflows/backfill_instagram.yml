@@ -92,17 +92,70 @@ jobs:
             exit 1
           fi
           python - <<'PY'
-          import os, requests
+          import os, requests, socket
+          try:
+              import urllib3.util.connection as uconn
+              uconn.allowed_gai_family = lambda: socket.AF_INET
+          except Exception:
+              pass
           tok = os.environ["IG_ACCESS_TOKEN"].strip()
           uid = os.environ["IG_USER_ID"].strip()
           hdr = {"Authorization": f"Bearer {tok}"}
-          me = requests.get("https://graph.facebook.com/v27.0/me/permissions", headers=hdr, timeout=15).json()
-          print("[DIAG] Token permissions:", [(p.get("permission"), p.get("status")) for p in (me.get("data") or [])])
-          lim = requests.get(f"https://graph.facebook.com/v27.0/{uid}/content_publishing_limit", headers=hdr, params={"fields": "config,quota_usage"}, timeout=15).json()
-          print("[DIAG] Publishing limit:", lim)
-          rec = requests.get(f"https://graph.facebook.com/v27.0/{uid}/media", headers=hdr, params={"fields": "id,media_type,timestamp", "limit": "2"}, timeout=15).json()
-          print("[DIAG] Recent IG media:", rec.get("data"))
+          acct = requests.get(f"https://graph.facebook.com/v27.0/{uid}", headers=hdr, params={"fields": "id,username,media_count,followers_count"}, timeout=15).json()
+          print("[DIAG] IG account:", acct)
+          me = requests.get("https://graph.facebook.com/v27.0/me", headers=hdr, params={"fields": "id,name"}, timeout=15).json()
+          print("[DIAG] Token owner:", me)
+          app_info = requests.get("https://graph.facebook.com/v27.0/app", headers=hdr, params={"fields": "id,name,category"}, timeout=15).json()
+          print("[DIAG] App info:", app_info)
+          cid = (os.environ.get("CONTAINER_ID") or "").strip()
+          if cid and cid.isdigit():
+              r4 = requests.post(
+                  f"https://graph.facebook.com/v27.0/{uid}/media_publish",
+                  headers=hdr,
+                  params={"creation_id": cid},
+                  timeout=30,
+              )
+              print(f"[DIAG] IPv4 v27.0 media_publish (params) HTTP {r4.status_code}:", r4.text[:400])
+              if r4.ok:
+                  mid = (r4.json() or {}).get("id")
+                  if mid:
+                      open("tmp_published_id.txt", "w").write(str(mid))
+              else:
+                  # Also test if the exact same container succeeds on v22.0 or with form-encoded body
+                  r22 = requests.post(
+                      f"https://graph.facebook.com/v22.0/{uid}/media_publish",
+                      data={"creation_id": cid, "access_token": tok},
+                      timeout=30,
+                  )
+                  print(f"[DIAG] IPv4 v22.0 media_publish (form) HTTP {r22.status_code}:", r22.text[:400])
+                  if r22.ok:
+                      mid = (r22.json() or {}).get("id")
+                      if mid:
+                          open("tmp_published_id.txt", "w").write(str(mid))
           PY
+          if [ -f tmp_published_id.txt ]; then
+            MID="$(cat tmp_published_id.txt)"
+            echo "[OK] Published via IPv4 probe! media_id=$MID"
+            python - <<'PY'
+            import json, os, datetime as dt
+            from pathlib import Path
+            mid = Path("tmp_published_id.txt").read_text().strip()
+            day = int(os.environ["EPISODE_DAY"])
+            p = Path("state/world_state.json")
+            st = json.loads(p.read_text(encoding="utf-8"))
+            pub = st.setdefault("published_videos", [])
+            yt = ""
+            for e in pub:
+                if isinstance(e, dict) and int(e.get("day", -1)) == day:
+                    yt = str(e.get("youtube_id") or "")
+            pub[:] = [e for e in pub if not (isinstance(e, dict) and int(e.get("day", -1)) == day)]
+            pub.append({"day": day, "youtube_id": yt, "instagram_id": mid, "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")})
+            p.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
+            print(f"[OK] Linked IG {mid} + YT {yt} for Day {day}")
+            PY
+            rm -f tmp_published_id.txt
+            exit 0
+          fi
           mkdir -p tmp/backfill
           cat > tmp/backfill/plan.json <<'EOF'
           {
