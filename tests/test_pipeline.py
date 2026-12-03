@@ -1530,6 +1530,17 @@ class TestCommentCivilization(unittest.TestCase):
         # 5. Day 70 rocket launchpad keeps >= 220px clearance from the Original Cave (1200, 1075).
         self.assertGreaterEqual(math.hypot((render_video.PLAZA_X + 265) - 1200, (render_video.PLAZA_Y - 95) - 1075), 220.0)
 
+        # 6. Painted Ocean Archipelago backdrops & interior island land mask are active and accurate.
+        self.assertTrue(render_video._has_ocean_archipelago_backdrops())
+        mask = render_video._get_archipelago_land_mask()
+        self.assertIsNotNone(mask)
+        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1200))
+        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1075))
+        self.assertTrue(render_video._is_on_archipelago_land(mask, 1465, 1105))
+        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1460))
+        self.assertFalse(render_video._is_on_archipelago_land(mask, 1200, 320))
+        self.assertFalse(render_video._is_on_archipelago_land(mask, 300, 1200))
+
 
 if __name__ == "__main__":
     unittest.main()

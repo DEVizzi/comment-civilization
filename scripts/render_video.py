@@ -105,6 +105,7 @@ DEFAULT_TIMELAPSE_DIR = ROOT_DIR / "state" / "timelapse"
 DEFAULT_RECAP_PATH = ROOT_DIR / "output" / "season_recap.mp4"
 SFX_DIR = ROOT_DIR / "assets" / "sfx"
 MASCOT_DIR = ROOT_DIR / "assets" / "mascot"
+BACKDROPS_DIR = ROOT_DIR / "assets" / "backdrops"
 MASCOT_ERA_DIRS: tuple[str, ...] = (
     "era_0_cave",
     "era_1_bronze",
@@ -1122,6 +1123,108 @@ def _river_profile(
     }
 
 
+_ARCHIPELAGO_INNER_SIZE = 1960
+_ARCHIPELAGO_PAD = (WORLD_SIZE - _ARCHIPELAGO_INNER_SIZE) // 2  # 220px seamless ocean rim around 1960x1960 art
+_ARCHIPELAGO_ARR_CACHE: dict[str, np.ndarray] = {}
+_ARCHIPELAGO_LAND_MASK: np.ndarray | None = None
+
+
+def _has_ocean_archipelago_backdrops() -> bool:
+    """Returns True when the hand-inked Ocean Archipelago base backdrop image is present in assets/backdrops/."""
+    return (BACKDROPS_DIR / "ocean_archipelago_base.jpg").is_file()
+
+
+def _load_ocean_archipelago_array(variant: str) -> np.ndarray:
+    """Loads, centers (1960x1960 -> 2400x2400 with seamless edge-padded ocean), and caches an archipelago backdrop."""
+    cached = _ARCHIPELAGO_ARR_CACHE.get(variant)
+    if cached is not None:
+        return cached
+    fname = {
+        "base": "ocean_archipelago_base.jpg",
+        "snow": "ocean_archipelago_snow.jpg",
+        "space": "ocean_archipelago_space.jpg",
+    }.get(variant, "ocean_archipelago_base.jpg")
+    path = _safe_path(BACKDROPS_DIR / fname)
+    if not path.is_file():
+        path = _safe_path(BACKDROPS_DIR / "ocean_archipelago_base.jpg")
+    with Image.open(path) as im:
+        inner = im.convert("RGB").resize(
+            (_ARCHIPELAGO_INNER_SIZE, _ARCHIPELAGO_INNER_SIZE),
+            Image.Resampling.LANCZOS,
+        )
+    arr_in = np.asarray(inner, dtype=np.uint8)
+    pad = _ARCHIPELAGO_PAD
+    arr_full = np.pad(arr_in, ((pad, pad), (pad, pad), (0, 0)), mode="edge")
+    _ARCHIPELAGO_ARR_CACHE[variant] = arr_full
+    return arr_full
+
+
+def _get_archipelago_land_mask() -> np.ndarray | None:
+    """Returns a fast 240x240 (10px/cell) boolean mask of interior green island & satellite-islet grass."""
+    global _ARCHIPELAGO_LAND_MASK
+    if _ARCHIPELAGO_LAND_MASK is not None:
+        return _ARCHIPELAGO_LAND_MASK
+    if not _has_ocean_archipelago_backdrops():
+        return None
+    full = _load_ocean_archipelago_array("base")
+    small = full[::10, ::10].astype(np.int16)
+    r_c, g_c, b_c = small[..., 0], small[..., 1], small[..., 2]
+    # Crisp separation between sunlit emerald meadow grass vs turquoise sea (high B) & golden sand (high R).
+    raw = (g_c - b_c > 42) & (g_c > r_c - 10)
+    # 2-cell (20px) interior erosion keeps tree trunks & house foundations comfortably inside the brown cliff edge.
+    eroded = raw.copy()
+    for dy_e in (-2, -1, 0, 1, 2):
+        for dx_e in (-2, -1, 0, 1, 2):
+            if dx_e == 0 and dy_e == 0:
+                continue
+            eroded &= np.roll(np.roll(raw, dy_e, axis=0), dx_e, axis=1)
+    # Guarantee outer border cells are strictly ocean.
+    eroded[:2, :] = False
+    eroded[-2:, :] = False
+    eroded[:, :2] = False
+    eroded[:, -2:] = False
+    _ARCHIPELAGO_LAND_MASK = eroded
+    return eroded
+
+
+def _is_on_archipelago_land(mask: np.ndarray | None, x: float, y: float) -> bool:
+    """Fast O(1) test checking whether world coordinate `(x, y)` sits safely on solid island grass."""
+    if mask is None:
+        return True
+    ix = int(x) // 10
+    iy = int(y) // 10
+    h_m, w_m = mask.shape
+    if ix < 0 or iy < 0 or ix >= w_m or iy >= h_m:
+        return False
+    return bool(mask[iy, ix])
+
+
+def _build_ocean_archipelago_canvas(
+    *,
+    raw_era: str,
+    snow_mode: str,
+    is_ice_active: bool,
+) -> Image.Image:
+    """Constructs the 2400x2400 painted Ocean Archipelago base world with snow/melt & futuristic era swaps."""
+    re_name = str(raw_era or "Cave Era").strip()
+    if is_ice_active or snow_mode == "ice_age" or snow_mode == "day1_snow":
+        return Image.fromarray(_load_ocean_archipelago_array("snow").copy())
+    if snow_mode in ("day2_melt", "day3_thaw"):
+        base_f = _load_ocean_archipelago_array("base").astype(np.float32)
+        snow_f = _load_ocean_archipelago_array("snow").astype(np.float32)
+        yy, xx = np.mgrid[0:WORLD_SIZE, 0:WORLD_SIZE].astype(np.float32)
+        dist = np.hypot(xx - PLAZA_X, yy - PLAZA_Y)
+        melt_r = 300.0 if snow_mode == "day2_melt" else 560.0
+        melt_w = 180.0
+        # Smooth radial melt centered on the central campfire (1200, 1200): lush green inside, frosty snow rim outside!
+        snow_alpha = np.clip((dist - (melt_r - melt_w * 0.5)) / melt_w, 0.0, 1.0)[..., None]
+        blended = base_f * (1.0 - snow_alpha) + snow_f * snow_alpha
+        return Image.fromarray(np.clip(blended, 0, 255).astype(np.uint8))
+    if re_name in ("Cyber Age", "Space Age"):
+        return Image.fromarray(_load_ocean_archipelago_array("space").copy())
+    return Image.fromarray(_load_ocean_archipelago_array("base").copy())
+
+
 def _build_terrain_base(
     pal: dict[str, Any],
     seed: int,
@@ -1133,7 +1236,13 @@ def _build_terrain_base(
     disaster_name: str = "",
     is_ice_active: bool = False,
 ) -> Image.Image:
-    """Builds the 2400x2400 evolving terrain canvas with snow/melt, era ground patterns & dynamic river."""
+    """Builds the 2400x2400 evolving terrain canvas (painted Ocean Archipelago on Earth, procedural on other worlds)."""
+    if season_name == "Earth" and _has_ocean_archipelago_backdrops():
+        return _build_ocean_archipelago_canvas(
+            raw_era=raw_era,
+            snow_mode=snow_mode,
+            is_ice_active=is_ice_active,
+        )
     n1 = _smooth_noise_2d(WORLD_SIZE, 10, seed)
     n2 = _smooth_noise_2d(WORLD_SIZE, 28, seed + 17)
     n3 = _smooth_noise_2d(WORLD_SIZE, 72, seed + 53)
@@ -2053,31 +2162,40 @@ def _make_custom_resource_sprite(
     return hi.resize((sw, sh), Image.Resampling.LANCZOS)
 
 
-def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: str, raw_era: str = "") -> None:
+def _draw_roads_and_plaza(
+    draw: ImageDraw.ImageDraw,
+    pal: dict[str, Any],
+    era: str,
+    raw_era: str = "",
+    clip_to_island: bool = False,
+) -> None:
     re_name = str(raw_era or era).strip()
     c_era = _canonical_era(era)
     road = pal["road"]
     edge = pal["road_edge"]
     accent = pal["accent"]
+    rx0, rx1 = (760, 1640) if clip_to_island else (120, WORLD_SIZE - 120)
+    ry0, ry1 = (785, 1570) if clip_to_island else (120, WORLD_SIZE - 120)
     # Soft outer shoulder curb drop shadow for elevated 2.5D boulevard feel
-    draw.rectangle((PLAZA_X - 54, 120, PLAZA_X + 54, WORLD_SIZE - 120), fill=(18, 22, 16, 44))
-    draw.rectangle((120, PLAZA_Y - 54, WORLD_SIZE - 120, PLAZA_Y + 54), fill=(18, 22, 16, 44))
-    draw.rectangle((PLAZA_X - 48, 120, PLAZA_X + 48, WORLD_SIZE - 120), fill=edge)
-    draw.rectangle((PLAZA_X - 40, 120, PLAZA_X + 40, WORLD_SIZE - 120), fill=road)
-    draw.rectangle((120, PLAZA_Y - 48, WORLD_SIZE - 120, PLAZA_Y + 48), fill=edge)
-    draw.rectangle((120, PLAZA_Y - 40, WORLD_SIZE - 120, PLAZA_Y + 40), fill=road)
+    draw.rounded_rectangle((PLAZA_X - 54, ry0, PLAZA_X + 54, ry1), radius=24, fill=(18, 22, 16, 44))
+    draw.rounded_rectangle((rx0, PLAZA_Y - 54, rx1, PLAZA_Y + 54), radius=24, fill=(18, 22, 16, 44))
+    draw.rounded_rectangle((PLAZA_X - 48, ry0, PLAZA_X + 48, ry1), radius=22, fill=edge)
+    draw.rounded_rectangle((PLAZA_X - 40, ry0 + 6, PLAZA_X + 40, ry1 - 6), radius=18, fill=road)
+    draw.rounded_rectangle((rx0, PLAZA_Y - 48, rx1, PLAZA_Y + 48), radius=22, fill=edge)
+    draw.rounded_rectangle((rx0 + 6, PLAZA_Y - 40, rx1 - 6, PLAZA_Y + 40), radius=18, fill=road)
 
     # Inner sunlit boulevard sidewalk/trim strips + subtle flagstone cross-seams
     trim_col = tuple(min(255, c + 24) for c in road)
-    draw.line((PLAZA_X - 36, 140, PLAZA_X - 36, WORLD_SIZE - 140), fill=(*trim_col, 130), width=2)
-    draw.line((PLAZA_X + 36, 140, PLAZA_X + 36, WORLD_SIZE - 140), fill=(*trim_col, 95), width=2)
-    draw.line((140, PLAZA_Y - 36, WORLD_SIZE - 140, PLAZA_Y - 36), fill=(*trim_col, 130), width=2)
-    draw.line((140, PLAZA_Y + 36, WORLD_SIZE - 140, PLAZA_Y + 36), fill=(*trim_col, 95), width=2)
+    draw.line((PLAZA_X - 36, ry0 + 20, PLAZA_X - 36, ry1 - 20), fill=(*trim_col, 130), width=2)
+    draw.line((PLAZA_X + 36, ry0 + 20, PLAZA_X + 36, ry1 - 20), fill=(*trim_col, 95), width=2)
+    draw.line((rx0 + 20, PLAZA_Y - 36, rx1 - 20, PLAZA_Y - 36), fill=(*trim_col, 130), width=2)
+    draw.line((rx0 + 20, PLAZA_Y + 36, rx1 - 20, PLAZA_Y + 36), fill=(*trim_col, 95), width=2)
     if c_era in ("Bronze & Iron Age", "Medieval & Renaissance"):
         seam_c = (*edge, 74)
-        for p in range(220, WORLD_SIZE - 220, 46):
+        for p in range(ry0 + 30, ry1 - 20, 46):
             if abs(p - PLAZA_Y) > 248:
                 draw.line((PLAZA_X - 38, p, PLAZA_X + 38, p), fill=seam_c, width=2)
+        for p in range(rx0 + 30, rx1 - 20, 46):
             if abs(p - PLAZA_X) > 248:
                 draw.line((p, PLAZA_Y - 38, p, PLAZA_Y + 38), fill=seam_c, width=2)
 
@@ -2666,7 +2784,7 @@ def _draw_era_road_traffic(
     )
     count = 4 if re_name in ("Cave Era", "Bronze Age") or not has_huts else 6
     speed_mult = 1.65 if re_name in ("Cyber Age", "Solarpunk Age", "Space Age") else (1.35 if re_name == "Modern Age" else (1.10 if re_name == "Industrial Age" else 0.78))
-    span_lo, span_hi = 340.0, 2060.0
+    span_lo, span_hi = 775.0, 1625.0
     span_len = span_hi - span_lo
 
     for idx, (axis, vdir, fixed_c, spd, off_u, body_rgb) in enumerate(lanes[:count]):
@@ -2678,7 +2796,7 @@ def _draw_era_road_traffic(
             if abs(vx - PLAZA_X) < 115.0:
                 continue
         else:
-            vx, vy = fixed_c, 420.0 + u * 1340.0
+            vx, vy = fixed_c, 800.0 + u * 750.0
             if abs(vy - CAVE_Y) < 135.0 or (has_battle and abs(vy - (PLAZA_Y + 260.0)) < 175.0):
                 continue
         sx, sy = to_screen(vx, vy)
@@ -3990,39 +4108,43 @@ def bake_world_canvas(
     )
     draw = ImageDraw.Draw(world, "RGBA")
 
+    land_mask = _get_archipelago_land_mask() if (season_name == "Earth" and _has_ocean_archipelago_backdrops()) else None
     _draw_biome_environment(draw, season_name, era_index, pal, has_huts)
-    if season_name == "Earth":
-        _draw_ocean_archipelago_frame(
+    if land_mask is None:
+        if season_name == "Earth":
+            _draw_ocean_archipelago_frame(
+                draw,
+                day=day,
+                raw_era=era,
+                pal=pal,
+                is_snowy=(snow_mode in ("day1_snow", "day2_melt", "ice_age")),
+                is_flood=bool(rprof["is_flood"]),
+                has_huts=has_huts,
+                meander=float(rprof["meander"]),
+            )
+        _draw_scenic_north_horizon(
             draw,
             day=day,
             raw_era=era,
+            season_name=season_name,
             pal=pal,
             is_snowy=(snow_mode in ("day1_snow", "day2_melt", "ice_age")),
-            is_flood=bool(rprof["is_flood"]),
-            has_huts=has_huts,
-            meander=float(rprof["meander"]),
+            is_volcano=is_volcano_day,
         )
-    _draw_scenic_north_horizon(
-        draw,
-        day=day,
-        raw_era=era,
-        season_name=season_name,
-        pal=pal,
-        is_snowy=(snow_mode in ("day1_snow", "day2_melt", "ice_age")),
-        is_volcano=is_volcano_day,
-    )
 
-    # Soft ground snowdrift highlights during Day 1 snow or full white Ice Age!
+    # Soft ground snowdrift highlights during Day 1 snow or full white Ice Age (strictly inside island land!).
     if snow_mode in ("day1_snow", "ice_age"):
         frng = random.Random(607 + season * 29 + day)
         for _ in range(95):
             fx = frng.uniform(305 if season_name == "Earth" else 70, WORLD_SIZE - (305 if season_name == "Earth" else 70))
             fy = frng.uniform(310, 2045 if season_name == "Earth" else (WORLD_SIZE - 70))
+            if land_mask is not None and not _is_on_archipelago_land(land_mask, fx, fy):
+                continue
             if abs(fy - river_center_y(fx)) < 98:
                 continue
             rx_s = frng.uniform(32.0, 98.0)
             ry_s = rx_s * frng.uniform(0.36, 0.58)
-            draw.ellipse((fx - rx_s, fy - ry_s, fx + rx_s, fy + ry_s), fill=(246, 251, 255, frng.randint(72, 132)))
+            draw.ellipse((fx - rx_s, fy - ry_s, fx + rx_s, fy + ry_s), fill=(246, 251, 255, frng.randint(52, 98)))
 
     # Standing Great Flood water pools spilling north into the lower village streets on Days 13-14!
     if rprof["is_flood"] and season_name == "Earth":
@@ -4068,15 +4190,20 @@ def bake_world_canvas(
     districts = list(state.get("districts") or []) if has_huts else []
 
     if has_huts:
-        _draw_roads_and_plaza(draw, pal, c_era, raw_era=era)
-        # Re-paint river bridge using exact 10-era geometry (marble/venetian/truss/highway/maglev/eco/orbital)
-        if season_name in ("Earth", "Frostpunk Ice Age"):
+        _draw_roads_and_plaza(draw, pal, c_era, raw_era=era, clip_to_island=(land_mask is not None))
+        # Legacy straight vertical river bridge only when not using painted Ocean Archipelago backdrop
+        if land_mask is None and season_name in ("Earth", "Frostpunk Ice Age"):
             _draw_river_bridge(draw, float(PLAZA_X), river_center_y(PLAZA_X, meander=rprof["meander"]), pal, era)
-        _draw_local_road_connectors(draw, baked_citizens, pal, season_name)
+        land_citizens = (
+            [c for c in baked_citizens if _is_on_archipelago_land(land_mask, float(c["x"]), float(c["y"]))]
+            if land_mask is not None
+            else baked_citizens
+        )
+        _draw_local_road_connectors(draw, land_citizens, pal, season_name)
         if season_name == "Earth":
             _draw_era_docks(draw, era, pal, is_flooded=rprof["is_flood"], meander=rprof["meander"])
         if has_walls and season_name == "Earth":
-            wr = 490.0
+            wr = 405.0 if land_mask is not None else 490.0
             wall_outer = (52, 42, 92) if era == "Cyber Age" else ((52, 134, 88) if era == "Solarpunk Age" else ((48, 76, 108) if era == "Space Age" else (96, 84, 68)))
             wall_inner = (236, 78, 224) if era == "Cyber Age" else ((238, 246, 232) if era == "Solarpunk Age" else ((146, 184, 214) if era == "Space Age" else (198, 178, 142)))
             for start_a, end_a in ((14, 76), (104, 166), (194, 256), (284, 346)):
@@ -4084,58 +4211,58 @@ def bake_world_canvas(
                     (PLAZA_X + wr * math.cos(math.radians(a)), PLAZA_Y + wr * math.sin(math.radians(a)))
                     for a in range(start_a, end_a + 1, 6)
                 ]
-                draw.line(pts, fill=wall_outer, width=22)
-                draw.line(pts, fill=wall_inner, width=14)
+                draw.line(pts, fill=wall_outer, width=20 if land_mask is not None else 22)
+                draw.line(pts, fill=wall_inner, width=12 if land_mask is not None else 14)
                 draw.line(pts, fill=pal["accent"], width=4)
                 for gx, gy in (pts[0], pts[-1]):
-                    draw.ellipse((gx - 18, gy - 18, gx + 18, gy + 18), fill=wall_inner, outline=wall_outer, width=3)
-                    draw.ellipse((gx - 8, gy - 8, gx + 8, gy + 8), fill=pal["accent"])
+                    draw.ellipse((gx - 16, gy - 16, gx + 16, gy + 16), fill=wall_inner, outline=wall_outer, width=3)
+                    draw.ellipse((gx - 7, gy - 7, gx + 7, gy + 7), fill=pal["accent"])
         if has_aqueduct and season_name == "Earth":
-            aq_y = 485
-            draw.rectangle((140, aq_y + 18, WORLD_SIZE - 140, aq_y + 38), fill=(22, 26, 20, 68))
+            aq_y = 795 if land_mask is not None else 485
+            aq_x0, aq_x1 = (840, 1560) if land_mask is not None else (140, WORLD_SIZE - 140)
+            draw.rectangle((aq_x0, aq_y + 18, aq_x1, aq_y + 36), fill=(22, 26, 20, 62))
             aq_stone = (72, 62, 118) if era == "Cyber Age" else ((238, 246, 234) if era == "Solarpunk Age" else (232, 226, 212))
-            draw.rectangle((140, aq_y - 42, WORLD_SIZE - 140, aq_y + 16), fill=aq_stone, outline=(104, 98, 86), width=3)
-            for ax in range(172, WORLD_SIZE - 172, 68):
-                draw.pieslice((ax - 22, aq_y - 24, ax + 22, aq_y + 22), 180, 360, fill=(64, 72, 68))
+            draw.rectangle((aq_x0, aq_y - 38, aq_x1, aq_y + 16), fill=aq_stone, outline=(104, 98, 86), width=3)
+            for ax in range(aq_x0 + 32, aq_x1 - 24, 68):
+                draw.pieslice((ax - 22, aq_y - 22, ax + 22, aq_y + 22), 180, 360, fill=(64, 72, 68))
                 draw.rectangle((ax - 22, aq_y - 1, ax + 22, aq_y + 16), fill=(64, 72, 68))
-            draw.rectangle((140, aq_y - 48, WORLD_SIZE - 140, aq_y - 36), fill=(244, 240, 228), outline=(112, 106, 94), width=2)
-            draw.rectangle((144, aq_y - 45, WORLD_SIZE - 144, aq_y - 39), fill=(72, 246, 255) if era in ("Cyber Age", "Space Age") else (58, 188, 216))
+            draw.rectangle((aq_x0, aq_y - 44, aq_x1, aq_y - 32), fill=(244, 240, 228), outline=(112, 106, 94), width=2)
+            draw.rectangle((aq_x0 + 4, aq_y - 41, aq_x1 - 4, aq_y - 35), fill=(72, 246, 255) if era in ("Cyber Age", "Space Age") else (58, 188, 216))
 
-        # Progressive Weeks 4-10 signature horizontal infrastructure & era landmarks!
+        # Progressive Weeks 4-10 signature horizontal infrastructure & era landmarks (clipped cleanly onto island!).
         if season_name == "Earth":
             if day >= 37:
-                # Industrial+ Steam Railway / Maglev / Eco-Rail corridor across southern belt (y=1668)
-                ry_t = 1668
+                ry_t = 1545 if land_mask is not None else 1668
+                rx_0, rx_1 = (710, 1690) if land_mask is not None else (80, WORLD_SIZE - 80)
                 rail_bed = (48, 36, 86) if era == "Cyber Age" else ((214, 234, 212) if era == "Solarpunk Age" else (96, 88, 78))
                 rail_c = (72, 246, 255) if era in ("Cyber Age", "Space Age") else ((62, 178, 106) if era == "Solarpunk Age" else (188, 194, 202))
-                draw.rectangle((80, ry_t - 12, WORLD_SIZE - 80, ry_t + 12), fill=rail_bed, outline=(42, 38, 36), width=2)
-                for tx_r in range(96, WORLD_SIZE - 96, 22):
+                draw.rounded_rectangle((rx_0, ry_t - 12, rx_1, ry_t + 12), radius=6, fill=rail_bed, outline=(42, 38, 36), width=2)
+                for tx_r in range(rx_0 + 16, rx_1 - 12, 22):
                     draw.rectangle((tx_r - 2, ry_t - 10, tx_r + 2, ry_t + 10), fill=(68, 52, 38))
-                draw.line((80, ry_t - 6, WORLD_SIZE - 80, ry_t - 6), fill=rail_c, width=3)
-                draw.line((80, ry_t + 6, WORLD_SIZE - 80, ry_t + 6), fill=rail_c, width=3)
-                # Sleek locomotive / maglev train gliding west-to-east based on day
-                tr_x = 680 + ((day * 173) % 980)
+                draw.line((rx_0 + 4, ry_t - 6, rx_1 - 4, ry_t - 6), fill=rail_c, width=3)
+                draw.line((rx_0 + 4, ry_t + 6, rx_1 - 4, ry_t + 6), fill=rail_c, width=3)
+                tr_x = (rx_0 + 110) + ((day * 173) % max(120, (rx_1 - rx_0) - 220))
                 tr_col = (244, 82, 228) if era == "Cyber Age" else ((246, 250, 242) if era in ("Solarpunk Age", "Space Age", "Modern Age") else (168, 48, 42))
                 draw.rounded_rectangle((tr_x - 62, ry_t - 18, tr_x + 62, ry_t + 6), radius=6, fill=tr_col, outline=(24, 24, 28), width=2)
                 draw.rectangle((tr_x - 48, ry_t - 14, tr_x + 48, ry_t - 5), fill=(138, 236, 255) if era in ("Modern Age", "Cyber Age", "Solarpunk Age", "Space Age") else (255, 216, 98))
             if day >= 52 and era in ("Cyber Age", "Space Age"):
-                # Glowing Cyber/Space Holographic Archway framing the south plaza entrance
                 arch_c = (244, 82, 228) if era == "Cyber Age" else (86, 238, 255)
                 draw.arc((PLAZA_X - 115, PLAZA_Y + 145, PLAZA_X + 115, PLAZA_Y + 295), 180, 360, fill=arch_c, width=10)
                 draw.arc((PLAZA_X - 108, PLAZA_Y + 152, PLAZA_X + 108, PLAZA_Y + 288), 180, 360, fill=(255, 244, 255), width=3)
             if day >= 58 and era in ("Solarpunk Age", "Space Age"):
-                # Clean white Solarpunk Wind Turbines & Golden Solar Petal Arrays flanking the riverbanks!
-                for wx_t, wy_t in ((695, 1790), (835, 1780), (1565, 1755), (1705, 1745)):
+                wt_spots = ((790, 1585), (900, 1570), (1500, 1570), (1610, 1585)) if land_mask is not None else ((695, 1790), (835, 1780), (1565, 1755), (1705, 1745))
+                for wx_t, wy_t in wt_spots:
                     draw.line((wx_t, wy_t, wx_t, wy_t - 76), fill=(242, 248, 244), width=6)
                     for k_b in range(3):
                         ang_b = math.radians(k_b * 120 + day * 25)
                         draw.line((wx_t, wy_t - 76, wx_t + math.cos(ang_b) * 34, wy_t - 76 + math.sin(ang_b) * 34), fill=(252, 254, 252), width=4)
                     draw.ellipse((wx_t - 5, wy_t - 81, wx_t + 5, wy_t - 71), fill=(250, 212, 72))
     else:
-        # Days 1-3: wild bare valley with soft clearing outside cave (snow-dusted on Day 1, warm thawed earth on Day 2+!)
+        # Days 1-3: pristine wild starter island (snow-blanketed Day 1 -> campfire melt Day 2 -> thaw Day 3!).
         if season_name == "Earth":
-            clr_fill = (206, 222, 238, 128) if snow_mode == "day1_snow" else (138, 122, 84, 112)
-            draw.ellipse((CAVE_X - 185, CAVE_Y - 10, CAVE_X + 185, PLAZA_Y + 115), fill=clr_fill)
+            if land_mask is None:
+                clr_fill = (206, 222, 238, 128) if snow_mode == "day1_snow" else (138, 122, 84, 112)
+                draw.ellipse((CAVE_X - 185, CAVE_Y - 10, CAVE_X + 185, PLAZA_Y + 115), fill=clr_fill)
             _draw_era_docks(draw, era, pal, is_flooded=rprof["is_flood"], meander=rprof["meander"])
         if has_fire:
             _draw_bare_campfire_ring(draw, PLAZA_X, PLAZA_Y)
@@ -4173,6 +4300,8 @@ def bake_world_canvas(
         avoid.append((float(cr["x"]), float(cr["y"]), 96.0))
 
     for d in districts:
+        if land_mask is not None and not _is_on_archipelago_land(land_mask, float(d["x"]), float(d["y"])):
+            continue
         _draw_district(draw, d, pal, c_era)
 
     if has_huts:
@@ -4180,20 +4309,24 @@ def bake_world_canvas(
             cx_p, cy_p = float(c["x"]), float(c["y"])
             if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0:
                 continue
+            if land_mask is not None and not _is_on_archipelago_land(land_mask, cx_p, cy_p):
+                continue
             _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era)
 
     rng = random.Random(2026 + season * 17)
     render_queue: list[tuple[float, str, Any]] = []
     tree_count = 440 if season_name not in ("Ocean World", "Sky Islands", "Moon Base") else 140
     min_tree_y = 352.0 if season_name in ("Earth", "Frostpunk Ice Age") else 70.0
-    max_tree_y = 2045.0 if season_name == "Earth" else (WORLD_SIZE - 70.0)
-    min_tree_x = 305.0 if season_name == "Earth" else 70.0
+    max_tree_y = 1760.0 if land_mask is not None else (2045.0 if season_name == "Earth" else (WORLD_SIZE - 70.0))
+    min_tree_x = 310.0 if season_name == "Earth" else 70.0
     for i in range(tree_count):
         tx = rng.uniform(min_tree_x, WORLD_SIZE - min_tree_x)
         ty = rng.uniform(min_tree_y, max_tree_y)
+        if land_mask is not None and not _is_on_archipelago_land(land_mask, tx, ty):
+            continue
         if has_huts and (abs(tx - PLAZA_X) < 76 or abs(ty - PLAZA_Y) < 76):
             continue
-        if has_aqueduct and abs(ty - 485.0) < 75:
+        if has_aqueduct and abs(ty - (795.0 if land_mask is not None else 485.0)) < 75:
             continue
         if season_name in ("Earth", "Frostpunk Ice Age") and abs(ty - river_center_y(tx)) < 126:
             continue
@@ -4226,11 +4359,13 @@ def bake_world_canvas(
                 continue
             if day >= season_len_b - 6 and math.hypot(cx_b - (PLAZA_X + 265.0), cy_b - (PLAZA_Y - 95.0)) < 102.0:
                 continue
+            if land_mask is not None and not _is_on_archipelago_land(land_mask, cx_b, cy_b):
+                continue
             if int(c["id"]) not in dynamic_citizen_ids:
                 render_queue.append((cy_b, "building", c))
             if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") == "active" and int(c["id"]) % 3 == 1:
                 cx_w, cy_w = cx_b + 52.0, cy_b + 18.0
-                if math.hypot(cx_w - CAVE_X, cy_w - CAVE_Y) >= 165.0:
+                if math.hypot(cx_w - CAVE_X, cy_w - CAVE_Y) >= 165.0 and (land_mask is None or _is_on_archipelago_land(land_mask, cx_w, cy_w)):
                     render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
         if has_wheel and era_index <= 3:
             render_queue.append((float(PLAZA_Y + 72.0), "cart", (PLAZA_X - 148.0, PLAZA_Y + 72.0, 1)))
@@ -4383,8 +4518,8 @@ def bake_world_canvas(
                 _draw_monument(draw, obj, pal, c_era, season_name=season_name)
 
     if season_name == "Earth":
-        # Soft lily pads & golden lotus/reeds hugging natural unfrozen riverbanks!
-        if (not rprof["is_frozen"]) and (not rprof["is_flood"]) and era not in ("Cyber Age", "Space Age"):
+        # Soft lily pads & golden lotus/reeds hugging natural unfrozen riverbanks (legacy flat map only).
+        if (land_mask is None) and (not rprof["is_frozen"]) and (not rprof["is_flood"]) and era not in ("Cyber Age", "Space Age"):
             rw_h = float(rprof["width"])
             rm_b = float(rprof["meander"])
             for li in range(38):
@@ -4398,10 +4533,26 @@ def bake_world_canvas(
                 if li % 4 == 0:
                     draw.ellipse((lx - 2.6, ly - 2.2, lx + 2.6, ly + 1.8), fill=(255, 204, 220, 235))
 
-        # Rich organic meadow details: painted grass blade tufts, mossy pebbles & wildflowers (inside archipelago shoreline!).
+        # Iconic coastal lighthouse standing on the painted sandy southern headland `(1376, 1938)` on Day 10+!
+        if land_mask is not None and day >= 10:
+            lhx, lhy = 1376.0, 1938.0
+            is_fut = era in ("Cyber Age", "Solarpunk Age", "Space Age")
+            draw.ellipse((lhx - 28, lhy - 8, lhx + 34, lhy + 14), fill=(18, 22, 18, 92))
+            draw.polygon([(lhx - 16, lhy + 4), (lhx + 16, lhy + 4), (lhx + 10, lhy - 62), (lhx - 10, lhy - 62)], fill=(238, 240, 244) if is_fut else (232, 224, 208), outline=(30, 27, 24), width=3)
+            if era in ("Industrial Age", "Modern Age"):
+                draw.polygon([(lhx - 14, lhy - 18), (lhx + 14, lhy - 18), (lhx + 12, lhy - 36), (lhx - 12, lhy - 36)], fill=(214, 52, 46))
+            elif is_fut:
+                draw.rectangle((lhx - 11, lhy - 40, lhx + 11, lhy - 30), fill=(78, 242, 255))
+            draw.rectangle((lhx - 13, lhy - 68, lhx + 13, lhy - 60), fill=(62, 68, 78), outline=(30, 27, 24), width=2)
+            draw.rectangle((lhx - 8, lhy - 82, lhx + 8, lhy - 68), fill=(92, 246, 255) if is_fut else (255, 228, 108), outline=(30, 27, 24), width=2)
+            draw.polygon([(lhx - 13, lhy - 82), (lhx, lhy - 98), (lhx + 13, lhy - 82)], fill=(68, 198, 224) if is_fut else (196, 54, 46), outline=(30, 27, 24), width=2)
+
+        # Rich organic meadow details: painted grass blade tufts, mossy pebbles & wildflowers (strictly inside island grass!).
         for k_g in range(360):
             gx = rng.uniform(305, WORLD_SIZE - 305)
             gy = rng.uniform(355, 2040)
+            if land_mask is not None and not _is_on_archipelago_land(land_mask, gx, gy):
+                continue
             if abs(gy - river_center_y(gx, meander=float(rprof["meander"]))) < float(rprof["width"]) + 28 or math.hypot(gx - PLAZA_X, gy - PLAZA_Y) < 252:
                 continue
             if math.hypot(gx - CAVE_X, gy - CAVE_Y) < 155:
@@ -8420,9 +8571,10 @@ def render_episode(
         out_trees=placed_trees,
         disaster_name_override=disaster_name,
     )
+    use_archipelago_art = (season_name == "Earth") and _has_ocean_archipelago_backdrops()
     bridge_sprite: Image.Image | None = (
         _make_river_bridge_sprite(pal, era)
-        if (has_huts and season_name in ("Earth", "Frostpunk Ice Age"))
+        if (has_huts and (not use_archipelago_art) and season_name in ("Earth", "Frostpunk Ice Age"))
         else None
     )
     vignette = _build_vignette_overlay()
@@ -8779,31 +8931,62 @@ def render_episode(
                         draw.ellipse((csx - crx, csy - cry, csx + crx, csy + cry), fill=(12, 20, 14, 15))
                         draw.ellipse((csx - crx * 0.65, csy - cry * 0.62, csx + crx * 0.65, csy + cry * 0.62), fill=(12, 20, 14, 11))
 
-            # 1. Subtle horizontal animated shimmer/ripple lines on open liquid rivers.
+            # 1. Animated shimmer/ripple glints on open turquoise ocean bays (or legacy river for non-Earth biomes).
             if (not rprof["is_frozen"]) and (season_name not in ("Mars Colony", "Moon Base", "Sky Islands") or era_index >= 4):
-                max_off_y = max(14.0, float(rprof["width"]) * 0.55)
-                for rx0, ry_off, rlen, rspd, rph in river_streaks:
-                    gx = ((rx0 + t_s * rspd) % (WORLD_SIZE - 120)) + 60.0
-                    gy = river_center_y(gx, meander=meander) + _clamp(ry_off, -max_off_y, max_off_y)
-                    if x0 - 90 <= gx <= x1 + 90 and y0 - 40 <= gy <= y1 + 40:
-                        shimmer = 0.45 + 0.55 * math.sin(t_s * 3.4 + rph)
-                        sx, sy = to_screen(gx, gy)
-                        half_l = rlen * 0.5 * zoom
-                        alpha = int(125 * shimmer)
-                        draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
-                        draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
+                if use_archipelago_art:
+                    ocean_glints = (
+                        (760, 420, 46, 12, 0.2), (1080, 380, 54, 10, 1.1), (1380, 440, 48, 13, 2.3),
+                        (1640, 410, 44, 11, 3.0), (1190, 560, 52, 9, 0.8), (620, 740, 38, 10, 1.7),
+                        (1780, 750, 38, 10, 2.6), (540, 1260, 42, 9, 0.5), (1860, 1290, 42, 9, 1.9),
+                        (620, 1520, 36, 11, 3.4), (1790, 1540, 36, 11, 2.1), (980, 1940, 44, 12, 0.9),
+                        (1180, 2020, 52, 13, 2.0), (1340, 2110, 46, 11, 3.2), (820, 2080, 48, 10, 1.4),
+                        (1620, 2060, 48, 10, 2.8),
+                    )
+                    for ox_g, oy_g, olen, ospd, oph in ocean_glints:
+                        gx = ox_g + math.sin(t_s * 0.55 + oph) * ospd * 2.2
+                        gy = oy_g + math.cos(t_s * 0.42 + oph) * 4.0
+                        if x0 - 90 <= gx <= x1 + 90 and y0 - 40 <= gy <= y1 + 40:
+                            shimmer = 0.38 + 0.62 * math.sin(t_s * 2.8 + oph)
+                            sx, sy = to_screen(gx, gy)
+                            half_l = olen * 0.5 * zoom
+                            alpha = int(132 * shimmer)
+                            gl_col = (148, 248, 255, alpha) if era in ("Cyber Age", "Space Age") else (238, 252, 255, alpha)
+                            draw.line((sx - half_l, sy, sx + half_l, sy), fill=gl_col, width=max(2, int(2.6 * zoom)))
+                else:
+                    max_off_y = max(14.0, float(rprof["width"]) * 0.55)
+                    for rx0, ry_off, rlen, rspd, rph in river_streaks:
+                        gx = ((rx0 + t_s * rspd) % (WORLD_SIZE - 120)) + 60.0
+                        gy = river_center_y(gx, meander=meander) + _clamp(ry_off, -max_off_y, max_off_y)
+                        if x0 - 90 <= gx <= x1 + 90 and y0 - 40 <= gy <= y1 + 40:
+                            shimmer = 0.45 + 0.55 * math.sin(t_s * 3.4 + rph)
+                            sx, sy = to_screen(gx, gy)
+                            half_l = rlen * 0.5 * zoom
+                            alpha = int(125 * shimmer)
+                            draw.line((sx - half_l, sy, sx + half_l, sy), fill=(238, 250, 245, alpha), width=max(2, int(2.6 * zoom)))
+                            draw.line((sx - half_l * 0.55, sy + 5 * zoom, sx + half_l * 0.55, sy + 5 * zoom), fill=(255, 244, 210, int(alpha * 0.65)), width=max(1, int(1.6 * zoom)))
 
-            # 1b. Animated era-authentic watercraft (or 5 Sea Raider warships on Day 35) — drawn strictly UNDER the bridge!
+            # 1b. Animated era-authentic watercraft (or 5 Sea Raider warships on Day 35) sailing open ocean bays!
             if season_name == "Earth" and (not rprof["is_frozen"]) and (has_river_boats or is_raider_day):
                 boat_count = 5 if is_raider_day else 3
                 for b_idx in range(boat_count):
                     dir_b = 1 if b_idx % 2 == 0 else -1
-                    bx_w = ((340.0 + b_idx * (420.0 if is_raider_day else 740.0) + dir_b * t_s * (46.0 + b_idx * 9.0)) % (WORLD_SIZE - 260)) + 130.0
-                    by_w = river_center_y(bx_w, meander=meander) + (-18.0, 16.0, -4.0, 14.0, -14.0)[b_idx % 5]
+                    if use_archipelago_art:
+                        if b_idx % 2 == 0:
+                            # South turquoise harbor bay lane (clear of sandy lighthouse headland!)
+                            bx_w = 880.0 + ((b_idx * 170.0 + dir_b * t_s * 24.0) % 440.0)
+                            by_w = 1965.0 + (b_idx % 3) * 42.0
+                        else:
+                            # North open turquoise sea lane between twin bridged satellite islets!
+                            bx_w = 900.0 + ((b_idx * 220.0 + dir_b * t_s * 28.0) % 580.0)
+                            by_w = 470.0 + (b_idx % 2) * 56.0
+                        in_br_shadow = False
+                    else:
+                        bx_w = ((340.0 + b_idx * (420.0 if is_raider_day else 740.0) + dir_b * t_s * (46.0 + b_idx * 9.0)) % (WORLD_SIZE - 260)) + 130.0
+                        by_w = river_center_y(bx_w, meander=meander) + (-18.0, 16.0, -4.0, 14.0, -14.0)[b_idx % 5]
+                        in_br_shadow = has_huts and abs(bx_w - PLAZA_X) < 78.0
                     if x0 - 110 <= bx_w <= x1 + 110 and y0 - 80 <= by_w <= y1 + 80:
                         bsx, bsy = to_screen(bx_w, by_w)
                         bsy += math.sin(t_s * 3.8 + b_idx * 2.1) * 2.2 * zoom
-                        in_br_shadow = has_huts and abs(bx_w - PLAZA_X) < 78.0
                         _draw_era_boat(
                             draw, bsx, bsy, zoom, dir_b, raw_era=era,
                             shade_b=(0.68 if in_br_shadow else 1.0),

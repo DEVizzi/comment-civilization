@@ -1573,7 +1573,7 @@ def simulate_day(
         )
         beat3 = (
             "One strict rule: nothing spawns before its era. "
-            "Ask for fire or huts in the Cave Era? Done! Ask for a rocket? Denied until 2086!"
+            "Ask for fire or huts in the Cave Era? Done! Ask for a rocket? Denied until 1961!"
         )
         beat4 = (
             "Comment right now to become Citizen Number 1 and claim the permanent O G badge. "
@@ -1583,7 +1583,7 @@ def simulate_day(
         spawn_toast = "MEET MILO • THE TIMEKEEPER"
         up_toast = "70 DAYS • 10,000 BC TO SPACE"
         gw_toast = "RULE: ERA ACCURACY ONLY!"
-        vote_toast = "NO ROCKETS UNTIL 2086!"
+        vote_toast = "NO ROCKETS UNTIL 1961!"
     elif day == 1:
         if rollover_info:
             beat1 = f"Season {season} has begun on {season_name}, and {pop} {'legend' if pop == 1 else 'legends'} just landed!"
@@ -1965,12 +1965,12 @@ def simulate_day(
 
     if is_empty_launch:
         waypoints = [
-            {"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X - 40, "target_y": CAVE_Y + 35, "zoom": 1.48, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": -1},
-            {"t_start": 4.2, "t_end": 8.4, "target_x": CAVE_X + 60, "target_y": CAVE_Y + 55, "zoom": 1.76, "callout": spawn_toast, "icon": "bolt", "beat": "spawn", "focus_id": -1},
-            {"t_start": 8.4, "t_end": 12.6, "target_x": CAVE_X, "target_y": CAVE_Y + 75, "zoom": 1.56, "callout": up_toast, "icon": "spark", "beat": "upgrade", "focus_id": -1},
-            {"t_start": 12.6, "t_end": 16.8, "target_x": CAVE_X, "target_y": CAVE_Y + 60, "zoom": 1.32, "callout": gw_toast, "icon": "star", "beat": "roadmap", "focus_id": -1},
-            {"t_start": 16.8, "t_end": 20.8, "target_x": CAVE_X, "target_y": CAVE_Y + 92, "zoom": 1.80, "callout": vote_toast, "icon": "crown", "beat": "monument", "focus_id": -1},
-            {"t_start": 20.8, "t_end": 25.0, "target_x": PLAZA_X, "target_y": PLAZA_Y + 120, "zoom": 0.88, "callout": "COMMENT NOW FOR CITIZEN #1!", "icon": "down", "beat": "cta", "focus_id": -1},
+            {"t_start": 0.0, "t_end": 4.2, "target_x": PLAZA_X, "target_y": PLAZA_Y - 10, "zoom": 0.90, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": -1},
+            {"t_start": 4.2, "t_end": 8.4, "target_x": CAVE_X, "target_y": CAVE_Y + 45, "zoom": 1.44, "callout": spawn_toast, "icon": "bolt", "beat": "spawn", "focus_id": -1},
+            {"t_start": 8.4, "t_end": 12.6, "target_x": CAVE_X, "target_y": CAVE_Y + 60, "zoom": 1.24, "callout": up_toast, "icon": "spark", "beat": "upgrade", "focus_id": -1},
+            {"t_start": 12.6, "t_end": 16.8, "target_x": PLAZA_X, "target_y": PLAZA_Y + 20, "zoom": 0.94, "callout": gw_toast, "icon": "star", "beat": "roadmap", "focus_id": -1},
+            {"t_start": 16.8, "t_end": 20.8, "target_x": CAVE_X, "target_y": CAVE_Y + 75, "zoom": 1.46, "callout": vote_toast, "icon": "crown", "beat": "monument", "focus_id": -1},
+            {"t_start": 20.8, "t_end": 25.0, "target_x": PLAZA_X, "target_y": PLAZA_Y + 20, "zoom": 0.86, "callout": "COMMENT NOW FOR CITIZEN #1!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
     elif not has_huts:
         cave_up_cid = int(any_upgrade_item["id"]) if any_upgrade_item else leader_id
@@ -1993,21 +1993,21 @@ def simulate_day(
             else None,
         )
         waypoints = [
-            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X, "target_y": CAVE_Y + 80, "zoom": 1.24, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id}, hook_spot),
-            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.88, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id}, spawn_spot),
-            _with_spotlight({"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.92, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": cave_up_cid}, cave_up_spot),
-            _with_spotlight({"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.82, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": cave_gw_cid}, cave_gw_spot),
-            {"t_start": 17.4, "t_end": 21.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 15, "zoom": 1.48, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
-            {"t_start": 21.2, "t_end": 26.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 25, "zoom": 1.02, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
+            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X, "target_y": CAVE_Y + 80, "zoom": 0.94, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id}, hook_spot),
+            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.66, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id}, spawn_spot),
+            _with_spotlight({"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.70, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": cave_up_cid}, cave_up_spot),
+            _with_spotlight({"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.56, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": cave_gw_cid}, cave_gw_spot),
+            {"t_start": 17.4, "t_end": 21.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 15, "zoom": 1.24, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
+            {"t_start": 21.2, "t_end": 26.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 25, "zoom": 0.86, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
         ]
     else:
         spawn_xy = (int(spawn_pick["x"]), int(spawn_pick["y"])) if spawn_pick else (PLAZA_X + 260, PLAZA_Y - 190)
         up_xy = (int(upgrade_focus_item["x"]), int(upgrade_focus_item["y"])) if upgrade_focus_item else (CAVE_X, CAVE_Y)
         gw_xy = (CAVE_X, CAVE_Y - 75) if day in (7, 8) else ((int(top3_summary[0]["x"]), int(top3_summary[0]["y"])) if top3_summary else (CAVE_X, CAVE_Y))
         if day in (8, 10, 13):
-            mon_xy = (PLAZA_X, 1860)  # Showcase Bronze Age river docks / sailing boats / swelling flood river!
+            mon_xy = (PLAZA_X, 1780)  # Showcase Bronze Age archipelago harbor docks, fishers & sailing boats!
         elif day == 16:
-            mon_xy = (PLAZA_X, 560)   # Showcase Classical Age elevated white marble Aqueduct!
+            mon_xy = (PLAZA_X, 795)   # Showcase Classical Age elevated white marble Aqueduct!
         elif day == 17:
             mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
         elif new_custom_resources:
@@ -2030,16 +2030,16 @@ def simulate_day(
         )
         rocket_xy = (PLAZA_X + 265, PLAZA_Y - 95)  # 266px clearance from Original Cave (1200, 1075).
         battle_xy = (PLAZA_X, PLAZA_Y + 260)       # Exact midpoint of _draw_faction_battle_scene armies.
-        hook_xy = rocket_xy if is_season_finale else (battle_xy if battle is not None else (PLAZA_X, PLAZA_Y - 25))
-        hook_zoom = 1.46 if is_season_finale else (1.36 if battle is not None else 1.12)
-        cta_xy = rocket_xy if is_season_finale else (PLAZA_X, PLAZA_Y + 35)
-        cta_zoom = 1.16 if is_season_finale else 0.90
+        hook_xy = rocket_xy if is_season_finale else (battle_xy if battle is not None else (PLAZA_X, PLAZA_Y - 10))
+        hook_zoom = 1.24 if is_season_finale else (1.16 if battle is not None else 0.92)
+        cta_xy = rocket_xy if is_season_finale else (PLAZA_X, PLAZA_Y + 25)
+        cta_zoom = 0.94 if is_season_finale else 0.86
         waypoints = [
             _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": hook_xy[0], "target_y": hook_xy[1], "zoom": hook_zoom, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id, "entity_hint": ("rocket" if is_season_finale else (battle["name"] if battle else leader_name))}, hook_spot),
-            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.78, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id, "entity_hint": (str(spawn_pick["display_name"]) if spawn_pick else "")}, spawn_spot),
-            _with_spotlight({"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 1.82, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id, "entity_hint": (str(upgrade_focus_item["display_name"]) if upgrade_focus_item else "")}, up_spot),
-            _with_spotlight({"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.48 if day in (7, 8) else 1.68, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid, "entity_hint": (str(great_work["display_name"]) if great_work else "cave")}, gw_spot),
-            {"t_start": 17.6, "t_end": 21.4, "target_x": (battle_xy[0] if (battle is not None and not new_custom_resources) else mon_xy[0]), "target_y": (battle_xy[1] if (battle is not None and not new_custom_resources) else mon_xy[1]), "zoom": 1.38 if (battle is not None and not new_custom_resources) else (1.56 if day in (8, 10, 13) else 1.62), "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1, "entity_hint": (str(new_custom_resources[0]["display_name"]) if new_custom_resources else ("aqueduct" if day == 16 else ("colosseum" if day == 17 else (str(vote_result["district_name"]) if vote_result else ""))))},
+            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.66, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id, "entity_hint": (str(spawn_pick["display_name"]) if spawn_pick else "")}, spawn_spot),
+            _with_spotlight({"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 1.68, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id, "entity_hint": (str(upgrade_focus_item["display_name"]) if upgrade_focus_item else "")}, up_spot),
+            _with_spotlight({"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.32 if day in (7, 8) else 1.54, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid, "entity_hint": (str(great_work["display_name"]) if great_work else "cave")}, gw_spot),
+            {"t_start": 17.6, "t_end": 21.4, "target_x": (battle_xy[0] if (battle is not None and not new_custom_resources) else mon_xy[0]), "target_y": (battle_xy[1] if (battle is not None and not new_custom_resources) else mon_xy[1]), "zoom": 1.20 if (battle is not None and not new_custom_resources) else (1.18 if day in (8, 10, 13) else 1.48), "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1, "entity_hint": (str(new_custom_resources[0]["display_name"]) if new_custom_resources else ("aqueduct" if day == 16 else ("colosseum" if day == 17 else (str(vote_result["district_name"]) if vote_result else ""))))},
             {"t_start": 21.4, "t_end": 26.5, "target_x": cta_xy[0], "target_y": cta_xy[1], "zoom": cta_zoom, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1, "entity_hint": ("rocket" if is_season_finale else "")},
         ]
 
