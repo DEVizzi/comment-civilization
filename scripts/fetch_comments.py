@@ -41,7 +41,7 @@ MAX_REFERRALS_PER_DAY = 2
 MAX_REFERRALS_PER_SEASON = 10
 REVIVAL_BONUS_GOLD = 15
 
-IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
+IG_GRAPH_BASE = "https://graph.facebook.com/v27.0"
 HTTP_TIMEOUT_S = 25
 
 JOBS_BY_ERA = {

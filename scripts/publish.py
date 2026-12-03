@@ -30,7 +30,7 @@ DEFAULT_STATE_PATH = ROOT_DIR / "state" / "world_state.json"
 DEFAULT_PLAN_PATH = ROOT_DIR / "tmp" / "episode_plan.json"
 DEFAULT_VIDEO_PATH = ROOT_DIR / "output" / "short.mp4"
 
-IG_GRAPH_BASE = "https://graph.facebook.com/v19.0"
+IG_GRAPH_BASE = "https://graph.facebook.com/v27.0"
 RESUMABLE_CHUNK_BYTES = 4 * 1024 * 1024
 RETRIABLE_STATUS = {500, 502, 503, 504}
 
