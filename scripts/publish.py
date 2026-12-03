@@ -234,6 +234,7 @@ def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
             data={
                 "media_type": "REELS",
                 "upload_type": "resumable",
+                "share_to_feed": "true",
                 "caption": caption[:2100],
             },
             timeout=30,

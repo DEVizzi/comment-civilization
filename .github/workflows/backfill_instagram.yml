@@ -79,8 +79,10 @@ jobs:
             exit 1
           fi
           ffmpeg -y -i "$SRC_MP4" \
-            -c:v copy \
-            -c:a aac -b:a 128k -ar 48000 -ac 2 \
+            -c:v libx264 -preset veryfast -crf 20 \
+            -profile:v high -level 4.1 -pix_fmt yuv420p \
+            -r 30 -g 60 -keyint_min 60 -sc_threshold 0 -bf 2 \
+            -c:a aac -profile:a aac_low -b:a 128k -ar 48000 -ac 2 \
             -movflags +faststart \
             tmp/backfill/reel_ready.mp4
           ls -lh tmp/backfill/reel_ready.mp4
@@ -136,23 +138,7 @@ jobs:
           if [ -f tmp_published_id.txt ]; then
             MID="$(cat tmp_published_id.txt)"
             echo "[OK] Published via IPv4 probe! media_id=$MID"
-            python - <<'PY'
-            import json, os, datetime as dt
-            from pathlib import Path
-            mid = Path("tmp_published_id.txt").read_text().strip()
-            day = int(os.environ["EPISODE_DAY"])
-            p = Path("state/world_state.json")
-            st = json.loads(p.read_text(encoding="utf-8"))
-            pub = st.setdefault("published_videos", [])
-            yt = ""
-            for e in pub:
-                if isinstance(e, dict) and int(e.get("day", -1)) == day:
-                    yt = str(e.get("youtube_id") or "")
-            pub[:] = [e for e in pub if not (isinstance(e, dict) and int(e.get("day", -1)) == day)]
-            pub.append({"day": day, "youtube_id": yt, "instagram_id": mid, "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")})
-            p.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8")
-            print(f"[OK] Linked IG {mid} + YT {yt} for Day {day}")
-            PY
+            python -c 'import json, os, datetime as dt; from pathlib import Path; mid = Path("tmp_published_id.txt").read_text().strip(); day = int(os.environ["EPISODE_DAY"]); p = Path("state/world_state.json"); st = json.loads(p.read_text(encoding="utf-8")); pub = st.setdefault("published_videos", []); yt = next((str(e.get("youtube_id") or "") for e in pub if isinstance(e, dict) and int(e.get("day", -1)) == day), ""); pub[:] = [e for e in pub if not (isinstance(e, dict) and int(e.get("day", -1)) == day)]; pub.append({"day": day, "youtube_id": yt, "instagram_id": mid, "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")}); p.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8"); print(f"[OK] Linked IG {mid} + YT {yt} for Day {day}")'
             rm -f tmp_published_id.txt
             exit 0
           fi
