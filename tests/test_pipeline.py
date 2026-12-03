@@ -1370,10 +1370,7 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertEqual(p1["narrator"]["era_key"], "era_0_cave")
         turns = p1.get("dialogue_turns") or []
         self.assertEqual(len(turns), 4)
-        self.assertEqual(turns[0]["speaker"], "narrator")
-        self.assertEqual(turns[1]["speaker"], "mascot")
-        self.assertEqual(turns[2]["speaker"], "mascot")
-        self.assertEqual(turns[3]["speaker"], "mascot")
+        self.assertTrue(all(t["speaker"] == "mascot" for t in turns))
         cue_moods = [c["mood"] for c in p1["narrator"]["mood_cues"]]
         self.assertEqual(cue_moods[0], "shocked")
         self.assertIn("smug", cue_moods)
@@ -1443,15 +1440,24 @@ class TestCommentCivilization(unittest.TestCase):
             self.assertIsNotNone(pack, f"Missing mascot pack for {expected_key}")
             self.assertEqual(pack["era_key"], expected_key)
             self.assertEqual(pack.get("character"), "izzi")
+            self.assertEqual(pack.get("style"), "chunky_chibi")
             for m in ("idle", "idle_blink", "talking", "talk_half", "talk_wide", "talk_o", "smug", "smug_talk", "shocked", "shocked_talk"):
                 self.assertIn(m, pack["active"])
                 self.assertIn(m, pack["rest"])
                 self.assertEqual(pack["active"][m].mode, "RGBA")
 
-        # 5. Dual-voice mascot state resolver: closed-mouth silent reactions for narrator, animated open-mouth visemes for Izzi.
-        we_dual = [
-            {"text": "freezing", "start": 0.5, "end": 0.8, "speaker": "narrator"},
-            {"text": "gold", "start": 1.2, "end": 1.5, "speaker": "narrator"},
+        # 5. Solo female voice config (en-US-AvaNeural -> en-US-EmmaNeural @ +18%, +2Hz; zero male voices).
+        self.assertEqual(render_video.VOICES[0], "en-US-AvaNeural")
+        self.assertEqual(render_video.VOICES[1], "en-US-EmmaNeural")
+        self.assertEqual(render_video.IZZI_VOICES, render_video.VOICES)
+        self.assertEqual(render_video.TTS_RATE, "+18%")
+        self.assertEqual(render_video.TTS_PITCH, "+2Hz")
+        self.assertEqual(render_video.GOLD_HIGHLIGHT, (255, 213, 79))
+
+        # 6. Solo Izzi state resolver syncs to both real voiceover amplitude & word timestamps (no male muting!).
+        we_solo = [
+            {"text": "freezing", "start": 0.5, "end": 0.8, "speaker": "mascot"},
+            {"text": "gold", "start": 1.2, "end": 1.5, "speaker": "mascot"},
             {"text": "world", "start": 5.0, "end": 5.2, "speaker": "mascot"},
             {"text": "Denied", "start": 7.4, "end": 7.7, "speaker": "mascot"},
         ]
@@ -1460,20 +1466,28 @@ class TestCommentCivilization(unittest.TestCase):
             {"t_norm": 0.3, "t_end_norm": 0.7, "mood": "talking"},
             {"t_norm": 0.7, "t_end_norm": 1.0, "mood": "smug"},
         ]
-        # Narrator saying "freezing" -> Izzi silently shocked (is_speaking=False, mouth CLOSED!)
-        self.assertEqual(render_video._resolve_mascot_state(0.6, 10.0, we_dual, cues), ("shocked", "shocked", False))
-        # Narrator saying "gold" -> Izzi silently smug (is_speaking=False, mouth CLOSED!)
-        self.assertEqual(render_video._resolve_mascot_state(1.3, 10.0, we_dual, cues), ("smug", "smug", False))
-        # Izzi saying "world" -> active lip-sync open vowel (`talk_o`, is_speaking=True!)
-        st_w = render_video._resolve_mascot_state(5.1, 10.0, we_dual, cues)
-        self.assertIn(st_w[0], ("talk_o", "talk_half", "talk_wide", "talking"))
-        self.assertTrue(st_w[2])
-        # Izzi pause at 6.0s -> mouth snaps shut (`is_speaking=False`)
-        self.assertFalse(render_video._resolve_mascot_state(6.0, 10.0, we_dual, cues)[2])
-        # Izzi saying "Denied" -> smug_talk / smug with is_speaking=True!
-        st_d = render_video._resolve_mascot_state(7.52, 10.0, we_dual, cues)
-        self.assertIn(st_d[0], ("smug_talk", "smug"))
-        self.assertTrue(st_d[2])
+        # High amplitude peak during "world" -> lively open mouth (`talk_wide` or `talk_o`)
+        st_hi = render_video._resolve_mascot_state(5.1, 10.0, we_solo, cues, voice_amp=0.72)
+        self.assertIn(st_hi[0], ("talk_wide", "talk_o"))
+        self.assertTrue(st_hi[2])
+        # Quiet mid amplitude -> `talk_half` or `talk_o`
+        st_mid = render_video._resolve_mascot_state(0.6, 10.0, we_solo, cues, voice_amp=0.22)
+        self.assertEqual(st_mid[0], "talk_half")
+        self.assertTrue(st_mid[2])
+        # Silence between words -> mouth snaps shut (`is_speaking=False`)
+        st_sil = render_video._resolve_mascot_state(6.0, 10.0, we_solo, cues, voice_amp=0.01)
+        self.assertIn(st_sil[0], ("idle", "idle_blink"))
+        self.assertFalse(st_sil[2])
+        # "Denied" -> smug_talk with is_speaking=True!
+        st_d = render_video._resolve_mascot_state(7.52, 10.0, we_solo, cues, voice_amp=0.45)
+        self.assertEqual(st_d, ("smug_talk", "smug", True))
+
+        # 7. Reactive vector micro-icons (❄️ snow, 👑 crown, ❌ deny, ✨ spark) & no double-X during full DENIED gag.
+        self.assertEqual(render_video._resolve_micro_icon(0.6, we_solo, "talking", is_snowy=True), "snow")
+        self.assertEqual(render_video._resolve_micro_icon(1.3, we_solo, "talking"), "crown")
+        self.assertEqual(render_video._resolve_micro_icon(7.5, we_solo, "smug", denied_active=False), "deny")
+        self.assertIsNone(render_video._resolve_micro_icon(7.5, we_solo, "smug", denied_active=True))
+        self.assertEqual(render_video._resolve_micro_icon(4.0, we_solo, "talking"), "spark")
 
         # 6. Phonetic TTS maps Izzi -> Izzy for natural voice output and restores Izzi in captions (preserving speaker).
         self.assertIn("Izzy", render_video.sanitize_tts_phonetics("I'm Izzi, the Timekeeper!"))

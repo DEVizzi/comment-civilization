@@ -2240,9 +2240,9 @@ def simulate_day(
         "word_count": len(script.split()),
         "beats": {"hook": beat1, "citizens": beat2, "landmark": beat3, "cta": beat4},
         "dialogue_turns": [
-            {"speaker": "narrator", "beat": "hook", "text": beat1},
+            {"speaker": "mascot", "beat": "hook", "text": beat1},
             {"speaker": "mascot", "beat": "citizens", "text": beat2},
-            {"speaker": "mascot" if is_empty_launch else "narrator", "beat": "landmark", "text": beat3},
+            {"speaker": "mascot", "beat": "landmark", "text": beat3},
             {"speaker": "mascot", "beat": "cta", "text": beat4},
         ],
         "narrator": narrator_meta,
