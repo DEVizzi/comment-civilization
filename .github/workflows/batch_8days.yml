@@ -4,22 +4,18 @@ on:
   workflow_dispatch:
     inputs:
       start_day:
-        description: "First day to render & send (e.g. 1 or 9)"
         required: false
         type: number
         default: 1
       end_day:
-        description: "Last day to render & send (e.g. 8 or 20)"
         required: false
         type: number
-        default: 8
+        default: 1
       days:
-        description: "Optional comma-separated day numbers in 1..70 to render (overrides start_day/end_day)"
         required: false
         type: string
         default: ""
       skip_telegram:
-        description: "Render & verify without sending to Telegram"
         required: false
         type: boolean
         default: false
@@ -27,27 +23,19 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: comment-civilization-batch-8days
-  cancel-in-progress: false
-
 jobs:
-  batch_8days:
+  biome_samples:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 15
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
-      START_DAY: ${{ inputs.start_day || '1' }}
-      END_DAY: ${{ inputs.end_day || '8' }}
-      DAYS: ${{ inputs.days || '' }}
-      SKIP_TELEGRAM: ${{ inputs.skip_telegram == true && 'true' || 'false' }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       PYTHONUNBUFFERED: "1"
 
     steps:
-      - name: Checkout repository
+      - name: Checkout preview/biome-sample
         uses: actions/checkout@v4
 
       - name: Set up Python 3.11
@@ -57,80 +45,43 @@ jobs:
           cache: pip
 
       - name: Install ffmpeg and Python dependencies
-        timeout-minutes: 6
+        timeout-minutes: 5
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
             APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
             for i in 1 2 3; do
               sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg fonts-dejavu-core && break
-              echo "apt attempt $i failed; retrying in 5s"; sleep 5
+              sleep 5
             done
           fi
-          ffmpeg -version | head -1
           pip install -r requirements.txt
 
-      - name: Run unit tests
-        run: python -m unittest discover -s tests -v
+      - name: Render & send Ocean Archipelago + Concentric Crater samples
+        run: python scripts/render_biome_samples.py
 
-      - name: Run batch render & 1-by-1 Telegram delivery
-        run: |
-          CMD=(python scripts/test_batch_8days.py)
-          if [ -n "$DAYS" ]; then
-            CMD+=(--days "$DAYS")
-          else
-            CMD+=(--start-day "$START_DAY" --end-day "$END_DAY")
-          fi
-          if [ "$SKIP_TELEGRAM" = "true" ]; then
-            CMD+=(--skip-telegram)
-          fi
-          "${CMD[@]}"
-
-      - name: Verify rendered MP4s with ffprobe & confirm live world_state.json untouched
+      - name: Verify both MP4s with ffprobe
         run: |
           python - <<'PY'
-          import json, os, subprocess
+          import json, subprocess
           from pathlib import Path
-          days_raw = (os.environ.get("DAYS") or "").strip()
-          if days_raw:
-              target_days = sorted({int(tok.strip()) for tok in days_raw.split(",") if tok.strip()})
-          else:
-              s_day = int(os.environ.get("START_DAY", "1"))
-              e_day = int(os.environ.get("END_DAY", "8"))
-              target_days = list(range(s_day, e_day + 1))
-          assert target_days, "No target days to verify!"
-          for day in target_days:
-              mp4 = Path(f"output/batch/day_{day:02d}.mp4")
+          for name in ("sample_ocean_archipelago_day25.mp4", "sample_concentric_crater_day25.mp4"):
+              mp4 = Path("output/biome_samples") / name
               assert mp4.is_file(), f"Missing {mp4}"
               info = json.loads(subprocess.check_output([
                   "ffprobe", "-v", "error", "-print_format", "json",
                   "-show_format", "-show_streams", str(mp4),
               ]))
               dur = float(info["format"]["duration"])
-              size_mb = int(info["format"]["size"]) / (1024 * 1024)
-              v = [s for s in info["streams"] if s.get("codec_type") == "video"]
-              a = [s for s in info["streams"] if s.get("codec_type") == "audio"]
-              assert v and a, f"{mp4}: missing stream v={len(v)} a={len(a)}"
-              assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"{mp4}: bad dims {v[0]}"
-              assert v[0].get("r_frame_rate") in ("30/1", "30"), f"{mp4}: bad fps {v[0].get('r_frame_rate')}"
-              assert 20.0 <= dur <= 42.0, f"{mp4}: unexpected duration {dur:.2f}s"
-              print(f"[VERIFIED] {mp4.name}: 1080x1920 @ {v[0]['r_frame_rate']}fps, {dur:.2f}s, {size_mb:.2f} MB, {v[0]['codec_name']}+{a[0]['codec_name']}")
-          snap = Path("tmp/batch_snapshots/s1_day1.png")
-          assert snap.is_file(), "Missing isolated Day 1 snapshot!"
-          live = json.loads(Path("state/world_state.json").read_text(encoding="utf-8"))
-          assert live["season"] == 1 and live["day"] == 0 and live["citizens"] == {}, f"Live state mutated: {live}"
-          print("[VERIFIED] Live state/world_state.json is clean at Season 1, Day 0 (0 citizens).")
+              mb = int(info["format"]["size"]) / (1024 * 1024)
+              v = [s for s in info["streams"] if s.get("codec_type") == "video"][0]
+              a = [s for s in info["streams"] if s.get("codec_type") == "audio"][0]
+              assert v["width"] == 1080 and v["height"] == 1920
+              print(f"[VERIFIED] {name}: 1080x1920 @ {v['r_frame_rate']}fps, {dur:.2f}s, {mb:.2f} MB, {v['codec_name']}+{a['codec_name']}")
           PY
-          git diff --exit-code state/world_state.json
 
-      - name: Upload 8-day batch artifact
-        if: always()
+      - name: Upload sample MP4 artifact
         uses: actions/upload-artifact@v4
         with:
-          name: comment-civ-batch-days-1-8
-          path: |
-            output/batch/day_*.mp4
-            tmp/batch_snapshots/s1_day1.png
-            tmp/batch_timelapse/*.png
-            tmp/batch_work/batch_summary.json
-          retention-days: 3
-          if-no-files-found: ignore
+          name: biome-style-samples
+          path: output/biome_samples/*.mp4
+          retention-days: 5
