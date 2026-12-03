@@ -1576,14 +1576,14 @@ def simulate_day(
             "Ask for fire, done! Ask for a rocket? Denied until 1961!"
         )
         beat4 = (
-            "Comment now to become Citizen Number 1 and claim the permanent O G badge. "
+            "Comment now to become Citizen Number 1 and claim the permanent O G badge, "
             "Follow to watch yourself spawn tomorrow!"
         )
         hook_toast, hook_icon = "DAY 1: THE EMPTY CAVE", "spark"
-        spawn_toast = "MEET MILO • THE TIMEKEEPER"
-        up_toast = "70 DAYS • 10,000 BC TO SPACE"
-        gw_toast = "RULE: ERA ACCURACY ONLY!"
-        vote_toast = "NO ROCKETS UNTIL 1961!"
+        spawn_toast = "MEET MILO • TIMEKEEPER"
+        up_toast = "70 DAYS TO SPACE"
+        gw_toast = "ERA ACCURACY ONLY"
+        vote_toast = "NO ROCKETS YET!"
     elif day == 1:
         if rollover_info:
             beat1 = f"Season {season} has begun on {season_name}, and {pop} {'legend' if pop == 1 else 'legends'} just landed!"

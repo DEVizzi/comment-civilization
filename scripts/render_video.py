@@ -741,6 +741,7 @@ _TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
     (re.compile(r"\barcologies\b", re.IGNORECASE), "eco towers"),
     (re.compile(r"\barcology\b", re.IGNORECASE), "eco tower"),
     (re.compile(r"\b10\s+epic\s+eras\b", re.IGNORECASE), "ten epic eras"),
+    (re.compile(r"\b(?:O\s+G|OG)\s+badge\b[.,!…]*", re.IGNORECASE), "O G, badge, ..."),
 )
 
 
@@ -750,6 +751,12 @@ def sanitize_tts_phonetics(script: str) -> str:
     for pat, repl in _TTS_PHONETIC_RULES:
         out = pat.sub(repl, out)
     return out
+
+
+def format_hud_header(*, season: int, day: int, season_len: int, year_label: str, era: str) -> str:
+    """Formats the top HUD banner line; omits `S1` on Season 1 and prepends `S{season} • ` starting in Season 2+."""
+    core = f"DAY {int(day)} / {int(season_len)} • {str(year_label).strip()} • {str(era).strip().upper()}"
+    return core if int(season) <= 1 else f"S{int(season)} • {core}"
 
 
 def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -6513,6 +6520,7 @@ def _draw_hud(
     accent = pal["accent"]
     season = int(plan.get("season", 1))
     season_name = str(plan.get("season_name") or "Earth")
+    season_len = int(plan.get("season_length") or (70 if season == 1 else (35 if season == 2 else 49)))
     day = int(plan.get("day", 1))
     year_lbl = str(plan.get("year_label") or "9,050 BC")
     era = str(plan.get("era") or "Cave Era").upper()
@@ -6522,9 +6530,9 @@ def _draw_hud(
     ms_tgt = max(1, int(ms.get("target", 10)))
     ms_lbl = str(ms.get("label") or "Landmark").upper()
 
-    # Main top glass HUD panel
+    # Main top glass HUD panel (drop `S1` on Season 1; prepend `S{season} • ` only in Season 2+)
     draw.rounded_rectangle((42, 86, OUT_W - 42, 244), radius=28, fill=(14, 18, 24, 214), outline=(*accent, 218), width=3)
-    header = f"S{season} DAY {day}  •  {year_lbl}  •  {era}"
+    header = format_hud_header(season=season, day=day, season_len=season_len, year_label=year_lbl, era=era)
     title_font = fonts["hud_title"]
     hw, _ = _measure_text(draw, header, title_font)
     if hw > (OUT_W - 132) and "hud_title_sm" in fonts:
@@ -10228,7 +10236,8 @@ def save_timelapse_keyframe(
     draw.rounded_rectangle((22, 38, kw - 22, 114), radius=16, fill=(14, 18, 24, 224), outline=(*accent, 230), width=2)
     f_hi = fonts.get("timelapse_title") or _load_font(20)
     f_lo = fonts.get("timelapse_sub") or _load_font(14)
-    draw.text((kw // 2, 64), f"S{season} {season_name.upper()}  •  DAY {day}/{season_len}", fill=(255, 250, 236), font=f_hi, anchor="mm")
+    tl_hdr = f"DAY {day} / {season_len}" if season <= 1 else f"S{season} • {season_name.upper()} • DAY {day} / {season_len}"
+    draw.text((kw // 2, 64), tl_hdr, fill=(255, 250, 236), font=f_hi, anchor="mm")
     draw.text((kw // 2, 92), f"{year_lbl}  •  {era.upper()}  •  POP {int(plan.get('total_population', len(walkers)))}", fill=accent, font=f_lo, anchor="mm")
 
     tmp_p = safe_p.with_suffix(".tmp.png")

@@ -1546,6 +1546,29 @@ class TestCommentCivilization(unittest.TestCase):
             self.assertEqual(tuple(int(v) for v in a0[render_video.OUT_H // 2, render_video.OUT_W // 2]), (20, 120, 140))
             self.assertEqual(tuple(int(v) for v in a1[render_video.OUT_H // 2, render_video.OUT_W // 2]), (20, 120, 140))
 
+        # 9. Top HUD header omits `S1` on Season 1 and prepends `S{season} • ` starting in Season 2+.
+        hdr_s1 = render_video.format_hud_header(season=1, day=1, season_len=70, year_label="10,000 BC", era="Cave Era")
+        self.assertEqual(hdr_s1, "DAY 1 / 70 • 10,000 BC • CAVE ERA")
+        self.assertNotIn("S1", hdr_s1)
+        hdr_s2 = render_video.format_hud_header(season=2, day=4, season_len=35, year_label="2038 AD", era="Moon Base")
+        self.assertEqual(hdr_s2, "S2 • DAY 4 / 35 • 2038 AD • MOON BASE")
+
+        # 10. `O G badge` receives phonetic TTS break/pause while burned-in captions still merge `O`+`G` -> `OG`.
+        spoken = render_video.sanitize_tts_phonetics("claim the permanent O G badge, Follow tomorrow!")
+        self.assertIn("O G, badge, ...", spoken)
+        chunks = render_video.build_caption_chunks(
+            [
+                {"text": "permanent", "start": 1.0, "end": 1.3},
+                {"text": "O", "start": 1.3, "end": 1.45},
+                {"text": "G", "start": 1.45, "end": 1.6},
+                {"text": "badge", "start": 1.6, "end": 1.9},
+                {"text": "Follow", "start": 2.1, "end": 2.4},
+            ],
+            raw_script="permanent O G badge, Follow",
+        )
+        merged_texts = [" ".join(w["text"] for w in ch["words"]) for ch in chunks]
+        self.assertIn("OG badge", " | ".join(merged_texts))
+
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
         import render_video
