@@ -58,7 +58,7 @@ ERA_KEEPER_TITLES: tuple[str, ...] = (
 
 VALID_MOODS: tuple[str, ...] = ("idle", "talking", "smug", "shocked")
 
-DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
 GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 GEMINI_TIMEOUT_S = 20
 

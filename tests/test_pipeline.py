@@ -1608,6 +1608,55 @@ class TestCommentCivilization(unittest.TestCase):
             self.assertEqual((yt_out, ig_out), ("YT_OK", "IG_OK"))
             m_priv.assert_called_once_with("YT_OK", "public")
 
+        # 12. Digit-stripped spoken names, name-based gender inference, live punch-zoom callouts & gendered chibi rendering!
+        self.assertEqual(fetch_comments.spoken_citizen_name("ijju246"), "ijju")
+        self.assertEqual(fetch_comments.spoken_citizen_name("mirfarhin02"), "mirfarhin")
+        self.assertEqual(fetch_comments.spoken_citizen_name("rinturehan"), "rinturehan")
+        self.assertEqual(fetch_comments.spoken_citizen_name("rahul_99"), "rahul")
+        self.assertEqual(fetch_comments.spoken_citizen_name("42"), "42")
+        self.assertEqual(fetch_comments.infer_gender_from_name("mirfarhin02"), "female")
+        self.assertEqual(fetch_comments.infer_gender_from_name("ijju246"), "male")
+        self.assertEqual(fetch_comments.infer_gender_from_name("rinturehan"), "female")
+        self.assertEqual(fetch_comments.infer_gender_from_name("thebakingbrain"), "neutral")
+        self.assertEqual(fetch_comments.infer_gender_from_name("PriyaSharma99"), "female")
+
+        mock_walkers = [
+            {"id": 1, "name": "ijju246", "gender": "male"},
+            {"id": 2, "name": "rinturehan", "gender": "female"},
+            {"id": 3, "name": "thebakingbrain", "gender": "neutral"},
+            {"id": 4, "name": "mirfarhin02", "gender": "female"},
+        ]
+        mock_we = [
+            {"text": "until", "start": 2.0, "end": 2.3},
+            {"text": "ijju", "start": 2.3, "end": 2.7},
+            {"text": "rinturehan", "start": 2.8, "end": 3.3},
+            {"text": "Sorry", "start": 8.0, "end": 8.3},
+            {"text": "mirfarhin", "start": 8.3, "end": 8.8},
+        ]
+        wins = render_video._build_callout_zoom_windows(mock_we, mock_walkers, [])
+        self.assertEqual([w["cid"] for w in wins], [1, 2, 4])
+        self.assertEqual(wins[1]["chained_from"], 1)
+        live_xy = {1: (1080.0, 1210.0), 2: (1320.0, 1185.0), 3: (1190.0, 1300.0), 4: (1410.0, 1240.0)}
+        cx_m, cy_m, z_m, act_m = render_video._eval_callout_camera_override(8.5, wins, live_xy, 1200.0, 1200.0, 1.2)
+        self.assertEqual(act_m, 4)
+        self.assertAlmostEqual(cx_m, 1410.0, places=1)
+        self.assertAlmostEqual(cy_m, 1224.0, places=1)
+        self.assertGreaterEqual(z_m, 2.45)
+
+        # Render all 3 gender styles (Cave Era pre-clothes + Bronze Age clothed) at 2.48x zoom without error.
+        from PIL import Image, ImageDraw
+        cv = Image.new("RGBA", (320, 320), (180, 200, 210, 255))
+        dr = ImageDraw.Draw(cv, "RGBA")
+        for gi, g_lbl in enumerate(("male", "female", "neutral")):
+            w_t = {
+                "id": gi + 1, "name": f"Test{gi}", "gender": g_lbl, "rank": 1 if gi == 0 else 0,
+                "job": "Forager", "is_veteran": gi == 0, "cape_color": (232, 178, 42),
+                "skin": (244, 206, 174), "hair_color": (56, 36, 24), "hair_style": gi,
+                "band_color": (212, 68, 62), "outfit_idx": gi,
+            }
+            render_video._draw_chibi_citizen(dr, 70 + gi * 90, 180, 2.48, w_t, "Cave Era", 5, 1.0, 1, has_clothes=False, is_waving=(gi == 1), show_spotlight_ring=(gi == 1))
+            render_video._draw_chibi_citizen(dr, 70 + gi * 90, 290, 2.48, w_t, "Bronze Age", 5, 1.0, 1, has_clothes=True)
+
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
         import render_video

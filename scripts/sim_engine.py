@@ -1418,6 +1418,21 @@ def simulate_day(
             era_active_cr += 1
     featured_rejection = events.get("featured_rejection") if isinstance(events.get("featured_rejection"), dict) else None
 
+    import fetch_comments as _fc_sim
+    inferred_genders_raw = events.get("inferred_genders") if isinstance(events.get("inferred_genders"), dict) else {}
+    inferred_genders_ci = {
+        str(k).strip().lower(): str(v).strip().lower()
+        for k, v in inferred_genders_raw.items()
+        if str(v or "").strip().lower() in ("male", "female", "neutral")
+    }
+    for c_obj in citizens.values():
+        if not isinstance(c_obj, dict):
+            continue
+        cur_g = str(c_obj.get("gender") or "").strip().lower()
+        dn_c = str(c_obj.get("display_name") or "").strip()
+        if cur_g not in ("male", "female", "neutral"):
+            c_obj["gender"] = inferred_genders_ci.get(dn_c.lower()) or _fc_sim.infer_gender_from_name(dn_c)
+
     revived_list = list(events.get("revived") or [])
     fallen_total = sum(1 for c in citizens.values() if isinstance(c, dict) and c.get("status") == "fallen")
 
@@ -1426,12 +1441,13 @@ def simulate_day(
     milestone = _next_milestone(pop, era, day=day)
     new_list = list(events.get("new_citizens") or [])
     referrals_list = list(events.get("referrals") or [])
-    spot_names = [str(n["display_name"]) for n in new_list[:3]]
-    if not spot_names and ranked:
-        spot_names = [str(c["display_name"]) for _, c in ranked[:3]]
+    spot_names_raw = [str(n["display_name"]) for n in new_list[:3]]
+    if not spot_names_raw and ranked:
+        spot_names_raw = [str(c["display_name"]) for _, c in ranked[:3]]
+    spot_names = [_fc_sim.spoken_citizen_name(n) for n in spot_names_raw]
     names_str = _join_names(spot_names) or "our first founders"
-    top3_names_str = _join_names([t["display_name"] for t in top3_summary]) or names_str
-    leader_name = top3_summary[0]["display_name"] if top3_summary else "our top commenter"
+    top3_names_str = _join_names([_fc_sim.spoken_citizen_name(t["display_name"]) for t in top3_summary]) or names_str
+    leader_name = _fc_sim.spoken_citizen_name(top3_summary[0]["display_name"]) if top3_summary else "our top commenter"
     opt_a_spoken = next_vote["option_a"].lstrip("#").title()
     opt_b_spoken = next_vote["option_b"].lstrip("#").title()
     year_spoken = format_year_label(year)
@@ -1821,7 +1837,9 @@ def simulate_day(
             _r2 = top3_summary[1]
             _gold_gap = int(_r1.get("gold", 0)) - int(_r2.get("gold", 0))
             if 0 < _gold_gap <= 50:
-                beat3 = f"{beat3} {_r2['display_name']} is only {_gold_gap} gold away from stealing {_r1['display_name']}'s crown!"
+                _r2_spk = _fc_sim.spoken_citizen_name(_r2["display_name"])
+                _r1_spk = _fc_sim.spoken_citizen_name(_r1["display_name"])
+                beat3 = f"{beat3} {_r2_spk} is only {_gold_gap} gold away from stealing {_r1_spk}'s crown!"
         beat4 = cta_line
         spawn_toast = f"+{len(new_list)} NEW CITIZENS!" if new_list else f"{pop} ACTIVE CITIZENS!"
         up_toast = f"{len(upgrades_list)} HOMES UPGRADED!" if upgrades_list else f"{era.upper()} GROWING!"
@@ -2076,26 +2094,42 @@ def simulate_day(
             "kind": "building",
             "focus_id": -1,
         })
-    seen_ent_ids: set[int] = set()
+    import fetch_comments as _fc_ent
+    rej_citizens: list[dict[str, Any]] = []
+    if isinstance(featured_rejection, dict):
+        rej_who = str(featured_rejection.get("requester") or "").strip().lower()
+        rej_spoken = _fc_ent.spoken_citizen_name(rej_who).lower()
+        for c_all in citizens_by_id.values():
+            cdn = str(c_all.get("display_name") or "").strip().lower()
+            if rej_who and (cdn == rej_who or _fc_ent.spoken_citizen_name(cdn).lower() == rej_spoken):
+                rej_citizens.append(c_all)
+                break
+    seen_ent_tokens: set[tuple[int, str]] = set()
     for c_ent in (
         ([citizens_by_id[leader_id]] if leader_id in citizens_by_id else [])
         + ([citizens_by_id[spawn_id]] if spawn_id in citizens_by_id else [])
         + ([citizens_by_id[up_id]] if up_id in citizens_by_id else [])
         + ([citizens_by_id[gw_cid]] if gw_cid in citizens_by_id else [])
         + [citizens_by_id[int(t["id"])] for t in top3_summary[:3] if int(t["id"]) in citizens_by_id]
+        + [citizens_by_id[int(n["id"])] for n in new_list[:8] if int(n.get("id", -1)) in citizens_by_id]
+        + rej_citizens
     ):
         cid_e = int(c_ent["id"])
-        if cid_e in seen_ent_ids:
-            continue
-        seen_ent_ids.add(cid_e)
-        entity_targets.append({
-            "token": str(c_ent.get("display_name") or ""),
-            "x": int(c_ent.get("x", PLAZA_X)),
-            "y": int(c_ent.get("y", PLAZA_Y)),
-            "zoom": 1.75,
-            "kind": "citizen",
-            "focus_id": cid_e,
-        })
+        raw_dn = str(c_ent.get("display_name") or "").strip()
+        spk_dn = _fc_ent.spoken_citizen_name(raw_dn).strip()
+        for tok_cand in (spk_dn, raw_dn):
+            t_key = (cid_e, tok_cand.lower())
+            if not tok_cand or t_key in seen_ent_tokens:
+                continue
+            seen_ent_tokens.add(t_key)
+            entity_targets.append({
+                "token": tok_cand,
+                "x": int(c_ent.get("x", PLAZA_X)),
+                "y": int(c_ent.get("y", PLAZA_Y)),
+                "zoom": 2.45,
+                "kind": "citizen",
+                "focus_id": cid_e,
+            })
 
     has_rumble = bool(disaster or is_ice_age_warning or is_flood_warning)
     sfx_cues = [
@@ -2122,7 +2156,8 @@ def simulate_day(
     elif day == 1:
         title = f"S{season} Day 1: {pop} Comments Wake Up in a Snowy Cave #Shorts"
     elif day == 2:
-        title = f"S{season} Day 2: {leader_name} Sparks Fire & Melts the Snow! #Shorts"
+        _day_pfx = f"Day {day}" if season <= 1 else f"S{season} Day {day}"
+        title = f"{_day_pfx}: {leader_name} Sparks Fire & Melts the Snow! #Shorts"
     elif day == 3:
         title = f"S{season} Day 3: Spring Thaw & First Fur Clothes! #Shorts"
     elif day == 4:

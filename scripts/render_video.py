@@ -6393,6 +6393,172 @@ def align_waypoints_to_speech(
     return aligned
 
 
+def _build_callout_zoom_windows(
+    word_events: list[dict[str, Any]],
+    walkers: list[dict[str, Any]],
+    entity_targets: list[dict[str, Any]] | None = None,
+    *,
+    punch_zoom: float = 2.48,
+    lead_s: float = 0.14,
+    hold_s: float = 0.72,
+) -> list[dict[str, Any]]:
+    """Builds exact TTS-word-synced camera punch-zoom windows targeting each citizen by spoken name."""
+    if not word_events or not walkers:
+        return []
+    import fetch_comments as _fc_cam
+
+    valid_ids = {int(w["id"]) for w in walkers if isinstance(w, dict) and w.get("id") is not None}
+    stop_words = {
+        "the", "and", "for", "our", "you", "your", "day", "era", "age", "fire", "cave",
+        "city", "town", "gold", "hero", "king", "vote", "farm", "fort", "milo", "new",
+        "top", "one", "two", "now", "all", "are", "was", "not", "but", "who", "how",
+        "citizen", "citizens", "founder", "founders", "comment", "comments", "commenter",
+        "rocket", "rockets", "denied", "space", "stone", "bronze", "river", "valley",
+    }
+    alias_to_cid: dict[str, int] = {}
+
+    def _reg(raw_tok: Any, cid: int) -> None:
+        if cid not in valid_ids:
+            return
+        clean = re.sub(r"[^a-z0-9]+", "", str(raw_tok or "").lower())
+        if len(clean) >= 3 and clean not in stop_words:
+            alias_to_cid.setdefault(clean, cid)
+        no_dig = re.sub(r"\d+", "", clean)
+        if len(no_dig) >= 3 and no_dig not in stop_words:
+            alias_to_cid.setdefault(no_dig, cid)
+
+    for w in walkers:
+        cid = int(w["id"])
+        nm = str(w.get("name") or "")
+        _reg(_fc_cam.spoken_citizen_name(nm), cid)
+        _reg(nm, cid)
+    for et in entity_targets or ():
+        if isinstance(et, dict) and et.get("kind") == "citizen":
+            _reg(et.get("token"), int(et.get("focus_id", -1)))
+
+    if not alias_to_cid:
+        return []
+
+    raw_hits: list[dict[str, Any]] = []
+    n_ev = len(word_events)
+    i = 0
+    while i < n_ev:
+        matched_cid = -1
+        span = 1
+        for k in (3, 2, 1):
+            if i + k > n_ev:
+                continue
+            joined = "".join(
+                re.sub(r"[^a-z0-9]+", "", str(word_events[j].get("text") or "").lower())
+                for j in range(i, i + k)
+            )
+            if joined in alias_to_cid:
+                matched_cid = alias_to_cid[joined]
+                span = k
+                break
+            # Handle possessive suffix emitted as a single token (e.g., "ijju's" -> "ijjus").
+            if k == 1 and joined.endswith("s") and len(joined) >= 4 and joined[:-1] in alias_to_cid:
+                matched_cid = alias_to_cid[joined[:-1]]
+                span = 1
+                break
+        if matched_cid >= 0:
+            ws = float(word_events[i].get("start", 0.0))
+            we = max(ws + 0.25, float(word_events[i + span - 1].get("end", ws + 0.35)))
+            raw_hits.append({
+                "t0": max(0.0, ws - lead_s),
+                "t1": we + hold_s,
+                "ws": ws,
+                "we": we,
+                "cid": matched_cid,
+                "zoom": float(punch_zoom),
+                "chained_from": -1,
+            })
+            i += span
+            continue
+        i += 1
+
+    if not raw_hits:
+        return []
+
+    # Merge same-citizen overlaps and chain consecutive distinct citizens smoothly face-to-face.
+    windows: list[dict[str, Any]] = [raw_hits[0]]
+    for h in raw_hits[1:]:
+        prev = windows[-1]
+        if h["cid"] == prev["cid"] and h["t0"] <= prev["t1"] + 0.45:
+            prev["t1"] = max(prev["t1"], h["t1"])
+            prev["we"] = max(prev["we"], h["we"])
+            continue
+        if h["t0"] <= prev["t1"] + 0.35:
+            # Cut cleanly midway between prev word end and next word start for direct close-up pan!
+            split_t = max(prev["ws"] + 0.28, min(h["ws"] - 0.05, 0.5 * (prev["we"] + h["ws"])))
+            prev["t1"] = split_t
+            h["t0"] = split_t
+            h["chained_from"] = prev["cid"]
+        windows.append(h)
+    return windows
+
+
+def _eval_callout_camera_override(
+    t_s: float,
+    windows: list[dict[str, Any]],
+    walker_live_xy: dict[int, tuple[float, float]],
+    base_cx: float,
+    base_cy: float,
+    base_zoom: float,
+    *,
+    ease_in_s: float = 0.34,
+    ease_out_s: float = 0.40,
+    chain_pan_s: float = 0.26,
+    head_y_bias: float = -16.0,
+) -> tuple[float, float, float, int]:
+    """Smoothly overrides camera to dead-center live-track the called-out citizen at `2.48x` zoom."""
+    if not windows or not walker_live_xy:
+        return base_cx, base_cy, base_zoom, -1
+
+    def _s_curve(u: float) -> float:
+        u = _clamp(u, 0.0, 1.0)
+        return u * u * (3.0 - 2.0 * u)
+
+    for idx, w in enumerate(windows):
+        cid = int(w["cid"])
+        if cid not in walker_live_xy:
+            continue
+        tx, ty = walker_live_xy[cid]
+        ty_c = ty + head_y_bias
+        t0 = float(w["t0"])
+        t1 = float(w["t1"])
+        tz = max(float(base_zoom), float(w.get("zoom", 2.48)))
+
+        # Active dead-center hold (or direct face-to-face pan from chained previous citizen!)
+        if t0 <= t_s <= t1:
+            prev_cid = int(w.get("chained_from", -1))
+            if prev_cid >= 0 and prev_cid in walker_live_xy and (t_s - t0) < chain_pan_s:
+                px, py = walker_live_xy[prev_cid]
+                k = _s_curve((t_s - t0) / max(0.01, chain_pan_s))
+                return px + (tx - px) * k, (py + head_y_bias) + (ty_c - (py + head_y_bias)) * k, tz, cid
+            return tx, ty_c, tz, cid
+
+        # Smooth cubic zoom-in ramp right before an unchained callout window
+        prev_chained = int(w.get("chained_from", -1)) >= 0
+        if (not prev_chained) and (t0 - ease_in_s) <= t_s < t0:
+            k = _s_curve((t_s - (t0 - ease_in_s)) / max(0.01, ease_in_s))
+            cx = base_cx + (tx - base_cx) * k
+            cy = base_cy + (ty_c - base_cy) * k
+            z = base_zoom + (tz - base_zoom) * k
+            return cx, cy, z, (cid if k >= 0.55 else -1)
+
+        # Smooth cubic zoom-out ramp right after a non-chained callout window
+        next_chains_me = (idx + 1 < len(windows)) and int(windows[idx + 1].get("chained_from", -1)) == cid
+        if (not next_chains_me) and t1 < t_s <= (t1 + ease_out_s):
+            k = 1.0 - _s_curve((t_s - t1) / max(0.01, ease_out_s))
+            cx = base_cx + (tx - base_cx) * k
+            cy = base_cy + (ty_c - base_cy) * k
+            z = base_zoom + (tz - base_zoom) * k
+            return cx, cy, z, (cid if k >= 0.45 else -1)
+
+    return base_cx, base_cy, base_zoom, -1
+
+
 def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, float, float, dict[str, Any]]:
     """Snappy 0.40s cubic ease-in-out pan ending at exact `t_arrive`, followed by dead-center hold + 1% slow zoom."""
     if not waypoints:
@@ -7801,6 +7967,9 @@ def _draw_chibi_citizen(
     fy_r = sy - 1.2 * s - foot_r_lift
     draw.ellipse((fx_l - frx, fy_l - fry, fx_l + frx, fy_l + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
     draw.ellipse((fx_r - frx, fy_r - fry, fx_r + frx, fy_r + fry), fill=foot_col, outline=_CHIBI_OUTLINE, width=ow)
+    if s >= 1.45:
+        draw.ellipse((fx_l - 1.2 * s, fy_l - 1.1 * s, fx_l + 0.3 * s, fy_l - 0.1 * s), fill=(255, 250, 240, 110))
+        draw.ellipse((fx_r - 1.2 * s, fy_r - 1.1 * s, fx_r + 0.3 * s, fy_r - 0.1 * s), fill=(255, 250, 240, 110))
 
     # 5. Back hand (opposite facing direction; holds any era prop/torch when right arm is raised waving!)
     hand_r = 2.6 * s
@@ -7817,21 +7986,41 @@ def _draw_chibi_citizen(
     re_name = str(era or "Cave Era").strip()
     oidx = w["outfit_idx"]
     sleeve_col = w["skin"]
+    _w_gen = str(w.get("gender") or "neutral").strip().lower()
     if not has_clothes and c_era == "Stone Age":
         draw.rounded_rectangle(
             (cx - torso_hw, body_top, cx + torso_hw, body_bot),
             radius=max(3, int(round(4.6 * s))),
             fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow,
         )
-        # Wrapped rough-leather waist loincloth covering bottom ~46% of torso (no fur tunic yet!)
-        waist_y = body_bot - torso_h * 0.48
-        cloth_col = (118, 78, 44) if (oidx % 2 == 0) else (98, 66, 38)
-        draw.rounded_rectangle(
-            (cx - torso_hw, waist_y, cx + torso_hw, body_bot),
-            radius=max(2, int(round(3.0 * s))),
-            fill=cloth_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
-        )
-        draw.line((cx - torso_hw + 1, waist_y, cx + torso_hw - 1, waist_y), fill=(62, 40, 22), width=max(2, int(round(1.9 * s))))
+        cloth_col = ((142, 86, 56), (118, 76, 48), (156, 98, 62), (104, 68, 44))[oidx % 4]
+        cloth_hi = tuple(min(255, int(ch + 24)) for ch in cloth_col)
+        if _w_gen == "female":
+            # Modest wrapped one-shoulder primitive hide tunic dress with flared A-line hem & woven belt!
+            dress_pts = [
+                (cx - torso_hw * 0.88, body_top + torso_h * 0.08),
+                (cx - torso_hw * 0.25, body_top + torso_h * 0.04),
+                (cx + torso_hw * 0.88, body_top + torso_h * 0.34),
+                (cx + torso_hw * 1.18, body_bot + 1.0 * s),
+                (cx + torso_hw * 0.42, body_bot - 0.5 * s),
+                (cx, body_bot + 1.2 * s),
+                (cx - torso_hw * 0.42, body_bot - 0.5 * s),
+                (cx - torso_hw * 1.18, body_bot + 1.0 * s),
+            ]
+            draw.polygon(dress_pts, fill=cloth_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+            waist_y = body_bot - torso_h * 0.46
+            draw.line((cx - torso_hw * 0.96, waist_y, cx + torso_hw * 0.96, waist_y), fill=(214, 166, 92), width=max(2, int(round(1.9 * s))))
+            draw.line((cx - torso_hw * 0.55, body_top + torso_h * 0.24, cx - torso_hw * 0.72, body_bot - 2.0 * s), fill=(*cloth_hi, 125), width=max(1, int(round(1.4 * s))))
+        else:
+            # Wrapped rough-leather waist loincloth + diagonal braided cord across chest
+            waist_y = body_bot - torso_h * 0.48
+            draw.line((cx - f * torso_hw * 0.78, body_top + 1.2 * s, cx + f * torso_hw * 0.78, waist_y), fill=(86, 56, 32), width=max(1, int(round(1.8 * s))))
+            draw.rounded_rectangle(
+                (cx - torso_hw, waist_y, cx + torso_hw, body_bot),
+                radius=max(2, int(round(3.0 * s))),
+                fill=cloth_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1),
+            )
+            draw.line((cx - torso_hw + 1, waist_y, cx + torso_hw - 1, waist_y), fill=(62, 40, 22), width=max(2, int(round(1.9 * s))))
     else:
         if re_name == "Cave Era" or c_era == "Stone Age":
             tunic = _STONE_AGE_TUNICS[oidx]
@@ -7855,10 +8044,23 @@ def _draw_chibi_citizen(
             tunic = ((236, 244, 252), (206, 220, 236), (224, 240, 250), (192, 212, 232))[oidx % 4]
         sleeve_col = tunic
 
+        if _w_gen == "female" and re_name not in ("Cyber Age", "Space Age"):
+            skirt_pts = [
+                (cx - torso_hw * 0.90, body_top + torso_h * 0.40),
+                (cx + torso_hw * 0.90, body_top + torso_h * 0.40),
+                (cx + torso_hw * 1.24, body_bot + 0.9 * s),
+                (cx - torso_hw * 1.24, body_bot + 0.9 * s),
+            ]
+            draw.polygon(skirt_pts, fill=tunic, outline=_CHIBI_OUTLINE, width=ow)
         draw.rounded_rectangle(
             (cx - torso_hw, body_top, cx + torso_hw, body_bot),
             radius=max(3, int(round(4.6 * s))),
             fill=tunic, outline=_CHIBI_OUTLINE, width=ow,
+        )
+        t_hi = tuple(min(255, int(ch + 24)) for ch in tunic)
+        draw.line(
+            (cx - torso_hw * 0.62, body_top + 1.8 * s, cx - torso_hw * 0.62, body_bot - 2.4 * s),
+            fill=(*t_hi, 110), width=max(1, int(round(1.6 * s))),
         )
 
         # Era-specific outfit detailing on chest
@@ -7921,88 +8123,198 @@ def _draw_chibi_citizen(
             draw.line((cx - torso_hw + 2, body_top + torso_h * 0.48, cx + torso_hw - 2, body_top + torso_h * 0.48), fill=suit_neon, width=max(2, int(round(2.4 * s))))
             draw.ellipse((cx - 2.2 * s, body_top + torso_h * 0.48 - 2.0 * s, cx + 2.2 * s, body_top + torso_h * 0.48 + 2.0 * s), fill=(242, 254, 255))
 
-    # 7. Expressive oversized round chibi head (~52% of total height!) with crisp sunlit shading
-    head_rx = 8.7 * s * wx_stretch
-    head_ry = 8.2 * s * wy_stretch
+    # 7. Expressive oversized round chibi head (~52% of total height!) with crisp studio shading & gender styling
+    gender = str(w.get("gender") or "neutral").strip().lower()
+    if gender not in ("male", "female", "neutral"):
+        gender = "neutral"
+    head_rx = 8.9 * s * wx_stretch
+    head_ry = 8.4 * s * wy_stretch
     head_cy = body_top - head_ry * 0.78
     head_top = head_cy - head_ry
 
-    # Back ponytail / bun silhouette when hair_style == 2 (drawn behind head for natural overlap)
-    h_style = w["hair_style"]
+    h_style = int(w["hair_style"]) % 4
     h_col = w["hair_color"]
-    if h_style == 2 and cid % 2 == 1:
-        px_b = cx - f * (head_rx + 1.8 * s)
-        py_b = head_cy - 1.2 * s
-        pr = 4.0 * s
-        draw.ellipse((px_b - pr, py_b - pr, px_b + pr, py_b + pr), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+    h_hi = tuple(min(255, int(ch + 44)) for ch in h_col)
+    h_sh = tuple(max(0, int(ch - 26)) for ch in h_col)
+    ribbon_col = (
+        (242, 94, 128), (255, 198, 68), (112, 206, 246), (194, 124, 244),
+    )[cid % 4]
+    hair_sway = math.sin(p * 0.85) * (1.8 if (is_moving and not is_waving) else 0.6) * s
+
+    # 7a. Back hair silhouette behind head/shoulders (richer flowing hair for female characters!)
+    if gender == "female":
+        if h_style == 0:
+            # Long flowing wavy back hair down past the shoulders
+            back_pts = [
+                (cx - head_rx * 1.12, head_cy - 1.0 * s),
+                (cx - head_rx * 1.24 + hair_sway * 0.5, body_top + torso_h * 0.62),
+                (cx - head_rx * 0.52 + hair_sway * 0.7, body_top + torso_h * 0.82),
+                (cx + hair_sway * 0.6, body_top + torso_h * 0.76),
+                (cx + head_rx * 0.55 + hair_sway * 0.7, body_top + torso_h * 0.82),
+                (cx + head_rx * 1.24 + hair_sway * 0.5, body_top + torso_h * 0.62),
+                (cx + head_rx * 1.12, head_cy - 1.0 * s),
+            ]
+            draw.polygon(back_pts, fill=h_sh, outline=_CHIBI_OUTLINE, width=ow)
+        elif h_style == 1:
+            # Cute high swaying side ponytail with colorful hair ribbon tie
+            px_b = cx - f * (head_rx + 2.6 * s) + hair_sway * 0.6
+            py_b = head_cy - 2.6 * s
+            tail_pts = [
+                (cx - f * (head_rx * 0.88), head_cy - 4.2 * s),
+                (px_b - f * 2.2 * s, py_b - 1.6 * s),
+                (px_b - f * 4.2 * s + hair_sway, body_top + torso_h * 0.48),
+                (px_b + f * 0.8 * s + hair_sway * 0.6, body_top + torso_h * 0.32),
+            ]
+            draw.polygon(tail_pts, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            draw.ellipse((cx - f * head_rx - 2.0 * s, head_cy - 5.2 * s, cx - f * head_rx + 2.0 * s, head_cy - 1.8 * s), fill=ribbon_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        elif h_style == 2:
+            # Adorable twin buns / twin-tails on both sides with ribbon bows
+            for side in (-1.0, 1.0):
+                bx_t = cx + side * (head_rx + 1.8 * s)
+                by_t = head_cy - 3.6 * s
+                br_t = 3.9 * s
+                draw.ellipse((bx_t - br_t, by_t - br_t, bx_t + br_t, by_t + br_t), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+                draw.ellipse((bx_t - br_t * 0.5, by_t - br_t * 0.6, bx_t + br_t * 0.15, by_t - br_t * 0.05), fill=(*h_hi, 125))
+                rx_b = cx + side * (head_rx * 0.88)
+                draw.ellipse((rx_b - 1.8 * s, by_t + 1.4 * s, rx_b + 1.8 * s, by_t + 4.0 * s), fill=ribbon_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        else:
+            # Soft angled chin-length bob flaring subtly around cheeks
+            draw.ellipse((cx - head_rx * 1.18, head_cy - head_ry * 0.55, cx + head_rx * 1.18, body_top + 3.2 * s), fill=h_sh, outline=_CHIBI_OUTLINE, width=ow)
+    elif gender == "neutral" and h_style == 2:
+        draw.ellipse((cx - head_rx * 1.10, head_cy - head_ry * 0.42, cx + head_rx * 1.10, body_top + 1.6 * s), fill=h_sh, outline=_CHIBI_OUTLINE, width=ow)
 
     # Subtle neck/chin contact shadow cast onto collar for 2.5D tabletop depth
-    draw.ellipse((cx - 4.4 * s, body_top - 1.4 * s, cx + 4.4 * s, body_top + 2.4 * s), fill=(24, 18, 14, 72))
+    draw.ellipse((cx - 4.8 * s, body_top - 1.4 * s, cx + 4.8 * s, body_top + 2.6 * s), fill=(24, 18, 14, 78))
+
+    # Cute side ear nubs with warm inner-ear tint behind the cheeks
+    skin_sh = tuple(max(0, int(ch - 22)) for ch in w["skin"])
+    skin_hi = tuple(min(255, int(ch + 18)) for ch in w["skin"])
+    ear_r = 2.25 * s
+    for side in (-1.0, 1.0):
+        eax = cx + side * (head_rx * 0.94)
+        eay = head_cy + 1.3 * s
+        draw.ellipse((eax - ear_r, eay - ear_r, eax + ear_r, eay + ear_r), fill=w["skin"], outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+        if s >= 1.35:
+            draw.ellipse((eax - ear_r * 0.45, eay - ear_r * 0.45, eax + ear_r * 0.45, eay + ear_r * 0.45), fill=(*skin_sh, 130))
+
     draw.ellipse(
         (cx - head_rx, head_cy - head_ry, cx + head_rx, head_cy + head_ry),
         fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow,
     )
-    # Soft sunlit upper-left cheek/forehead glow for smooth dimensional chibi skin
-    skin_hi = tuple(min(255, int(ch + 16)) for ch in w["skin"])
+    # Soft sunlit upper-left forehead glow + subtle lower-chin warmth for studio chibi depth
     draw.ellipse(
         (cx - head_rx * 0.72, head_cy - head_ry * 0.74, cx + head_rx * 0.45, head_cy + head_ry * 0.34),
-        fill=(*skin_hi, 115),
+        fill=(*skin_hi, 120),
+    )
+    draw.arc(
+        (cx - head_rx * 0.82, head_cy - head_ry * 0.12, cx + head_rx * 0.82, head_cy + head_ry * 0.90),
+        24, 156, fill=(*skin_sh, 95), width=max(1, int(round(1.6 * s))),
     )
 
-    # Expressive directional anime-chibi eyes (#1A1A1A) with double catchlights & cute smile!
-    eye_shift = f * 2.1 * s
-    eye_y = head_cy + 1.1 * s
-    if is_waving:
-        arc_rx = max(1.6, 2.05 * s)
-        arc_ry = max(1.4, 1.85 * s)
-        eye_w = max(2, int(round(2.0 * s)))
+    # Expressive Milo-grade anime-chibi eyes (two-tone iris, double catchlights, blinking, eyebrows & female lashes!)
+    eye_shift = f * 1.9 * s
+    eye_y = head_cy + 1.15 * s
+    iris_palette = ((96, 68, 48), (64, 96, 118), (68, 112, 74), (118, 78, 42), (82, 72, 118))
+    iris_col = iris_palette[cid % len(iris_palette)]
+    in_blink = (not is_waving) and ((t_s + cid * 0.93) % 3.75 < 0.11)
+    brow_col = tuple(max(0, int(ch - 18)) for ch in h_col)
+
+    # Soft expressive arched eyebrows above eyes
+    if s >= 1.05:
+        by_eb = eye_y - 3.35 * s
+        eb_w = max(1, int(round((1.35 if gender == "female" else 1.75) * s)))
         for side in (-1.0, 1.0):
-            ex = cx + eye_shift + side * 3.0 * s
-            draw.arc((ex - arc_rx, eye_y - arc_ry * 0.9, ex + arc_rx, eye_y + arc_ry * 1.1), 195, 345, fill=_CHIBI_EYE, width=eye_w)
-        # Cheerful open smile cue right between rosy cheeks
+            ex = cx + eye_shift + side * 3.15 * s
+            draw.arc((ex - 1.9 * s, by_eb - 0.9 * s, ex + 1.9 * s, by_eb + 1.1 * s), 195, 345, fill=brow_col, width=eb_w)
+
+    if is_waving:
+        arc_rx = max(1.7, 2.2 * s)
+        arc_ry = max(1.4, 1.95 * s)
+        eye_w = max(2, int(round(2.1 * s)))
+        for side in (-1.0, 1.0):
+            ex = cx + eye_shift + side * 3.15 * s
+            draw.arc((ex - arc_rx, eye_y - arc_ry * 0.9, ex + arc_rx, eye_y + arc_ry * 1.1), 192, 348, fill=_CHIBI_EYE, width=eye_w)
+            if gender == "female" and s >= 1.25:
+                draw.line((ex + side * arc_rx * 0.9, eye_y - 0.1 * s, ex + side * (arc_rx + 1.2 * s), eye_y - 1.1 * s), fill=_CHIBI_EYE, width=max(1, int(round(1.25 * s))))
+        # Cheerful open happy smile with tiny pink tongue peek!
         mx = cx + eye_shift
-        my = eye_y + 2.4 * s
-        mrx = max(1.9, 2.45 * s)
-        mry = max(1.3, 1.9 * s)
-        if s >= 1.50:
-            draw.pieslice((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 1.0), 0, 180, fill=(214, 78, 88), outline=_CHIBI_EYE, width=max(1, int(round(1.1 * s))))
+        my = eye_y + 2.45 * s
+        mrx = max(2.0, 2.65 * s)
+        mry = max(1.4, 2.1 * s)
+        if s >= 1.35:
+            draw.pieslice((mx - mrx, my - mry * 0.65, mx + mrx, my + mry * 1.05), 0, 180, fill=(132, 38, 46), outline=_CHIBI_EYE, width=max(1, int(round(1.2 * s))))
+            draw.ellipse((mx - mrx * 0.55, my + mry * 0.20, mx + mrx * 0.55, my + mry * 0.92), fill=(242, 118, 126))
+            draw.line((mx - mrx * 0.72, my + 0.3 * s, mx + mrx * 0.72, my + 0.3 * s), fill=(255, 255, 255), width=max(1, int(round(0.95 * s))))
         else:
             draw.arc((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 0.95), 15, 165, fill=_CHIBI_EYE, width=max(2, int(round(1.5 * s))))
-    else:
-        eye_rx = max(1.3, 1.52 * s)
-        eye_ry = max(1.7, 2.22 * s)
+    elif in_blink:
+        arc_rx = max(1.5, 1.95 * s)
         for side in (-1.0, 1.0):
-            ex = cx + eye_shift + side * 3.0 * s
-            draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
-            # Main shiny upper catchlight + tiny lower iris sparkle dot
-            hl_r = max(0.85, 0.78 * s)
-            hx_e = ex - 0.36 * s + f * 0.24 * s
-            hy_e = eye_y - 0.78 * s
-            draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 252))
+            ex = cx + eye_shift + side * 3.15 * s
+            draw.arc((ex - arc_rx, eye_y - 0.8 * s, ex + arc_rx, eye_y + 1.2 * s), 12, 168, fill=_CHIBI_EYE, width=max(2, int(round(1.7 * s))))
+        if s >= 0.85:
+            mx, my = cx + eye_shift, eye_y + 2.65 * s
+            draw.arc((mx - 1.65 * s, my - 1.0 * s, mx + 1.65 * s, my + 1.05 * s), 18, 162, fill=(92, 46, 38, 232), width=max(1, int(round(1.3 * s))))
+    else:
+        eye_rx = max(1.45, (1.82 if gender == "female" else 1.68) * s)
+        eye_ry = max(1.8, (2.42 if gender == "female" else 2.26) * s)
+        for side in (-1.0, 1.0):
+            ex = cx + eye_shift + side * 3.15 * s
+            # Soft white sclera halo + bold dark upper lid
+            if s >= 1.35:
+                draw.ellipse((ex - eye_rx * 1.08, eye_y - eye_ry * 1.04, ex + eye_rx * 1.08, eye_y + eye_ry * 1.02), fill=(250, 248, 244), outline=_CHIBI_EYE, width=max(1, int(round(1.0 * s))))
+                draw.ellipse((ex - eye_rx * 0.88, eye_y - eye_ry * 0.86, ex + eye_rx * 0.88, eye_y + eye_ry * 0.88), fill=_CHIBI_EYE)
+                # Warm colored lower iris crescent (studio chibi gleam!)
+                draw.pieslice((ex - eye_rx * 0.72, eye_y - eye_ry * 0.35, ex + eye_rx * 0.72, eye_y + eye_ry * 0.78), 15, 165, fill=iris_col)
+                draw.arc((ex - eye_rx * 1.08, eye_y - eye_ry * 1.06, ex + eye_rx * 1.08, eye_y + eye_ry * 0.55), 188, 352, fill=_CHIBI_EYE, width=max(2, int(round(1.55 * s))))
+            else:
+                draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
+            # Subtle winged outer eyelashes for female characters!
+            if gender == "female" and s >= 1.15:
+                lx0 = ex + side * (eye_rx * 0.92)
+                ly0 = eye_y - eye_ry * 0.42
+                draw.line((lx0, ly0, lx0 + side * 1.35 * s, ly0 - 1.05 * s), fill=_CHIBI_EYE, width=max(1, int(round(1.3 * s))))
+                if s >= 1.75:
+                    draw.line((lx0, ly0 + 0.95 * s, lx0 + side * 1.05 * s, ly0 + 0.25 * s), fill=_CHIBI_EYE, width=max(1, int(round(1.05 * s))))
+            # Main shiny upper catchlight + tiny lower sparkle dot
+            hl_r = max(0.85, 0.82 * s)
+            hx_e = ex - 0.42 * s + f * 0.22 * s
+            hy_e = eye_y - 0.84 * s
+            draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 254))
             if s >= 1.05:
-                hl2 = max(0.55, 0.40 * s)
-                draw.ellipse((ex + 0.45 * s - hl2, eye_y + 0.78 * s - hl2, ex + 0.45 * s + hl2, eye_y + 0.78 * s + hl2), fill=(242, 232, 210, 210))
-        # Cute subtle everyday closed smile arc between the cheeks!
+                hl2 = max(0.55, 0.42 * s)
+                draw.ellipse((ex + 0.48 * s - hl2, eye_y + 0.78 * s - hl2, ex + 0.48 * s + hl2, eye_y + 0.78 * s + hl2), fill=(248, 240, 224, 225))
+        # Cute subtle closed smile arc
         if s >= 0.85:
             mx = cx + eye_shift
-            my = eye_y + 2.55 * s
-            mrx = max(1.4, 1.65 * s)
-            mry = max(0.9, 1.05 * s)
-            draw.arc((mx - mrx, my - mry, mx + mrx, my + mry), 18, 162, fill=(92, 46, 38, 225), width=max(1, int(round(1.25 * s))))
+            my = eye_y + 2.65 * s
+            mrx = max(1.4, 1.75 * s)
+            mry = max(0.9, 1.1 * s)
+            draw.arc((mx - mrx, my - mry, mx + mrx, my + mry), 18, 162, fill=(92, 46, 38, 235), width=max(1, int(round(1.32 * s))))
 
-    # Warm rosy cheek blush on all citizens (stronger on spotlighted / waving heroes!)
-    crx, cry = (2.1 * s, 1.3 * s) if is_waving else ((1.85 * s, 1.15 * s) if is_spotlighted else (1.55 * s, 0.95 * s))
-    cy_ck = eye_y + 2.35 * s
-    cheek_a = 182 if is_waving else (152 if is_spotlighted else 112)
+    # Tiny cute button nose dot (visible cleanly on medium & close-up zoom!)
+    if s >= 1.35:
+        nx, ny = cx + eye_shift, eye_y + 1.55 * s
+        nr = max(0.7, 0.58 * s)
+        draw.ellipse((nx - nr, ny - nr, nx + nr, ny + nr), fill=(*skin_sh, 195))
+
+    # Warm rosy cheek blush + delicate diagonal anime blush lines (///) matching Milo!
+    crx, cry = (2.2 * s, 1.35 * s) if is_waving else ((1.95 * s, 1.2 * s) if is_spotlighted else (1.6 * s, 1.0 * s))
+    cy_ck = eye_y + 2.45 * s
+    cheek_a = 188 if is_waving else (158 if is_spotlighted else 118)
     for side in (-1.0, 1.0):
-        ckx = cx + eye_shift + side * 4.55 * s
-        draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, cheek_a))
+        ckx = cx + eye_shift + side * 4.7 * s
+        draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(244, 114, 124, cheek_a))
+        if s >= 1.55:
+            for bi in (-0.85, 0.0, 0.85):
+                bx = ckx + bi * s
+                draw.line((bx - 0.32 * s, cy_ck + 0.45 * s, bx + 0.32 * s, cy_ck - 0.45 * s), fill=(214, 72, 86, 175), width=max(1, int(round(0.75 * s))))
 
     # Glowing cyan/magenta visors for Cyber Age & Space Age (plus translucent Space Age helmet rim)
     if re_name in ("Cyber Age", "Space Age"):
         vx0 = cx + eye_shift - 6.2 * s
         vx1 = cx + eye_shift + 6.2 * s
-        v_col = (244, 78, 228, 195) if (cid % 3 == 0) else (72, 236, 255, 200)
+        v_col = (244, 78, 228, 195) if (gender == "female" or cid % 3 == 0) else (72, 236, 255, 200)
         draw.rounded_rectangle((vx0, eye_y - 2.8 * s, vx1, eye_y + 2.3 * s), radius=max(1, int(2 * s)), fill=v_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
         draw.line((vx0 + 1.5 * s, eye_y - 1.1 * s, vx0 + 4.8 * s, eye_y - 1.1 * s), fill=(255, 255, 255, 230), width=max(1, int(1.3 * s)))
         if re_name == "Space Age":
@@ -8010,39 +8322,87 @@ def _draw_chibi_citizen(
 
     top_y = head_top
 
-    # Base hair cap (drawn beneath headbands/wreaths/leaf headpieces)
+    # Rich layered hair cap + face-framing bangs + glossy anime highlight arc (drawn beneath era headgear)
     def _draw_base_hair() -> float:
+        ret_top = head_cy - head_ry * 1.08
+        if gender == "female":
+            draw.pieslice((cx - head_rx * 1.04, head_cy - head_ry * 1.10, cx + head_rx * 1.04, head_cy + head_ry * 0.56), 185, 355, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            # Soft face-framing side locks curving down past both cheeks
+            for side in (-1.0, 1.0):
+                lx = cx + side * (head_rx * 0.90)
+                lock_pts = [
+                    (lx - side * 1.4 * s, head_cy - 3.0 * s),
+                    (lx + side * 1.4 * s, head_cy - 1.6 * s),
+                    (lx + side * 0.9 * s, head_cy + head_ry * 0.96),
+                    (lx - side * 1.1 * s, head_cy + head_ry * 0.62),
+                ]
+                draw.polygon(lock_pts, fill=h_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+            # Delicate wispy front bangs swept across the forehead
+            bang_pts = [
+                (cx - head_rx * 0.82, head_cy - 2.6 * s),
+                (cx - 4.2 * s, head_cy - 0.5 * s),
+                (cx - 1.8 * s, head_cy - 3.0 * s),
+                (cx + 0.6 * s, head_cy - 0.2 * s),
+                (cx + 3.2 * s, head_cy - 2.8 * s),
+                (cx + 5.6 * s, head_cy - 0.7 * s),
+                (cx + head_rx * 0.82, head_cy - 2.8 * s),
+                (cx + head_rx * 0.65, head_cy - 5.2 * s),
+                (cx - head_rx * 0.65, head_cy - 5.2 * s),
+            ]
+            draw.polygon(bang_pts, fill=h_col)
+            draw.line(bang_pts[:7], fill=_CHIBI_OUTLINE, width=max(1, ow - 1))
+            # Glossy anime crown shine highlight
+            draw.arc((cx - head_rx * 0.62, head_top + 1.4 * s, cx + head_rx * 0.42, head_top + 5.6 * s), 198, 326, fill=(*h_hi, 175), width=max(2, int(round(1.7 * s))))
+            # Cute star/flower hairclip on style 3 or 0
+            if h_style in (0, 3) and s >= 1.0:
+                clip_x, clip_y = cx + 5.0 * s, head_cy - 3.8 * s
+                draw.ellipse((clip_x - 1.9 * s, clip_y - 1.5 * s, clip_x + 1.9 * s, clip_y + 1.5 * s), fill=ribbon_col, outline=_CHIBI_OUTLINE, width=1)
+                draw.ellipse((clip_x - 0.65 * s, clip_y - 0.65 * s, clip_x + 0.65 * s, clip_y + 0.65 * s), fill=(255, 246, 178))
+            return head_cy - head_ry * 1.10
+
         if h_style == 0:
-            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.08, cx + head_rx * 1.02, head_cy + head_ry * 0.55), 188, 352, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-            return head_cy - head_ry * 1.08
-        if h_style == 1:
-            draw.pieslice((cx - head_rx * 1.0, head_cy - head_ry * 1.02, cx + head_rx * 1.0, head_cy + head_ry * 0.45), 192, 348, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            draw.pieslice((cx - head_rx * 1.03, head_cy - head_ry * 1.09, cx + head_rx * 1.03, head_cy + head_ry * 0.54), 186, 354, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            # Soft layered classic bangs tuft
+            b_pts = [
+                (cx - 5.6 * s, head_cy - 2.4 * s), (cx - 2.8 * s, head_cy - 0.6 * s),
+                (cx - 0.2 * s, head_cy - 2.9 * s), (cx + 2.8 * s, head_cy - 0.5 * s),
+                (cx + 5.8 * s, head_cy - 2.5 * s), (cx + 4.4 * s, head_cy - 4.8 * s),
+                (cx - 4.4 * s, head_cy - 4.8 * s),
+            ]
+            draw.polygon(b_pts, fill=h_col)
+            draw.line(b_pts[:5], fill=_CHIBI_OUTLINE, width=max(1, ow - 1))
+            ret_top = head_cy - head_ry * 1.09
+        elif h_style == 1:
+            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.04, cx + head_rx * 1.02, head_cy + head_ry * 0.46), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
             draw.polygon(
                 [
-                    (cx - 5.2 * s, head_top + 2.2 * s),
-                    (cx - 4.0 * s, head_top - 4.2 * s),
+                    (cx - 5.4 * s, head_top + 2.2 * s),
+                    (cx - 4.2 * s, head_top - 4.2 * s),
                     (cx - 1.0 * s, head_top + 0.5 * s),
                     (cx + 0.8 * s, head_top - 5.4 * s),
                     (cx + 3.2 * s, head_top + 0.6 * s),
-                    (cx + 5.6 * s, head_top - 3.4 * s),
-                    (cx + 5.5 * s, head_top + 2.6 * s),
+                    (cx + 5.8 * s, head_top - 3.4 * s),
+                    (cx + 5.6 * s, head_top + 2.6 * s),
                 ],
                 fill=h_col, outline=_CHIBI_OUTLINE, width=ow,
             )
-            return head_top - 5.4 * s
-        if h_style == 2:
-            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.05, cx + head_rx * 1.02, head_cy + head_ry * 0.48), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-            if cid % 2 == 0:
-                br = 3.7 * s
-                draw.ellipse((cx - br, head_top - br * 1.45, cx + br, head_top + br * 0.55), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
-                return head_top - br * 1.45
-            return head_cy - head_ry * 1.05
-        draw.arc((cx - head_rx * 0.52, head_top + 1.5 * s, cx + head_rx * 0.25, head_top + 5.2 * s), 200, 315, fill=(255, 255, 255, 110), width=max(1, int(1.4 * s)))
-        by_h = head_cy - 3.3 * s
-        draw.line((cx - head_rx * 0.94, by_h, cx + head_rx * 0.94, by_h), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
-        draw.line((cx - head_rx * 0.90, by_h, cx + head_rx * 0.90, by_h), fill=w["band_color"], width=max(2, int(round(2.0 * s))))
-        draw.line((cx - f * head_rx * 0.92, by_h, cx - f * (head_rx + 3.6 * s), by_h + 2.8 * s), fill=w["band_color"], width=max(2, int(round(1.8 * s))))
-        return head_top
+            ret_top = head_top - 5.4 * s
+        elif h_style == 2:
+            draw.pieslice((cx - head_rx * 1.04, head_cy - head_ry * 1.08, cx + head_rx * 1.04, head_cy + head_ry * 0.50), 188, 352, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            # Fluffy wavy crown puffs
+            for wx_o, wr_o in ((-4.2, 3.1), (0.0, 3.6), (4.2, 3.1)):
+                draw.ellipse((cx + wx_o * s - wr_o * s, head_top - wr_o * 0.72 * s, cx + wx_o * s + wr_o * s, head_top + wr_o * 0.85 * s), fill=h_col, outline=_CHIBI_OUTLINE, width=max(1, ow - 1))
+            ret_top = head_top - 2.8 * s
+        else:
+            # Textured hair cap + colorful tied adventurer headband with flowing tail
+            draw.pieslice((cx - head_rx * 1.02, head_cy - head_ry * 1.06, cx + head_rx * 1.02, head_cy + head_ry * 0.46), 190, 350, fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
+            by_h = head_cy - 3.3 * s
+            draw.line((cx - head_rx * 0.96, by_h, cx + head_rx * 0.96, by_h), fill=_CHIBI_OUTLINE, width=max(3, int(round(3.4 * s))))
+            draw.line((cx - head_rx * 0.92, by_h, cx + head_rx * 0.92, by_h), fill=w["band_color"], width=max(2, int(round(2.0 * s))))
+            draw.line((cx - f * head_rx * 0.94, by_h, cx - f * (head_rx + 4.0 * s), by_h + 3.0 * s), fill=w["band_color"], width=max(2, int(round(1.9 * s))))
+            ret_top = head_cy - head_ry * 1.06
+        draw.arc((cx - head_rx * 0.56, head_top + 1.4 * s, cx + head_rx * 0.34, head_top + 5.2 * s), 200, 322, fill=(*h_hi, 155), width=max(2, int(round(1.55 * s))))
+        return ret_top
 
     # Bold era-specific headgear silhouettes (keeping 2px #1E1B18 outline!)
     if re_name == "Bronze Age":
@@ -10687,9 +11047,15 @@ def render_episode(
         is_og = bool(c.get("is_og", False))
         legacy_badges = list(c.get("legacy_badges") or [])
         init_facing = 1 if (w_path[min(1, len(w_path) - 1)][0] - hx) >= 0.0 else -1
+        raw_w_name = str(c.get("display_name") or f"C{cid}")
+        w_gender = str(c.get("gender") or "").strip().lower()
+        if w_gender not in ("male", "female", "neutral"):
+            import fetch_comments as _fc_rv
+            w_gender = _fc_rv.infer_gender_from_name(raw_w_name)
         walkers.append({
             "id": cid,
-            "name": str(c.get("display_name") or f"C{cid}"),
+            "name": raw_w_name,
+            "gender": w_gender,
             "gen": int(c.get("dynasty_gen", 1)),
             "job": job,
             "color": JOB_COLORS.get(job, (242, 186, 56)),
@@ -10865,11 +11231,40 @@ def render_episode(
     )
     assert proc.stdin is not None and proc.stderr is not None
 
+    # Pre-seed live walker coordinates & word-synced citizen callout punch-zoom windows (2.48x dead-center!).
+    walker_live_xy: dict[int, tuple[float, float]] = {}
+    for w_init in walkers:
+        u0, _, _ = _eval_walker_cycle(w_init["eff_t"], w_init["speed"], w_init["phase"], w_init["cycle_offset_s"])
+        ix0, iy0, _ = _sample_polyline_path(w_init["path"], u0)
+        if active_land_mask is not None and not w_init.get("is_mini_island_local"):
+            ix0, iy0 = _clamp_to_archipelago_land(active_land_mask, ix0, iy0, day=day, fallback_x=w_init["hx"], fallback_y=w_init["hy"])
+        walker_live_xy[int(w_init["id"])] = (ix0, iy0)
+    callout_zoom_windows = _build_callout_zoom_windows(
+        word_events, walkers, list(plan.get("entity_targets") or []),
+    )
+    if callout_zoom_windows:
+        print(f"[CAMERA] Synced {len(callout_zoom_windows)} live citizen punch-zoom callout(s): "
+              + ", ".join(f"#{cw['cid']}@{cw['t0']:.2f}-{cw['t1']:.2f}s" for cw in callout_zoom_windows[:8]))
+
     try:
         for fidx in range(total_frames):
             t_s = fidx / float(FPS)
             cam_x, cam_y, zoom, wp = _sample_camera(t_s, waypoints)
             active_focus_id = int(wp.get("focus_id", -1))
+            active_callout_cid = -1
+
+            if (not is_empty_launch) and (not is_finale) and callout_zoom_windows:
+                cam_x, cam_y, zoom, active_callout_cid = _eval_callout_camera_override(
+                    t_s, callout_zoom_windows, walker_live_xy, cam_x, cam_y, zoom,
+                )
+            elif (not is_empty_launch) and (not is_finale) and active_focus_id in walker_live_xy and wp.get("beat") in ("spawn", "upgrade"):
+                # Gently center beat focus on the citizen's live position instead of hardcoded static offsets.
+                fx_l, fy_l = walker_live_xy[active_focus_id]
+                cam_x = cam_x * 0.25 + fx_l * 0.75
+                cam_y = cam_y * 0.25 + (fy_l - 18.0) * 0.75
+                zoom = max(zoom, 1.95)
+            if active_callout_cid >= 0:
+                active_focus_id = active_callout_cid
 
             if has_disaster and t_s < 2.6:
                 amp = 4.5 * (1.0 - t_s / 2.6)
@@ -11192,7 +11587,7 @@ def render_episode(
 
             for w in walkers:
                 cid = w["id"]
-                is_frozen = cid in active_frozen_ids
+                is_frozen = (cid in active_frozen_ids) or (cid == active_callout_cid)
                 if not is_frozen:
                     w["eff_t"] += dt_frame
                 u, du_dt, cycle_moving = _eval_walker_cycle(
@@ -11202,6 +11597,7 @@ def render_episode(
                 wx, wy, path_dx = _sample_polyline_path(w["path"], u)
                 if active_land_mask is not None and not w.get("is_mini_island_local"):
                     wx, wy = _clamp_to_archipelago_land(active_land_mask, wx, wy, day=day, fallback_x=w["hx"], fallback_y=w["hy"])
+                walker_live_xy[cid] = (wx, wy)
                 if is_moving:
                     dx_step = path_dx * du_dt
                     if abs(dx_step) > 1e-4:
@@ -11381,22 +11777,27 @@ def render_episode(
                 sx, sy = to_screen(wx, wy)
                 cid = w["id"]
                 active_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
-                spot_cid = (
-                    int(active_spotlight["citizen_id"])
-                    if (active_spotlight is not None and active_spotlight.get("citizen_id") is not None)
-                    else active_focus_id
-                )
+                if active_callout_cid >= 0:
+                    spot_cid = active_callout_cid
+                elif active_spotlight is not None and active_spotlight.get("citizen_id") is not None:
+                    spot_cid = int(active_spotlight["citizen_id"])
+                else:
+                    spot_cid = active_focus_id
                 is_active_spotlight = (
                     spot_cid >= 0
                     and cid == spot_cid
-                    and (active_spotlight is not None or active_beat in ("hook", "spawn", "upgrade", "great_work"))
+                    and (active_callout_cid >= 0 or active_spotlight is not None or active_beat in ("hook", "spawn", "upgrade", "great_work"))
                 )
                 is_spot = is_active_spotlight or (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id) or (cid in active_frozen_ids)
                 if is_active_spotlight:
-                    b_start = float(wp.get("t_start", 0.0))
-                    b_end = float(wp.get("t_end", b_start + 4.0))
-                    pop_mult = spotlight_pop_scale(t_s - b_start, max(0.01, b_end - b_start))
-                    steady_mult = 1.28
+                    if active_callout_cid >= 0:
+                        pop_mult = 1.24 + 0.04 * math.sin(t_s * 9.0)
+                        steady_mult = 1.28
+                    else:
+                        b_start = float(wp.get("t_start", 0.0))
+                        b_end = float(wp.get("t_end", b_start + 4.0))
+                        pop_mult = spotlight_pop_scale(t_s - b_start, max(0.01, b_end - b_start))
+                        steady_mult = 1.28
                 else:
                     pop_mult = 1.0
                     steady_mult = 1.0
@@ -11416,8 +11817,8 @@ def render_episode(
                     steady_scale_mult=steady_mult,
                 )
 
-                in_cave_exclusion = (season_name == "Earth") and (math.hypot(wx - CAVE_X, wy - CAVE_Y) < 115.0)
-                if (not in_cave_exclusion) and 365 < sy < 1235 and 55 < sx < OUT_W - 55:
+                in_cave_exclusion = (season_name == "Earth") and (math.hypot(wx - CAVE_X, wy - CAVE_Y) < 115.0) and (not is_active_spotlight)
+                if (not in_cave_exclusion) and 320 < sy < 1340 and 45 < sx < OUT_W - 45:
                     dist_center = math.hypot(sx - OUT_W * 0.5, sy - OUT_H * 0.44)
                     is_vip = is_active_spotlight or (cid == active_focus_id) or (cid in active_frozen_ids) or (cid in spot_ids) or (w["rank"] > 0) or w["hero"]
                     if is_vip or (zoom >= 1.25 and dist_center < 440):

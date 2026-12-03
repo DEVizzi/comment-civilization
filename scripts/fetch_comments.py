@@ -119,6 +119,185 @@ def save_json_atomic(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp_file, safe)
 
 
+_FEMALE_NAME_STEMS: frozenset[str] = frozenset({
+    # South Asian / Indian / Muslim / Arabic female names & common handle stems
+    "farhin", "farheen", "fariha", "farah", "farhana", "aisha", "ayesha", "fatima", "fatema",
+    "zoya", "zara", "sara", "sarah", "sana", "sania", "saniya", "samira", "sameera", "salma",
+    "nadia", "nadiya", "nazia", "naziya", "nida", "noor", "afreen", "afrin", "amna", "amina",
+    "anam", "anjum", "arshi", "asma", "bushra", "hina", "hira", "humaira", "ifra", "iqra",
+    "iram", "jannat", "kainat", "laiba", "mahira", "mariam", "maryam", "mehak", "mehwish",
+    "muskan", "naaz", "neha", "nisha", "nimra", "nuzhat", "rabia", "rabiya", "rahima",
+    "razia", "reshma", "rida", "rimsha", "rubina", "ruksar", "rukhsar", "saba", "sadia",
+    "sadiya", "safa", "safia", "saima", "sakeena", "sakina", "shabana", "shafia", "shahana",
+    "shaista", "shamim", "shazia", "shifa", "simran", "sonia", "sumaiya", "sumayya", "tabassum",
+    "tahira", "tania", "tanya", "tasnim", "tasneem", "uzma", "yasmin", "yasmine", "zainab",
+    "zoya", "zulekha", "priya", "ananya", "anushka", "aanya", "aaradhya", "aditi", "aishwarya",
+    "akanksha", "amrita", "anjali", "ankita", "aparna", "archana", "arpita", "arti", "asha",
+    "avani", "bhavna", "chitra", "deepa", "deepika", "devika", "disha", "divya", "diya",
+    "esha", "garima", "gauri", "geeta", "harini", "harshita", "hema", "indira", "isha",
+    "ishita", "jahnvi", "janhvi", "jaya", "jyoti", "kajal", "kalpana", "kamini", "kanika",
+    "kashish", "kavita", "kavya", "keerti", "khushi", "kiara", "kiran", "kirti", "komal",
+    "kriti", "kritika", "lakshmi", "lata", "lavanya", "madhu", "madhuri", "mahima", "mala",
+    "mamta", "manasi", "manisha", "manya", "maya", "meena", "meera", "megha", "minal",
+    "mona", "monika", "monica", "mridula", "myrah", "nandini", "navya", "neelam", "neetu",
+    "nidhi", "nikita", "nilam", "nirmala", "nitya", "pallavi", "parul", "payal", "pooja",
+    "poonam", "pragya", "pranjal", "pratibha", "preeti", "prerna", "priyanka", "puja",
+    "radha", "radhika", "ragini", "rajni", "rakhi", "rashmi", "rekha", "renu", "rhea",
+    "richa", "riddhi", "rinki", "rintu", "ritika", "ritu", "riya", "rohini", "roshni",
+    "ruchi", "ruchika", "rupa", "rupali", "saanvi", "sakshi", "sandhya", "sangeeta", "sanjana",
+    "sapna", "sarika", "sarita", "seema", "shalini", "shreya", "shruti", "shubhi", "shweta",
+    "siddhi", "smriti", "sneha", "sonal", "sonali", "sonam", "srishti", "stuti", "sudha",
+    "suhani", "sukanya", "suman", "sunidhi", "sunita", "supriya", "surbhi", "sushma", "swati",
+    "tanisha", "tanvi", "tara", "trisha", "tulsi", "uma", "upasana", "urvashi", "usha",
+    "vaishnavi", "vandana", "vanya", "varsha", "vasudha", "vedika", "vibha", "vidya", "vinita",
+    "vrinda", "yamini", "yashika", "yukti",
+    # Western / global female names
+    "emma", "olivia", "sophia", "sofia", "isabella", "mia", "amelia", "harper", "evelyn",
+    "abigail", "emily", "elizabeth", "chloe", "ella", "grace", "victoria", "hannah", "lily",
+    "natalie", "zoe", "zoey", "luna", "layla", "aria", "scarlett", "stella", "aurora",
+    "violet", "claire", "lucy", "anna", "elena", "alice", "eva", "rachel", "laura", "jessica",
+    "ashley", "amanda", "sarah", "jennifer", "nicole", "megan", "katie", "kate", "karen",
+    "maria", "carmen", "paula", "julia", "clara", "nina", "rosa", "yuki", "sakura", "hana",
+    "yuna", "mina", "jiwoo", "girl", "queen", "princess", "lady", "miss", "mrs", "mama", "mom",
+})
+
+_MALE_NAME_STEMS: frozenset[str] = frozenset({
+    # South Asian / Indian / Muslim / Arabic male names & common handle stems
+    "izaz", "ijju", "ejaz", "ijaz", "aamir", "amir", "aaron", "aarav", "abdul", "abdullah",
+    "abhay", "abhi", "abhishek", "aditya", "adnan", "aftab", "ahmad", "ahmed", "ajay", "akash",
+    "akhil", "akshay", "ali", "alok", "aman", "amar", "amit", "amjad", "anand", "anil",
+    "anirudh", "ankit", "ankur", "anshul", "anuj", "anurag", "arafat", "arbaaz", "arif",
+    "arjun", "armaan", "arman", "arnav", "arshad", "arun", "arvind", "aryan", "ashish",
+    "ashok", "ashwin", "asif", "aslam", "atharv", "atif", "atul", "avinash", "ayaan", "ayan",
+    "ayush", "azhar", "aziz", "babu", "balaji", "bharat", "bhaskar", "bilal", "chandan",
+    "chetan", "chirag", "danish", "darshan", "deepak", "dev", "devansh", "dhruv", "dinesh",
+    "divyansh", "faiz", "faizan", "faisal", "farhan", "farooq", "firoz", "ganesh", "gaurav",
+    "gautam", "girish", "gopal", "govind", "gulshan", "hamza", "hanif", "hari", "harish",
+    "harsh", "harsha", "harshad", "harshal", "hasan", "hassan", "hemant", "himanshu", "hitesh",
+    "hrithik", "husain", "hussain", "ibrahim", "imran", "iqbal", "irfan", "ishaan", "ishan",
+    "ismail", "jafar", "jagdish", "jai", "jatin", "javed", "jay", "jayant", "jayesh", "jitu",
+    "junaid", "kabir", "kailash", "kamal", "kamran", "kapil", "karan", "karim", "kartik",
+    "karthik", "kashif", "kaushik", "keshav", "khalid", "kishan", "kishore", "krishna",
+    "kshitij", "kuldeep", "kunal", "laksh", "lakshay", "lalit", "lokesh", "madhav", "mahesh",
+    "mahmood", "manav", "manish", "manoj", "mansoor", "mayank", "mazhar", "mehul", "mihir",
+    "milan", "mohammad", "mohammed", "mohan", "mohd", "mohit", "mohsin", "mubarak", "mudassir",
+    "mukesh", "mukul", "munna", "mustafa", "nadeem", "naeem", "nagesh", "naman", "narendra",
+    "naresh", "nasir", "naveen", "navin", "nawaz", "neeraj", "nihal", "nikhil", "nilesh",
+    "niraj", "nishant", "nitin", "nitish", "noman", "omar", "omkar", "osama", "pankaj",
+    "paras", "paresh", "parth", "parvez", "pavan", "pawan", "piyush", "pradeep", "prakash",
+    "pranav", "prasad", "prashant", "prateek", "pratik", "praveen", "pravin", "prem", "prince",
+    "pulkit", "puneet", "punit", "qasim", "rafiq", "raghav", "rahil", "rahim", "rahman",
+    "rahul", "raja", "rajan", "rajat", "rajeev", "rajesh", "rajiv", "raju", "rakesh", "raman",
+    "ramesh", "ramiz", "ranbir", "ranjan", "ranjeet", "ranjit", "ranveer", "rashid", "ravi",
+    "ravindra", "raza", "rehan", "reyansh", "rishi", "rishabh", "ritesh", "ritik", "rizwan",
+    "rohan", "rohit", "ronak", "roshan", "rudra", "rupesh", "saad", "sachin", "saddam",
+    "sagar", "sahil", "saif", "sajid", "salim", "salman", "samar", "samarth", "sameer",
+    "samir", "sandeep", "sandip", "sanjay", "sanjeev", "sanket", "santosh", "saqib", "sarfaraz",
+    "sarthak", "satish", "satyam", "saurabh", "saurav", "shabbir", "shadab", "shafiq", "shahbaz",
+    "shahid", "shahnawaz", "shahrukh", "shaikh", "shakeel", "shakir", "shankar", "shantanu",
+    "sharad", "shashank", "shekhar", "shiva", "shivam", "shivansh", "shoaib", "shreyas",
+    "shrikant", "shubham", "siddharth", "siddhant", "sohail", "sohel", "soham", "somesh",
+    "sonu", "sourabh", "sourav", "srijan", "subham", "subhash", "sudhanshu", "sudhir", "suhail",
+    "sujal", "sujit", "sumit", "sunder", "sunil", "sunny", "suraj", "surendra", "suresh",
+    "surya", "sushant", "sushil", "swapnil", "syed", "tabrez", "taha", "tahir", "tanmay",
+    "tanveer", "tariq", "tarun", "taufiq", "tejas", "tushar", "uday", "umair", "umar", "umesh",
+    "usman", "utkarsh", "vaibhav", "varun", "vasant", "vedant", "vicky", "vidit", "vijay",
+    "vikas", "vikash", "vikram", "vikrant", "vimal", "vinay", "vineet", "vinod", "vipin",
+    "vipul", "viraj", "virat", "vishal", "vishnu", "vivek", "waqar", "wasim", "waseem",
+    "yash", "yashwant", "yasir", "yogesh", "yusuf", "yusuff", "yuvraj", "zaid", "zain",
+    "zafar", "zahid", "zakir", "zeeshan", "zubair",
+    # Western / global male names
+    "liam", "noah", "oliver", "elijah", "james", "william", "benjamin", "lucas", "henry",
+    "alexander", "mason", "michael", "ethan", "daniel", "jacob", "logan", "jackson", "levi",
+    "sebastian", "mateo", "jack", "owen", "theodore", "aiden", "samuel", "joseph", "john",
+    "david", "wyatt", "matthew", "luke", "asher", "carter", "julian", "grayson", "leo",
+    "gabriel", "isaac", "lincoln", "anthony", "hudson", "dylan", "ezra", "thomas", "charles",
+    "christopher", "jaxon", "maverick", "josiah", "andrew", "joshua", "nathan", "caleb",
+    "ryan", "adrian", "miles", "eli", "nolan", "christian", "aaron", "cameron", "connor",
+    "hunter", "jordan", "adam", "kevin", "jason", "brian", "eric", "mark", "paul", "steve",
+    "peter", "george", "edward", "frank", "scott", "brandon", "justin", "tyler", "kyle",
+    "max", "jake", "sam", "ben", "nick", "matt", "chris", "alex", "carlos", "diego", "miguel",
+    "luis", "juan", "pedro", "marco", "luca", "kenji", "haruto", "ren", "kai", "boy", "king",
+    "mr", "bro", "bhai", "dad", "papa",
+})
+
+_BRAND_NEUTRAL_WORDS: frozenset[str] = frozenset({
+    "baking", "brain", "kitchen", "studio", "studios", "official", "gaming", "gamer",
+    "games", "channel", "media", "news", "memes", "meme", "daily", "world", "club",
+    "hub", "tv", "tech", "code", "dev", "ai", "bot", "art", "arts", "craft", "crafts",
+    "food", "foodie", "recipes", "music", "beats", "films", "cinema", "vlogs", "vlog",
+    "fitness", "travel", "clips", "shorts", "edits", "editz", "store", "shop", "brand",
+    "team", "squad", "crew", "nation", "planet", "factory", "lab", "labs", "cafe",
+    "bakery", "design", "designs", "photo", "photography", "pixel", "pixels", "chronicles",
+    "citizen", "user", "viewer", "player", "account", "page",
+})
+
+
+def spoken_citizen_name(display_name: Any) -> str:
+    """Strips numbers/digits from a username for natural voiceover callouts (`'ijju246' -> 'ijju'`).
+
+    Falls back to the original cleaned name if removing digits leaves fewer than 2 letters.
+    """
+    raw = str(display_name or "").strip()
+    if not raw:
+        return "founder"
+    no_digits = re.sub(r"\d+", "", raw)
+    cleaned = re.sub(r"[_\-\.\s]+", " ", no_digits).strip()
+    letters_only = re.sub(r"[^A-Za-z]", "", cleaned)
+    if len(letters_only) < 2:
+        return raw
+    return cleaned
+
+
+def infer_gender_from_name(name: Any) -> str:
+    """Offline heuristic returning `'female'`, `'male'`, or `'neutral'` from a public username/display name.
+
+    Handles both spaced names (`'Priya Sharma'`) and concatenated IG/YT handles (`'mirfarhin02'`, `'ijju246'`).
+    Brand/topic handles (e.g. `'thebakingbrain'`) return `'neutral'` so they render with balanced unisex styling.
+    """
+    raw = re.sub(r"\d+", " ", str(name or "").lower())
+    tokens = [t for t in re.split(r"[^a-z]+", raw) if t]
+    if not tokens:
+        return "neutral"
+    joined = "".join(tokens)
+
+    # 1. Exact token match first (strongest signal: e.g. 'Priya', 'Rahul', 'ijju').
+    for tok in tokens:
+        if tok in _FEMALE_NAME_STEMS:
+            return "female"
+        if tok in _MALE_NAME_STEMS:
+            return "male"
+
+    # 2. Brand / topic page guard (e.g. 'thebakingbrain', 'pixelstudio') -> neutral unless an explicit name matched above.
+    if any(bw in joined for bw in _BRAND_NEUTRAL_WORDS):
+        return "neutral"
+
+    # 3. Longest-stem substring match for concatenated handles (e.g. 'mirfarhin' -> 'farhin' [female], 'rinturehan' -> 'rintu'/'rehan').
+    #    Prefer the earliest-appearing / longest personal name stem (`len >= 4`).
+    best_fem = (0, 999)   # (length, start_index)
+    for stem in _FEMALE_NAME_STEMS:
+        if len(stem) >= 4:
+            pos = joined.find(stem)
+            if pos >= 0 and (len(stem) > best_fem[0] or (len(stem) == best_fem[0] and pos < best_fem[1])):
+                best_fem = (len(stem), pos)
+    best_male = (0, 999)
+    for stem in _MALE_NAME_STEMS:
+        if len(stem) >= 4:
+            pos = joined.find(stem)
+            if pos >= 0 and (len(stem) > best_male[0] or (len(stem) == best_male[0] and pos < best_male[1])):
+                best_male = (len(stem), pos)
+
+    if best_fem[0] > 0 or best_male[0] > 0:
+        if best_fem[0] > best_male[0]:
+            return "female"
+        if best_male[0] > best_fem[0]:
+            return "male"
+        # Tie on stem length (e.g., 'rintu'[5]@0 vs 'rehan'[5]@5) -> first name wins!
+        return "female" if best_fem[1] <= best_male[1] else "male"
+
+    return "neutral"
+
+
 def river_center_y(x: float) -> float:
     """Shared deterministic curve for the southern river so plots stay safely on dry land."""
     return 1965.0 - 0.095 * (x - PLAZA_X) + 88.0 * math.sin(x / 340.0)
