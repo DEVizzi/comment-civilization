@@ -1357,15 +1357,15 @@ class TestCommentCivilization(unittest.TestCase):
         import timekeeper_agent as tk
         from unittest import mock
 
-        # 1. Day 1 empty launch introduces Izzi (never mentions AI), exports dual-voice dialogue_turns & mood cues.
+        # 1. Day 1 empty launch introduces Milo (never mentions AI), exports solo dialogue_turns & mood cues.
         state = _fresh_day0_state()
         p1 = sim_engine.simulate_day(state, {})
-        self.assertIn("Izzi", p1["script"])
+        self.assertIn("Milo", p1["script"])
         self.assertIn("Timekeeper", p1["script"])
         self.assertIn("70 days", p1["script"])
         self.assertIn("before its era", p1["script"])
         self.assertIsNone(tk._AI_LEAK_RE.search(p1["script"]))
-        self.assertEqual(p1["narrator"]["name"], "Izzi")
+        self.assertEqual(p1["narrator"]["name"], "Milo")
         self.assertEqual(p1["narrator"]["engine"], "day1_crafted")
         self.assertEqual(p1["narrator"]["era_key"], "era_0_cave")
         turns = p1.get("dialogue_turns") or []
@@ -1387,7 +1387,7 @@ class TestCommentCivilization(unittest.TestCase):
         leak_resp = mock.MagicMock(status_code=200)
         leak_resp.json.return_value = {
             "candidates": [{"content": {"parts": [{"text": json.dumps({
-                "hook": "Hey I am Izzi your AI assistant watching fire burn in the cave today!",
+                "hook": "Hey I am Milo your AI assistant watching fire burn in the cave today!",
                 "citizens": "Welcome Rahul and Maya into our growing freezing cave tribe right now!",
                 "landmark": "We built Rahul's Berry Grove, and Maya asked for a rocket which is denied!",
                 "cta": "Drop a comment right now to join the tribe and grab your permanent OG badge!",
@@ -1409,7 +1409,7 @@ class TestCommentCivilization(unittest.TestCase):
         ok_resp.json.return_value = {
             "candidates": [{"content": {"parts": [{"text": json.dumps({
                 "hook": "Golden flames finally roar inside our freezing valley cave tonight!",
-                "citizens": "I'm Izzi, welcoming Rahul and Maya as our very first fearless founders around the warm fire!",
+                "citizens": "I'm Milo, welcoming Rahul and Maya as our very first fearless founders around the warm fire!",
                 "landmark": "Rahul earned a fresh Berry Grove beside the river. Nice try Maya, no rockets allowed in nine thousand five hundred BC!",
                 "cta": "Comment your name now to become Citizen Number 3 and lock in your permanent OG badge!",
                 "moods": {"hook": "talking", "citizens": "talking", "landmark": "smug", "cta": "talking"},
@@ -1434,27 +1434,24 @@ class TestCommentCivilization(unittest.TestCase):
         )
         self.assertEqual(state["agent_memory"]["repeat_denials"]["maya"]["count"], 1)
 
-        # 4. Izzi sprite packs load all 10 eras (0..9) with expressive closed & open-mouth RGBA medallions.
+        # 4. Milo sprite packs load dedicated 4-pose RGBA portraits for all 10 eras (0..9).
         for idx_era, expected_key in enumerate(render_video.MASCOT_ERA_DIRS):
             pack = render_video.load_mascot_pack(idx_era)
             self.assertIsNotNone(pack, f"Missing mascot pack for {expected_key}")
             self.assertEqual(pack["era_key"], expected_key)
-            self.assertEqual(pack.get("character"), "izzi")
-            self.assertEqual(pack.get("style"), "chunky_chibi")
-            for m in ("idle", "idle_blink", "talking", "talk_half", "talk_wide", "talk_o", "smug", "smug_talk", "shocked", "shocked_talk"):
+            self.assertEqual(pack.get("character"), "milo")
+            for m in ("idle", "talking", "smug", "shocked"):
                 self.assertIn(m, pack["active"])
                 self.assertIn(m, pack["rest"])
                 self.assertEqual(pack["active"][m].mode, "RGBA")
 
-        # 5. Solo female voice config (en-US-AvaNeural -> en-US-EmmaNeural @ +18%, +2Hz; zero male voices).
-        self.assertEqual(render_video.VOICES[0], "en-US-AvaNeural")
-        self.assertEqual(render_video.VOICES[1], "en-US-EmmaNeural")
-        self.assertEqual(render_video.IZZI_VOICES, render_video.VOICES)
-        self.assertEqual(render_video.TTS_RATE, "+18%")
+        # 5. Solo Milo voice config (en-US-AndrewNeural @ +15%, +2Hz) & gold highlight captions.
+        self.assertEqual(render_video.VOICES[0], "en-US-AndrewNeural")
+        self.assertEqual(render_video.TTS_RATE, "+15%")
         self.assertEqual(render_video.TTS_PITCH, "+2Hz")
         self.assertEqual(render_video.GOLD_HIGHLIGHT, (255, 213, 79))
 
-        # 6. Solo Izzi state resolver syncs to both real voiceover amplitude & word timestamps (no male muting!).
+        # 6. Solo Milo state resolver syncs to both voiceover amplitude & word timestamps.
         we_solo = [
             {"text": "freezing", "start": 0.5, "end": 0.8, "speaker": "mascot"},
             {"text": "gold", "start": 1.2, "end": 1.5, "speaker": "mascot"},
@@ -1466,34 +1463,16 @@ class TestCommentCivilization(unittest.TestCase):
             {"t_norm": 0.3, "t_end_norm": 0.7, "mood": "talking"},
             {"t_norm": 0.7, "t_end_norm": 1.0, "mood": "smug"},
         ]
-        # High amplitude peak during "world" -> lively open mouth (`talk_wide` or `talk_o`)
-        st_hi = render_video._resolve_mascot_state(5.1, 10.0, we_solo, cues, voice_amp=0.72)
-        self.assertIn(st_hi[0], ("talk_wide", "talk_o"))
-        self.assertTrue(st_hi[2])
-        # Quiet mid amplitude -> `talk_half` or `talk_o`
-        st_mid = render_video._resolve_mascot_state(0.6, 10.0, we_solo, cues, voice_amp=0.22)
-        self.assertEqual(st_mid[0], "talk_half")
-        self.assertTrue(st_mid[2])
-        # Silence between words -> mouth snaps shut (`is_speaking=False`)
-        st_sil = render_video._resolve_mascot_state(6.0, 10.0, we_solo, cues, voice_amp=0.01)
-        self.assertIn(st_sil[0], ("idle", "idle_blink"))
-        self.assertFalse(st_sil[2])
-        # "Denied" -> smug_talk with is_speaking=True!
-        st_d = render_video._resolve_mascot_state(7.52, 10.0, we_solo, cues, voice_amp=0.45)
-        self.assertEqual(st_d, ("smug_talk", "smug", True))
+        self.assertEqual(render_video._resolve_mascot_state(5.1, 10.0, we_solo, cues, voice_amp=0.72), ("talking", "talking", True))
+        self.assertEqual(render_video._resolve_mascot_state(6.0, 10.0, we_solo, cues, voice_amp=0.01), ("idle", "idle", False))
+        self.assertEqual(render_video._resolve_mascot_state(7.52, 10.0, we_solo, cues, voice_amp=0.45), ("smug", "smug", True))
 
-        # 7. Reactive vector micro-icons (❄️ snow, 👑 crown, ❌ deny, ✨ spark) & no double-X during full DENIED gag.
+        # 7. Reactive vector micro-icons (snow, crown, deny, spark) & no double-X during full DENIED gag.
         self.assertEqual(render_video._resolve_micro_icon(0.6, we_solo, "talking", is_snowy=True), "snow")
         self.assertEqual(render_video._resolve_micro_icon(1.3, we_solo, "talking"), "crown")
         self.assertEqual(render_video._resolve_micro_icon(7.5, we_solo, "smug", denied_active=False), "deny")
         self.assertIsNone(render_video._resolve_micro_icon(7.5, we_solo, "smug", denied_active=True))
         self.assertEqual(render_video._resolve_micro_icon(4.0, we_solo, "talking"), "spark")
-
-        # 6. Phonetic TTS maps Izzi -> Izzy for natural voice output and restores Izzi in captions (preserving speaker).
-        self.assertIn("Izzy", render_video.sanitize_tts_phonetics("I'm Izzi, the Timekeeper!"))
-        r_izzi = render_video._restore_caption_phonetics([{"text": "Izzy!", "start": 0.2, "end": 0.5, "speaker": "mascot"}])
-        self.assertEqual(r_izzi[0]["text"], "Izzi!")
-        self.assertEqual(r_izzi[0]["speaker"], "mascot")
 
         # 7. Clustered mini-island helper merges nearby off-island homes and keeps lone homes isolated.
         clusters = render_video._cluster_off_island_points([

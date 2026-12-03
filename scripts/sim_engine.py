@@ -1568,7 +1568,7 @@ def simulate_day(
     if is_empty_launch:
         beat1 = "This freezing cave is completely empty, zero humans, zero fire!"
         beat2 = (
-            "I'm Izzi, the Timekeeper, jumping through 70 days of history "
+            "I'm Milo, the Timekeeper, jumping through 70 days of history "
             "from 10,000 BC to the Space Age powered by your comments!"
         )
         beat3 = (
@@ -1580,7 +1580,7 @@ def simulate_day(
             "Follow to watch yourself spawn tomorrow!"
         )
         hook_toast, hook_icon = "DAY 1: THE EMPTY CAVE", "spark"
-        spawn_toast = "MEET IZZI • THE TIMEKEEPER"
+        spawn_toast = "MEET MILO • THE TIMEKEEPER"
         up_toast = "70 DAYS • 10,000 BC TO SPACE"
         gw_toast = "RULE: ERA ACCURACY ONLY!"
         vote_toast = "NO ROCKETS UNTIL 1961!"
@@ -2168,10 +2168,10 @@ def simulate_day(
         f"{hist_desc_line}"
         f"{req_desc_line}"
         f"{cleanup_desc_line}"
-        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days — guided by Izzi, the Timekeeper!\n\n"
+        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days — guided by Milo, the Timekeeper!\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
-        f"- Ask Izzi to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse') — ONLY era-accurate ideas can spawn (no rockets in the Cave Era!).\n"
+        f"- Ask Milo to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse') — ONLY era-accurate ideas can spawn (no rockets in the Cave Era!).\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
         f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
@@ -2313,7 +2313,7 @@ def main(argv: list[str] | None = None) -> int:
         f"[OK] Simulated S{plan['season']} ({plan['season_name']}) Day {plan['day']}/{s_len} "
         f"({plan['year_label']}, {plan['era']}): techs={plan['unlocked_techs']}, "
         f"pop={plan['total_population']}, words={plan['word_count']}, "
-        f"narrator={n_meta.get('name', 'Izzi')}({n_meta.get('engine', 'template')}), "
+        f"narrator={n_meta.get('name', 'Milo')}({n_meta.get('engine', 'template')}), "
         f"disaster={plan['disaster']['name'] if plan['disaster'] else 'none'}."
     )
     print(f"[SCRIPT] {plan['script']}")

@@ -135,8 +135,8 @@ OUT_H = 1920
 FPS = 30
 SPEECH_BUBBLE_SCALE = 1.3
 
-VOICES = ("en-US-AvaNeural", "en-US-EmmaNeural", "en-US-AvaMultilingualNeural", "en-US-JennyNeural")
-TTS_RATE = "+18%"
+VOICES = ("en-US-AndrewNeural", "en-US-ChristopherNeural", "en-GB-RyanNeural")
+TTS_RATE = "+15%"
 TTS_PITCH = "+2Hz"
 
 GOLD_HIGHLIGHT = (255, 213, 79)  # #FFD54F
@@ -671,9 +671,6 @@ def probe_audio_duration(audio_path: Path) -> float:
 # ---------------------------------------------------------------------------
 # Voiceover & Phrase-Aware Caption Alignment
 # ---------------------------------------------------------------------------
-IZZI_VOICES = VOICES
-IZZI_TTS_RATE = TTS_RATE
-IZZI_TTS_PITCH = TTS_PITCH
 
 
 async def _synthesize_edge_tts(
@@ -740,7 +737,6 @@ def _fallback_word_timings(script: str, duration_s: float) -> list[dict[str, Any
 
 
 _TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
-    (re.compile(r"\bIzzi\b", re.IGNORECASE), "Izzy"),
     (re.compile(r"\bSolarpunk\b", re.IGNORECASE), "Solar Punk"),
     (re.compile(r"\barcologies\b", re.IGNORECASE), "eco towers"),
     (re.compile(r"\barcology\b", re.IGNORECASE), "eco tower"),
@@ -749,7 +745,7 @@ _TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def sanitize_tts_phonetics(script: str) -> str:
-    """Applies phonetic substitutions strictly before `edge-tts` so tricky terms & `Izzi` pronounce naturally."""
+    """Applies phonetic substitutions strictly before `edge-tts` so tricky terms pronounce naturally."""
     out = str(script or "")
     for pat, repl in _TTS_PHONETIC_RULES:
         out = pat.sub(repl, out)
@@ -757,7 +753,7 @@ def sanitize_tts_phonetics(script: str) -> str:
 
 
 def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Restores spoken phonetic overrides (`Solar`+`Punk` -> `Solarpunk`, `Izzy` -> `Izzi`) while preserving speaker tags."""
+    """Merges spoken `Solar` + `Punk` back into `Solarpunk` for crisp burned-in captions."""
     out: list[dict[str, Any]] = []
     i = 0
     n = len(events)
@@ -773,10 +769,7 @@ def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, A
             out.append(merged)
             i += 2
             continue
-        item = dict(cur)
-        if t0 == "izzy":
-            item["text"] = re.sub(r"izzy", "Izzi", str(cur.get("text") or "Izzi"), flags=re.IGNORECASE)
-        out.append(item)
+        out.append(dict(cur))
         i += 1
     return out
 
@@ -813,22 +806,18 @@ def generate_voiceover(
     *,
     dialogue_turns: list[dict[str, Any]] | None = None,
 ) -> tuple[float, list[dict[str, Any]]]:
-    """Generates `tmp/voice.mp3` in ONE single `edge-tts` pass using Izzi's solo female voice (`en-US-AvaNeural`, +18%, +2Hz).
-
-    `dialogue_turns` is accepted for backwards-compatible callers and ignored — every line is spoken exclusively by Izzi
-    with zero male narrator switching and zero beat-boundary clipping/stutters.
-    """
+    """Generates `tmp/voice.mp3` in ONE single `edge-tts` pass using Milo's solo voice (`en-US-AndrewNeural`, +15%, +2Hz)."""
     _ = dialogue_turns
     safe_mp3 = _safe_path(out_mp3)
     dur, events, voice = _synthesize_turn_with_fallback(
         script,
         safe_mp3,
-        IZZI_VOICES,
+        VOICES,
         rate=TTS_RATE,
         pitch=TTS_PITCH,
     )
     solo_events = [dict(ev, speaker="mascot") for ev in events]
-    print(f"[TTS] Solo Izzi {safe_mp3.name} ({dur:.2f}s, {len(solo_events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
+    print(f"[TTS] Solo Milo {safe_mp3.name} ({dur:.2f}s, {len(solo_events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
     return dur, solo_events
 
 
@@ -6245,390 +6234,9 @@ _MICRO_DENY_WORDS = frozenset({
     "war", "clash", "battle", "raiders", "attack", "meteor", "volcano", "plague", "flood", "crisis", "destroyed",
 })
 _MICRO_SPARK_WORDS = frozenset({
-    "izzi", "timekeeper", "fire", "spark", "jump", "jumping", "history", "era", "eras", "space", "rocket",
+    "milo", "timekeeper", "fire", "spark", "jump", "jumping", "history", "era", "eras", "space", "rocket",
     "moon", "build", "built", "spawn", "spawns", "comment", "follow", "welcome", "magic", "upgrade", "done", "future",
 })
-
-# Soft era-tinted circular portrait backdrops (outer dark tone, inner warm radial glow, accent bokeh)
-_IZZI_BG_THEMES: tuple[tuple[tuple[int, int, int], tuple[int, int, int], tuple[int, int, int]], ...] = (
-    ((22, 46, 62), (46, 92, 118), (180, 236, 255)),   # 0 Cave Era (crisp snowy twilight)
-    ((58, 38, 22), (118, 76, 38), (255, 212, 116)),   # 1 Bronze Age (warm ochre dusk)
-    ((32, 48, 74), (68, 100, 146), (255, 224, 132)),  # 2 Classical Age (Mediterranean gold/blue)
-    ((34, 34, 58), (74, 62, 108), (255, 206, 98)),    # 3 Medieval Age (royal indigo/gold)
-    ((58, 26, 44), (116, 52, 78), (255, 222, 140)),   # 4 Renaissance (velvet burgundy)
-    ((42, 36, 32), (96, 76, 54), (246, 198, 112)),    # 5 Industrial Age (warm brass sepia)
-    ((24, 52, 72), (48, 104, 134), (255, 224, 118)),  # 6 Modern Age (crisp slate sky)
-    ((28, 16, 58), (64, 30, 118), (82, 242, 255)),    # 7 Cyber Age (neon indigo)
-    ((18, 56, 46), (42, 118, 90), (242, 236, 138)),   # 8 Solarpunk Age (sunlit emerald)
-    ((14, 22, 52), (32, 56, 116), (116, 244, 255)),   # 9 Space Age (starry twilight indigo)
-)
-
-
-def _draw_chibi_izzi_outfit(d: ImageDraw.ImageDraw, era_index: int, w: int, h: int, ow: int) -> None:
-    """Draws chunky chibi shoulders & era-specific collar/outfit tucked into the lower circular portrait."""
-    cx = w * 0.50
-    sh_y0 = h * 0.72
-    sh_rx = w * 0.34
-    sh_ry = h * 0.27
-    if era_index == 0:
-        # Cave Era: warm brown hide tunic + chunky fluffy cream-tan fur cloak collar!
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(142, 92, 54), outline=_CHIBI_INK, width=ow)
-        d.line((cx - w * 0.08, sh_y0 + h * 0.10, cx + w * 0.16, sh_y0 + h * 0.25), fill=(88, 52, 28), width=max(4, ow))
-        # Layered fluffy fur puffs hugging neck/shoulders
-        for fx_r, fy_r, fr in (
-            (-0.22, 0.78, 0.095), (-0.13, 0.81, 0.098), (-0.03, 0.825, 0.100),
-            (0.07, 0.82, 0.098), (0.17, 0.80, 0.095), (0.24, 0.77, 0.088),
-        ):
-            px, py, pr = cx + w * fx_r, h * fy_r, w * fr
-            d.ellipse((px - pr, py - pr * 0.78, px + pr, py + pr * 0.78), fill=(238, 224, 198), outline=_CHIBI_INK, width=max(4, int(ow * 0.85)))
-            d.ellipse((px - pr * 0.65, py - pr * 0.55, px + pr * 0.55, py + pr * 0.25), fill=(252, 244, 228))
-    elif era_index == 1:
-        # Bronze Age: ochre-terracotta tunic + bronze/turquoise pectoral collar & clasp
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(198, 118, 54), outline=_CHIBI_INK, width=ow)
-        d.arc((cx - w * 0.20, h * 0.67, cx + w * 0.20, h * 0.86), 15, 165, fill=(238, 186, 68), width=int(w * 0.048))
-        d.ellipse((cx - w * 0.042, h * 0.82, cx + w * 0.042, h * 0.90), fill=(64, 204, 198), outline=_CHIBI_INK, width=max(4, int(ow * 0.75)))
-    elif era_index == 2:
-        # Classical Age: cream-white draped toga w/ royal crimson-gold shoulder trim & gold fibula
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(246, 240, 226), outline=_CHIBI_INK, width=ow)
-        d.polygon([(cx - w * 0.24, h * 0.77), (cx + w * 0.16, h * 1.00), (cx + w * 0.04, h * 1.00), (cx - w * 0.30, h * 0.84)], fill=(186, 48, 56), outline=_CHIBI_INK, width=max(4, int(ow * 0.75)))
-        d.line((cx - w * 0.26, h * 0.80, cx + w * 0.10, h * 1.00), fill=(248, 208, 72), width=max(4, int(w * 0.015)))
-        d.ellipse((cx - w * 0.22, h * 0.75, cx - w * 0.13, h * 0.84), fill=(250, 210, 68), outline=_CHIBI_INK, width=max(3, int(ow * 0.7)))
-    elif era_index == 3:
-        # Medieval Age: royal crimson tunic + steel knight pauldrons & heraldic gold clasp
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(172, 40, 52), outline=_CHIBI_INK, width=ow)
-        for sgn in (-1.0, 1.0):
-            px = cx + sgn * w * 0.24
-            d.ellipse((px - w * 0.11, h * 0.73, px + w * 0.11, h * 0.90), fill=(182, 194, 206), outline=_CHIBI_INK, width=ow)
-            d.ellipse((px - w * 0.06, h * 0.75, px + w * 0.05, h * 0.81), fill=(226, 236, 244))
-        d.polygon([(cx - w * 0.045, h * 0.79), (cx + w * 0.045, h * 0.79), (cx, h * 0.89)], fill=(250, 208, 64), outline=_CHIBI_INK, width=max(3, int(ow * 0.7)))
-    elif era_index == 4:
-        # Renaissance: deep velvet burgundy doublet + ruffled cream lace collar & gold pendant
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(128, 32, 58), outline=_CHIBI_INK, width=ow)
-        for fx_r in (-0.17, -0.09, 0.0, 0.09, 0.17):
-            px = cx + w * fx_r
-            d.ellipse((px - w * 0.065, h * 0.74, px + w * 0.065, h * 0.84), fill=(252, 246, 232), outline=_CHIBI_INK, width=max(3, int(ow * 0.65)))
-        d.ellipse((cx - w * 0.036, h * 0.83, cx + w * 0.036, h * 0.905), fill=(252, 212, 74), outline=_CHIBI_INK, width=max(3, int(ow * 0.7)))
-    elif era_index == 5:
-        # Industrial Age: dark charcoal-brown Victorian coat + cream cravat & brass buttons
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(68, 62, 58), outline=_CHIBI_INK, width=ow)
-        d.polygon([(cx - w * 0.12, h * 0.73), (cx + w * 0.12, h * 0.73), (cx, h * 0.94)], fill=(242, 232, 210), outline=_CHIBI_INK, width=max(4, int(ow * 0.75)))
-        d.ellipse((cx - w * 0.032, h * 0.80, cx + w * 0.032, h * 0.865), fill=(214, 162, 60), outline=_CHIBI_INK, width=max(3, int(ow * 0.65)))
-        for by_r in (0.87, 0.94):
-            d.ellipse((cx - w * 0.12, h * by_r, cx - w * 0.08, h * (by_r + 0.04)), fill=(224, 174, 68), outline=_CHIBI_INK, width=2)
-            d.ellipse((cx + w * 0.08, h * by_r, cx + w * 0.12, h * (by_r + 0.04)), fill=(224, 174, 68), outline=_CHIBI_INK, width=2)
-    elif era_index == 6:
-        # Modern Age: cozy chunky teal-blue zip hoodie w/ hood folds & golden drawstrings
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(42, 134, 166), outline=_CHIBI_INK, width=ow)
-        d.arc((cx - w * 0.22, h * 0.69, cx + w * 0.22, h * 0.85), 10, 170, fill=(30, 102, 128), width=int(w * 0.055))
-        d.line((cx, h * 0.78, cx, h * 1.00), fill=_CHIBI_INK, width=max(4, int(ow * 0.75)))
-        for sx_d in (-0.065, 0.065):
-            d.line((cx + w * sx_d, h * 0.78, cx + w * sx_d, h * 0.92), fill=(255, 216, 84), width=max(4, int(w * 0.015)))
-            d.ellipse((cx + w * sx_d - w * 0.014, h * 0.91, cx + w * sx_d + w * 0.014, h * 0.945), fill=(255, 240, 176), outline=_CHIBI_INK, width=2)
-    elif era_index == 7:
-        # Cyber Age: matte dark tech jacket w/ glowing neon cyan & magenta circuit collar
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(36, 34, 58), outline=_CHIBI_INK, width=ow)
-        d.polygon([(cx - w * 0.23, h * 0.72), (cx - w * 0.08, h * 0.78), (cx - w * 0.11, h * 0.90), (cx - w * 0.29, h * 0.82)], fill=(54, 48, 86), outline=(244, 78, 224), width=max(4, int(w * 0.014)))
-        d.polygon([(cx + w * 0.23, h * 0.72), (cx + w * 0.08, h * 0.78), (cx + w * 0.11, h * 0.90), (cx + w * 0.29, h * 0.82)], fill=(54, 48, 86), outline=(72, 240, 255), width=max(4, int(w * 0.014)))
-        d.line((cx - w * 0.11, h * 0.87, cx + w * 0.11, h * 0.87), fill=(82, 244, 255), width=max(5, int(w * 0.018)))
-    elif era_index == 8:
-        # Solarpunk Age: cream & emerald botanical eco-tunic w/ golden sun brooch
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(240, 246, 232), outline=_CHIBI_INK, width=ow)
-        d.polygon([(cx - w * 0.25, h * 0.76), (cx, h * 0.88), (cx + w * 0.25, h * 0.76), (cx + w * 0.18, h * 0.96), (cx - w * 0.18, h * 0.96)], fill=(54, 168, 96), outline=_CHIBI_INK, width=max(4, int(ow * 0.8)))
-        d.ellipse((cx - w * 0.042, h * 0.81, cx + w * 0.042, h * 0.895), fill=(255, 214, 72), outline=_CHIBI_INK, width=max(3, int(ow * 0.7)))
-    else:
-        # Space Age: chunky white/silver/cyan astronaut spacesuit collar & glowing chest core
-        d.ellipse((cx - sh_rx, sh_y0, cx + sh_rx, sh_y0 + sh_ry * 1.9), fill=(236, 244, 250), outline=_CHIBI_INK, width=ow)
-        d.rounded_rectangle((cx - w * 0.22, h * 0.73, cx + w * 0.22, h * 0.82), radius=int(w * 0.04), fill=(116, 152, 178), outline=_CHIBI_INK, width=max(4, int(ow * 0.85)))
-        d.line((cx - w * 0.18, h * 0.775, cx + w * 0.18, h * 0.775), fill=(92, 244, 255), width=max(4, int(w * 0.015)))
-        d.rounded_rectangle((cx - w * 0.085, h * 0.85, cx + w * 0.085, h * 0.94), radius=int(w * 0.02), fill=(38, 62, 86), outline=_CHIBI_INK, width=max(3, int(ow * 0.7)))
-        d.ellipse((cx - w * 0.026, h * 0.87, cx + w * 0.026, h * 0.92), fill=(96, 248, 255))
-
-
-def _draw_chibi_izzi_headgear(d: ImageDraw.ImageDraw, era_index: int, w: int, h: int, ow: int) -> None:
-    """Draws era-specific chunky chibi headgear matching the exact thick #1E1B18 outline universe."""
-    cx = w * 0.50
-    o2 = max(4, int(ow * 0.82))
-    if era_index == 0:
-        # Cave Era: chunky carved white bone hairpin tucked playfully across her left bangs!
-        bx0, by0, bx1, by1 = w * 0.24, h * 0.30, w * 0.39, h * 0.235
-        d.line((bx0, by0, bx1, by1), fill=_CHIBI_INK, width=int(w * 0.056))
-        d.line((bx0, by0, bx1, by1), fill=(248, 242, 224), width=int(w * 0.032))
-        for ex, ey in ((bx0, by0), (bx1, by1)):
-            for ox, oy in ((-0.012, -0.018), (0.014, 0.016)):
-                r = w * 0.023
-                d.ellipse((ex + w * ox - r, ey + h * oy - r, ex + w * ox + r, ey + h * oy + r), fill=(248, 242, 224), outline=_CHIBI_INK, width=max(3, int(ow * 0.55)))
-    elif era_index == 1:
-        # Bronze Age: thick hammered gold headband with central glowing turquoise cabochon
-        d.arc((w * 0.21, h * 0.16, w * 0.79, h * 0.44), 192, 348, fill=_CHIBI_INK, width=int(w * 0.068))
-        d.arc((w * 0.21, h * 0.16, w * 0.79, h * 0.44), 194, 346, fill=(242, 186, 56), width=int(w * 0.044))
-        d.arc((w * 0.24, h * 0.175, w * 0.76, h * 0.41), 205, 335, fill=(255, 232, 134), width=int(w * 0.012))
-        d.ellipse((cx - w * 0.036, h * 0.215, cx + w * 0.036, h * 0.285), fill=(62, 210, 202), outline=_CHIBI_INK, width=max(3, int(ow * 0.65)))
-    elif era_index == 2:
-        # Classical Age: gleaming golden laurel wreath crown perched on her bangs
-        for ang_d in range(198, 344, 18):
-            a = math.radians(ang_d)
-            lx = cx + math.cos(a) * w * 0.28
-            ly = h * 0.30 + math.sin(a) * h * 0.15
-            d.ellipse((lx - w * 0.040, ly - h * 0.022, lx + w * 0.040, ly + h * 0.022), fill=(248, 206, 62), outline=_CHIBI_INK, width=max(3, int(ow * 0.6)))
-            d.ellipse((lx - w * 0.018, ly - h * 0.010, lx + w * 0.015, ly + h * 0.006), fill=(255, 238, 152))
-    elif era_index == 3:
-        # Medieval Age: regal silver-gold knight circlet w/ triangular crest & bright ruby gem
-        d.arc((w * 0.21, h * 0.16, w * 0.79, h * 0.44), 192, 348, fill=_CHIBI_INK, width=int(w * 0.062))
-        d.arc((w * 0.21, h * 0.16, w * 0.79, h * 0.44), 194, 346, fill=(214, 224, 232), width=int(w * 0.038))
-        pts = [(cx - w * 0.075, h * 0.24), (cx - w * 0.048, h * 0.16), (cx, h * 0.125), (cx + w * 0.048, h * 0.16), (cx + w * 0.075, h * 0.24)]
-        d.polygon(pts, fill=(250, 208, 62), outline=_CHIBI_INK, width=o2)
-        d.ellipse((cx - w * 0.026, h * 0.175, cx + w * 0.026, h * 0.228), fill=(224, 44, 58), outline=_CHIBI_INK, width=max(3, int(ow * 0.55)))
-    elif era_index == 4:
-        # Renaissance: tilted chunky crimson velvet beret + sweeping cream-gold feather plume!
-        d.polygon([(w * 0.63, h * 0.22), (w * 0.79, h * 0.135), (w * 0.77, h * 0.22), (w * 0.66, h * 0.26)], fill=(252, 240, 198), outline=_CHIBI_INK, width=o2)
-        d.line((w * 0.65, h * 0.23, w * 0.77, h * 0.155), fill=(240, 192, 64), width=max(3, int(w * 0.010)))
-        d.ellipse((w * 0.17, h * 0.095, w * 0.76, h * 0.295), fill=(182, 34, 62), outline=_CHIBI_INK, width=ow)
-        d.ellipse((w * 0.24, h * 0.12, w * 0.58, h * 0.20), fill=(216, 62, 88))
-        d.ellipse((w * 0.61, h * 0.20, w * 0.68, h * 0.27), fill=(252, 212, 72), outline=_CHIBI_INK, width=max(3, int(ow * 0.6)))
-    elif era_index == 5:
-        # Industrial Age: chunky charcoal steampunk hat brim + oversized gleaming brass & cyan goggles!
-        d.rounded_rectangle((w * 0.23, h * 0.085, w * 0.77, h * 0.26), radius=int(w * 0.06), fill=(64, 56, 52), outline=_CHIBI_INK, width=ow)
-        d.rounded_rectangle((w * 0.16, h * 0.22, w * 0.84, h * 0.29), radius=int(w * 0.03), fill=(52, 46, 42), outline=_CHIBI_INK, width=ow)
-        d.line((w * 0.24, h * 0.22, w * 0.76, h * 0.22), fill=(198, 146, 54), width=int(w * 0.025))
-        for gx in (w * 0.39, w * 0.61):
-            gy, gr = h * 0.215, w * 0.088
-            d.ellipse((gx - gr, gy - gr * 0.84, gx + gr, gy + gr * 0.84), fill=(214, 162, 58), outline=_CHIBI_INK, width=o2)
-            d.ellipse((gx - gr * 0.65, gy - gr * 0.55, gx + gr * 0.65, gy + gr * 0.55), fill=(108, 224, 246), outline=_CHIBI_INK, width=max(3, int(ow * 0.55)))
-            d.ellipse((gx - gr * 0.38, gy - gr * 0.34, gx - gr * 0.08, gy - gr * 0.06), fill=(255, 255, 255, 225))
-    elif era_index == 6:
-        # Modern Age: chunky stylish dark-charcoal round glasses sitting cleanly over her eyes!
-        ey = h * 0.505
-        gr = w * 0.118
-        d.line((w * 0.455, ey - h * 0.01, w * 0.545, ey - h * 0.01), fill=_CHIBI_INK, width=max(5, int(ow * 0.85)))
-        for gx in (w * 0.355, w * 0.645):
-            d.ellipse((gx - gr, ey - gr * 0.90, gx + gr, ey + gr * 0.90), fill=(220, 246, 255, 42), outline=_CHIBI_INK, width=max(6, int(ow * 0.88)))
-            d.line((gx - gr * 0.56, ey - gr * 0.34, gx - gr * 0.22, ey - gr * 0.62), fill=(255, 255, 255, 165), width=max(4, int(w * 0.012)))
-    elif era_index == 7:
-        # Cyber Age: sleek glowing translucent cyan/magenta cyber visor across eyes + neon hair clips
-        d.rounded_rectangle((w * 0.22, h * 0.425, w * 0.78, h * 0.575), radius=int(w * 0.045), fill=(52, 226, 255, 78), outline=(244, 78, 226), width=o2)
-        d.rounded_rectangle((w * 0.22, h * 0.425, w * 0.78, h * 0.575), radius=int(w * 0.045), outline=_CHIBI_INK, width=max(3, int(ow * 0.42)))
-        d.line((w * 0.27, h * 0.455, w * 0.41, h * 0.455), fill=(255, 255, 255, 210), width=max(4, int(w * 0.014)))
-        d.line((w * 0.59, h * 0.545, w * 0.73, h * 0.545), fill=(116, 250, 255, 200), width=max(4, int(w * 0.012)))
-    elif era_index == 8:
-        # Solarpunk Age: lush overlapping emerald leaf crown studded with blooming white-gold flowers!
-        for ang_d in range(195, 348, 20):
-            a = math.radians(ang_d)
-            lx = cx + math.cos(a) * w * 0.285
-            ly = h * 0.295 + math.sin(a) * h * 0.145
-            col_l = (56, 182, 92) if (ang_d // 20) % 2 == 0 else (84, 206, 108)
-            d.ellipse((lx - w * 0.048, ly - h * 0.028, lx + w * 0.048, ly + h * 0.028), fill=col_l, outline=_CHIBI_INK, width=max(3, int(ow * 0.62)))
-        for fx, fy in ((w * 0.34, h * 0.205), (w * 0.50, h * 0.158), (w * 0.66, h * 0.205)):
-            for kp in range(5):
-                ap = math.radians(kp * 72)
-                px, py = fx + math.cos(ap) * w * 0.022, fy + math.sin(ap) * h * 0.022
-                d.ellipse((px - w * 0.017, py - h * 0.017, px + w * 0.017, py + h * 0.017), fill=(255, 250, 236), outline=_CHIBI_INK, width=max(2, int(ow * 0.35)))
-            d.ellipse((fx - w * 0.016, fy - h * 0.016, fx + w * 0.016, fy + h * 0.016), fill=(255, 212, 58), outline=_CHIBI_INK, width=2)
-    else:
-        # Space Age: gleaming translucent cyan astronaut helmet visor dome + curved glass highlight
-        d.ellipse((w * 0.085, h * 0.065, w * 0.915, h * 0.875), fill=(76, 224, 255, 28), outline=(104, 246, 255, 240), width=o2)
-        d.arc((w * 0.135, h * 0.115, w * 0.865, h * 0.825), 202, 254, fill=(238, 254, 255, 195), width=int(w * 0.026))
-        d.ellipse((w * 0.21, h * 0.34, w * 0.25, h * 0.38), fill=(242, 254, 255, 190))
-
-
-def _render_chibi_izzi_portrait(expr: str, era_index: int, *, size: int = 256) -> Image.Image:
-    """Renders 100% procedural 2x-supersampled chunky chibi Izzi matching map citizens' thick 2.5px #1E1B18 outlines."""
-    ss = 2
-    w = size * ss
-    h = size * ss
-    # ~2.5px outline at 132px rendered medallion diameter == ~9.7px at 512px supersampled canvas!
-    ow = max(6, int(round(w * (2.5 / 132.0))))
-    img = Image.new("RGBA", (w, h), (0, 0, 0, 255))
-    d = ImageDraw.Draw(img, "RGBA")
-
-    clamped_era = max(0, min(len(_IZZI_BG_THEMES) - 1, int(era_index)))
-    bg_out, bg_in, bg_dot = _IZZI_BG_THEMES[clamped_era]
-    d.rectangle((0, 0, w, h), fill=(*bg_out, 255))
-    # Soft layered radial spotlight glow behind Izzi's head
-    for frac, alpha in ((0.88, 70), (0.68, 120), (0.48, 165)):
-        rx_b, ry_b = w * 0.52 * frac, h * 0.52 * frac
-        d.ellipse((w * 0.50 - rx_b, h * 0.45 - ry_b, w * 0.50 + rx_b, h * 0.45 + ry_b), fill=(*bg_in, alpha))
-    # Subtle soft bokeh dots (plus tiny twinkling stars in Space Age)
-    for bx_r, by_r, br_r, ba in ((0.18, 0.22, 0.020, 88), (0.82, 0.26, 0.018, 92), (0.16, 0.64, 0.016, 70), (0.84, 0.62, 0.022, 76), (0.28, 0.14, 0.012, 110)):
-        bx, by, br = w * bx_r, h * by_r, w * br_r
-        d.ellipse((bx - br, by - br, bx + br, by + br), fill=(*bg_dot, ba))
-
-    hair_base = (104, 58, 36)      # Rich warm chestnut-brown
-    hair_dark = (74, 38, 22)       # Deep warm espresso shading
-    hair_hi = (158, 100, 64)       # Glossy chunky chibi hair highlight band
-    skin_base = (252, 206, 174)    # Warm peachy-apricot chibi skin
-    skin_hi = (255, 226, 202)      # Sunlit forehead/cheek highlight
-    skin_sh = (228, 170, 138)      # Soft chin/ear shadow
-    eye_col = (26, 22, 20)         # Crisp dark oval eyes matching map citizens
-    mouth_dark = (102, 26, 36)     # Rich burgundy open mouth cavity
-    tongue_col = (244, 128, 140)   # Cheerful warm pink tongue
-    teeth_col = (255, 250, 244)    # Clean upper tooth highlight
-
-    cx = w * 0.50
-    head_cy = h * 0.49
-    head_rx = w * 0.305
-    head_ry = h * 0.280
-
-    # 1. Medieval draped velvet hood silhouette behind hair (era 3)
-    if clamped_era == 3:
-        d.ellipse((cx - w * 0.37, h * 0.15, cx + w * 0.37, h * 0.84), fill=(138, 30, 44), outline=_CHIBI_INK, width=ow)
-
-    # 2. Distinctive bouncy high chestnut side-ponytail tucked behind upper-right head + golden hourglass tie!
-    pt_pts = [
-        (w * 0.72, h * 0.26), (w * 0.87, h * 0.24), (w * 0.93, h * 0.40),
-        (w * 0.88, h * 0.58), (w * 0.77, h * 0.63), (w * 0.72, h * 0.48),
-    ]
-    d.polygon(pt_pts, fill=hair_dark, outline=_CHIBI_INK, width=ow)
-    d.ellipse((w * 0.71, h * 0.23, w * 0.91, h * 0.54), fill=hair_base, outline=_CHIBI_INK, width=ow)
-    d.arc((w * 0.74, h * 0.26, w * 0.88, h * 0.48), 265, 355, fill=hair_hi, width=int(w * 0.026))
-    # Chunky warm-gold ponytail scrunchy/tie
-    d.ellipse((w * 0.68, h * 0.225, w * 0.775, h * 0.315), fill=(255, 213, 79), outline=_CHIBI_INK, width=max(5, int(ow * 0.82)))
-    d.ellipse((w * 0.705, h * 0.248, w * 0.750, h * 0.292), fill=(255, 244, 192))
-
-    # 3. Back volume of chunky chestnut bob framing the cheeks & neck
-    d.ellipse((cx - w * 0.355, h * 0.21, cx + w * 0.355, h * 0.79), fill=hair_dark, outline=_CHIBI_INK, width=ow)
-    d.ellipse((cx - w * 0.340, h * 0.185, cx + w * 0.340, h * 0.67), fill=hair_base, outline=_CHIBI_INK, width=ow)
-
-    # 4. Chunky chibi shoulders & era-specific outfit / collar
-    _draw_chibi_izzi_outfit(d, clamped_era, w, h, ow)
-
-    # Short soft neck + chin contact shadow
-    d.rounded_rectangle((cx - w * 0.075, h * 0.70, cx + w * 0.075, h * 0.81), radius=int(w * 0.03), fill=skin_sh, outline=_CHIBI_INK, width=max(4, int(ow * 0.78)))
-
-    # 5. Cute chunky round side ears
-    for sgn in (-1.0, 1.0):
-        ex = cx + sgn * (head_rx * 0.96)
-        ey = head_cy + h * 0.03
-        er = w * 0.056
-        d.ellipse((ex - er, ey - er, ex + er, ey + er), fill=skin_base, outline=_CHIBI_INK, width=max(5, int(ow * 0.85)))
-        d.ellipse((ex - er * 0.48, ey - er * 0.42, ex + er * 0.48, ey + er * 0.42), fill=skin_sh)
-
-    # 6. Oversized round chunky chibi head with warm cel-shading & thick #1E1B18 outline!
-    d.ellipse((cx - head_rx, head_cy - head_ry, cx + head_rx, head_cy + head_ry), fill=skin_base, outline=_CHIBI_INK, width=ow)
-    # Soft sunlit upper-left forehead/cheek highlight
-    d.ellipse((cx - head_rx * 0.74, head_cy - head_ry * 0.66, cx + head_rx * 0.56, head_cy + head_ry * 0.42), fill=(*skin_hi, 128))
-
-    # 7. Subtle warm rosy cheek ovals tucked beneath outer eyes
-    is_shock = expr in ("shocked", "shocked_talk")
-    cheek_a = 162 if is_shock else 120
-    crx, cry = w * 0.068, h * 0.036
-    cy_ck = h * 0.592
-    for sgn in (-1.0, 1.0):
-        ckx = cx + sgn * w * 0.175
-        d.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(244, 122, 126, cheek_a))
-
-    # 8. Expressive large dark oval chibi eyes + crisp white specular catchlights (or cute closed blink arcs!)
-    eye_y = h * 0.505
-    if expr == "idle_blink":
-        ew_r, eh_r = w * 0.064, h * 0.034
-        for sgn in (-1.0, 1.0):
-            ex = cx + sgn * w * 0.132
-            d.arc((ex - ew_r, eye_y - eh_r, ex + ew_r, eye_y + eh_r), 14, 166, fill=eye_col, width=max(7, int(ow * 1.05)))
-    else:
-        erx = w * (0.056 if is_shock else 0.052)
-        ery = h * (0.076 if is_shock else 0.070)
-        for sgn in (-1.0, 1.0):
-            ex = cx + sgn * w * 0.132
-            # Subtle rich warm espresso lower-iris glow rim for lively depth
-            d.ellipse((ex - erx, eye_y - ery, ex + erx, eye_y + ery), fill=eye_col)
-            d.arc((ex - erx * 0.68, eye_y - ery * 0.45, ex + erx * 0.68, eye_y + ery * 0.80), 25, 155, fill=(108, 66, 44), width=max(4, int(w * 0.012)))
-            # Crisp ~1px-equivalent (4.6px @ 512px -> sharp white dot at 132px!) main specular highlight
-            hl_r = w * (0.019 if is_shock else 0.017)
-            d.ellipse((ex - erx * 0.34 - hl_r, eye_y - ery * 0.40 - hl_r, ex - erx * 0.34 + hl_r, eye_y - ery * 0.40 + hl_r), fill=(255, 255, 255, 255))
-            # Tiny secondary sparkle dot at bottom-right of eye
-            hl2 = w * 0.0085
-            d.ellipse((ex + erx * 0.36 - hl2, eye_y + ery * 0.36 - hl2, ex + erx * 0.36 + hl2, eye_y + ery * 0.36 + hl2), fill=(255, 246, 224, 225))
-            # Cute tiny outer upper-lash flick (subtle feminine silhouette matching chunky chibi!)
-            lx0, ly0 = ex + sgn * erx * 0.78, eye_y - ery * 0.56
-            d.line((lx0, ly0, lx0 + sgn * w * 0.026, ly0 - h * 0.016), fill=eye_col, width=max(5, int(ow * 0.68)))
-
-    # Tiny cute chibi button nose dot
-    d.arc((cx - w * 0.014, h * 0.558, cx + w * 0.014, h * 0.576), 195, 345, fill=(198, 134, 106), width=max(3, int(ow * 0.42)))
-
-    # 9. Chunky front hair crown, glossy sweep highlight & playful curved bangs (drawn cleanly above eyes!)
-    d.pieslice((cx - head_rx * 1.07, h * 0.165, cx + head_rx * 1.07, h * 0.625), 178, 362, fill=hair_base, outline=_CHIBI_INK, width=ow)
-    # Chunky side cheek-framing hair locks giving Izzi a charming bob silhouette
-    left_lock = [(w * 0.175, h * 0.38), (w * 0.245, h * 0.36), (w * 0.250, h * 0.63), (w * 0.190, h * 0.67), (w * 0.155, h * 0.54)]
-    right_lock = [(w * 0.825, h * 0.38), (w * 0.755, h * 0.36), (w * 0.750, h * 0.63), (w * 0.810, h * 0.67), (w * 0.845, h * 0.54)]
-    d.polygon(left_lock, fill=hair_base, outline=_CHIBI_INK, width=ow)
-    d.polygon(right_lock, fill=hair_base, outline=_CHIBI_INK, width=ow)
-    # Sweeping curved front bangs parting slightly right of center (leaves eyebrows & eyes wide open!)
-    bang_l = [(w * 0.21, h * 0.35), (w * 0.38, h * 0.24), (w * 0.58, h * 0.28), (w * 0.44, h * 0.405), (w * 0.28, h * 0.425)]
-    bang_m = [(w * 0.41, h * 0.29), (w * 0.56, h * 0.27), (w * 0.54, h * 0.395), (w * 0.45, h * 0.385)]
-    bang_r = [(w * 0.56, h * 0.25), (w * 0.77, h * 0.34), (w * 0.74, h * 0.425), (w * 0.60, h * 0.395)]
-    d.polygon(bang_l, fill=hair_base, outline=_CHIBI_INK, width=max(5, int(ow * 0.82)))
-    d.polygon(bang_r, fill=hair_base, outline=_CHIBI_INK, width=max(5, int(ow * 0.82)))
-    d.polygon(bang_m, fill=hair_base, outline=_CHIBI_INK, width=max(4, int(ow * 0.70)))
-    # Glossy crescent hair highlight ribbon across crown (classic Nintendo/chibi figurine shine!)
-    d.arc((w * 0.27, h * 0.215, w * 0.72, h * 0.375), 198, 265, fill=hair_hi, width=int(w * 0.032))
-    d.arc((w * 0.27, h * 0.215, w * 0.72, h * 0.375), 278, 326, fill=hair_hi, width=int(w * 0.026))
-    # Tiny cute top ahoge hair tuft on crown (only when not covered by beret/hat/helmet)
-    if clamped_era not in (4, 5, 9):
-        d.arc((w * 0.46, h * 0.095, w * 0.59, h * 0.225), 165, 295, fill=_CHIBI_INK, width=max(7, int(ow * 1.05)))
-        d.arc((w * 0.465, h * 0.102, w * 0.585, h * 0.22), 170, 290, fill=hair_base, width=max(4, int(ow * 0.55)))
-
-    # 10. Expressive eyebrows over the bangs rim (communicates mood clearly even at 132px thumbnail size!)
-    bw_w = max(5, int(ow * 0.72))
-    brow_col = (68, 36, 20)
-    if expr in ("smug", "smug_talk"):
-        # Left brow dipped confident, right brow cocked playfully high!
-        d.line((w * 0.30, h * 0.408, w * 0.42, h * 0.422), fill=brow_col, width=bw_w)
-        d.arc((w * 0.57, h * 0.370, w * 0.70, h * 0.425), 195, 345, fill=brow_col, width=bw_w)
-    elif is_shock:
-        d.arc((w * 0.29, h * 0.362, w * 0.42, h * 0.415), 195, 345, fill=brow_col, width=bw_w)
-        d.arc((w * 0.58, h * 0.362, w * 0.71, h * 0.415), 195, 345, fill=brow_col, width=bw_w)
-    else:
-        by_off = -h * 0.008 if expr.startswith("talk") else 0.0
-        d.arc((w * 0.30, h * 0.394 + by_off, w * 0.42, h * 0.432 + by_off), 200, 340, fill=brow_col, width=bw_w)
-        d.arc((w * 0.58, h * 0.394 + by_off, w * 0.70, h * 0.432 + by_off), 200, 340, fill=brow_col, width=bw_w)
-
-    # 11. Lively amplitude-synced chibi mouth (crisp dark #1E1B18 outline!)
-    my = h * 0.634
-    mo = max(5, int(ow * 0.75))
-    if expr in ("idle", "idle_blink"):
-        d.arc((cx - w * 0.068, my - h * 0.030, cx + w * 0.068, my + h * 0.032), 18, 162, fill=_CHIBI_INK, width=mo)
-    elif expr == "smug":
-        d.arc((cx - w * 0.060, my - h * 0.036, cx + w * 0.088, my + h * 0.026), 12, 146, fill=_CHIBI_INK, width=mo)
-    elif expr == "shocked":
-        rx, ry = w * 0.032, h * 0.030
-        d.ellipse((cx - rx, my - ry * 0.65, cx + rx, my + ry * 0.95), fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-    elif expr == "talk_half":
-        rx, ry = w * 0.072, h * 0.044
-        d.pieslice((cx - rx, my - ry * 0.78, cx + rx, my + ry * 1.05), 0, 180, fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-        d.ellipse((cx - rx * 0.56, my + ry * 0.24, cx + rx * 0.56, my + ry * 0.92), fill=tongue_col)
-        d.line((cx - rx * 0.72, my + ry * 0.14, cx + rx * 0.72, my + ry * 0.14), fill=teeth_col, width=max(4, int(h * 0.015)))
-        d.arc((cx - rx, my - ry * 0.78, cx + rx, my + ry * 1.05), 0, 180, fill=_CHIBI_INK, width=mo)
-    elif expr in ("talk_wide", "talking"):
-        rx, ry = w * 0.090, h * 0.068
-        d.pieslice((cx - rx, my - ry * 0.62, cx + rx, my + ry * 1.08), 0, 180, fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-        d.ellipse((cx - rx * 0.60, my + ry * 0.30, cx + rx * 0.60, my + ry * 0.96), fill=tongue_col)
-        d.rectangle((cx - rx * 0.80, my + 2, cx + rx * 0.80, my + max(6, int(h * 0.022))), fill=teeth_col)
-        d.arc((cx - rx, my - ry * 0.62, cx + rx, my + ry * 1.08), 0, 180, fill=_CHIBI_INK, width=mo)
-        d.line((cx - rx, my + 2, cx + rx, my + 2), fill=_CHIBI_INK, width=mo)
-    elif expr == "talk_o":
-        rx, ry = w * 0.048, h * 0.052
-        d.ellipse((cx - rx, my - ry * 0.52, cx + rx, my + ry * 1.02), fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-        d.ellipse((cx - rx * 0.56, my + ry * 0.28, cx + rx * 0.56, my + ry * 0.90), fill=tongue_col)
-    elif expr == "smug_talk":
-        pts_m = [
-            (cx - w * 0.078, my + h * 0.002),
-            (cx + w * 0.088, my - h * 0.018),
-            (cx + w * 0.058, my + h * 0.048),
-            (cx - w * 0.042, my + h * 0.044),
-        ]
-        d.polygon(pts_m, fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-        d.line((cx - w * 0.060, my + h * 0.006, cx + w * 0.068, my - h * 0.008), fill=teeth_col, width=max(5, int(h * 0.019)))
-        d.ellipse((cx - w * 0.032, my + h * 0.016, cx + w * 0.042, my + h * 0.042), fill=tongue_col)
-        d.polygon(pts_m, outline=_CHIBI_INK, width=mo)
-    elif expr == "shocked_talk":
-        rx, ry = w * 0.072, h * 0.068
-        d.ellipse((cx - rx, my - ry * 0.48, cx + rx, my + ry * 1.05), fill=mouth_dark, outline=_CHIBI_INK, width=mo)
-        d.ellipse((cx - rx * 0.58, my + ry * 0.30, cx + rx * 0.58, my + ry * 0.94), fill=tongue_col)
-        d.line((cx - rx * 0.62, my - ry * 0.22, cx + rx * 0.62, my - ry * 0.22), fill=teeth_col, width=max(4, int(h * 0.016)))
-
-    # 12. Era-specific chunky chibi headgear / glasses / visor / space helmet dome!
-    _draw_chibi_izzi_headgear(d, clamped_era, w, h, ow)
-
-    return img.resize((size, size), Image.Resampling.LANCZOS)
 
 
 def _compute_audio_amplitude_envelope(mp3_path: Path, total_frames: int, fps: int = FPS) -> np.ndarray | None:
@@ -6659,7 +6267,6 @@ def _compute_audio_amplitude_envelope(mp3_path: Path, total_frames: int, fps: in
         if peak <= 1e-4:
             return None
         norm = np.clip(env / peak, 0.0, 1.0)
-        # Light 2-frame smoothing so mouth opens/closes snappily without 1-frame flicker.
         if norm.size >= 3:
             sm = norm.copy()
             sm[1:-1] = 0.25 * norm[:-2] + 0.55 * norm[1:-1] + 0.20 * norm[2:]
@@ -6670,35 +6277,50 @@ def _compute_audio_amplitude_envelope(mp3_path: Path, total_frames: int, fps: in
 
 
 def load_mascot_pack(era_index: int, *, diameter: int = 132, pad: int = 24) -> dict[str, Any] | None:
-    """Pre-bakes 2x-supersampled procedural chunky chibi Timekeeper Izzi medallions for the given era (`0..9`)."""
+    """Loads Milo's 4-pose RGBA portrait pack (`assets/mascot/era_X_*`) and pre-bakes 2x-supersampled medallions."""
+    if not MASCOT_DIR.is_dir():
+        return None
     clamped = max(0, min(len(MASCOT_ERA_DIRS) - 1, int(era_index)))
+    chosen_dir: Path | None = None
     chosen_key = MASCOT_ERA_DIRS[clamped]
-    all_exprs = (
-        "idle", "idle_blink", "smug", "shocked",
-        "talking", "talk_half", "talk_wide", "talk_o", "smug_talk", "shocked_talk",
-    )
-    raw_faces: dict[str, Image.Image] = {
-        ex: _render_chibi_izzi_portrait(ex, clamped, size=256) for ex in all_exprs
-    }
+    for idx in range(clamped, -1, -1):
+        cand_key = MASCOT_ERA_DIRS[idx]
+        cand_dir = _safe_path(MASCOT_DIR / cand_key)
+        if (cand_dir / "idle.png").is_file() and (cand_dir / "talking.png").is_file():
+            chosen_dir = cand_dir
+            chosen_key = cand_key
+            break
+    if chosen_dir is None:
+        return None
+
+    raw_faces: dict[str, Image.Image] = {}
+    for mood in ("idle", "talking", "smug", "shocked"):
+        p = _safe_path(chosen_dir / f"{mood}.png")
+        if p.is_file():
+            with Image.open(p) as im:
+                raw_faces[mood] = im.convert("RGBA")
+    if "idle" not in raw_faces or "talking" not in raw_faces:
+        return None
+    raw_faces.setdefault("smug", raw_faces["idle"])
+    raw_faces.setdefault("shocked", raw_faces["talking"])
 
     active_medals: dict[str, Image.Image] = {}
     rest_medals: dict[str, Image.Image] = {}
     for mood, face_img in raw_faces.items():
-        if mood in ("talking", "talk_half", "talk_wide", "talk_o"):
-            col = GOLD_HIGHLIGHT  # #FFD54F cohesive gold accent matching high-contrast gold captions!
-        elif mood in ("smug", "smug_talk"):
+        if mood == "talking":
+            col = GOLD_HIGHLIGHT  # #FFD54F cohesive gold accent matching high-contrast gold captions
+        elif mood == "smug":
             col = MASCOT_MOOD_COLORS.get("smug", (255, 198, 72))
-        elif mood in ("shocked", "shocked_talk"):
+        elif mood == "shocked":
             col = MASCOT_MOOD_COLORS.get("shocked", (255, 92, 92))
         else:
-            col = (212, 192, 138)
+            col = MASCOT_MOOD_COLORS.get("idle", (212, 192, 138))
         active_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=True)
         rest_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=False)
 
     return {
         "era_key": chosen_key,
-        "character": "izzi",
-        "style": "chunky_chibi",
+        "character": "milo",
         "diameter": diameter,
         "pad": pad,
         "active": active_medals,
@@ -6714,7 +6336,7 @@ def _resolve_mascot_state(
     *,
     voice_amp: float | None = None,
 ) -> tuple[str, str, bool]:
-    """Returns `(sprite_mood, ring_mood, is_speaking)` for 100% solo Izzi synced to real voiceover amplitude & words."""
+    """Returns `(sprite_mood, ring_mood, is_speaking)` for solo Milo synced to voiceover amplitude & word boundaries."""
     t_norm = _clamp(t_s / max(0.5, speech_dur), 0.0, 1.0)
     base_mood = "talking"
     for cue in mood_cues or ():
@@ -6728,76 +6350,33 @@ def _resolve_mascot_state(
     for w in word_events or ():
         ws = float(w.get("start", 0.0))
         we = float(w.get("end", ws))
-        if ws - 0.022 <= t_s <= we + 0.028:
+        if ws - 0.025 <= t_s <= we + 0.035:
             active_word = w
             break
         if ws > t_s + 0.05:
             break
 
-    in_blink = (t_s > 0.6) and ((t_s % 3.35) < 0.13)
-    raw_txt = str((active_word or {}).get("text") or "").lower()
-    tok_clean = re.sub(r"[^a-z]", "", raw_txt)
-    has_round_vowel = any(ch in tok_clean for ch in ("o", "u", "w"))
-
-    # Live voiceover amplitude mode (when decoded audio RMS envelope is available).
     if voice_amp is not None:
         amp = float(voice_amp)
-        if amp < 0.085 and active_word is None:
-            if base_mood == "shocked":
-                return ("shocked", "shocked", False)
-            if base_mood == "smug":
-                return ("smug", "smug", False)
-            return ("idle_blink" if in_blink else "idle", "idle", False)
         is_speaking = amp >= 0.085 or (active_word is not None and amp >= 0.045)
-        if not is_speaking:
-            if base_mood == "shocked":
-                return ("shocked", "shocked", False)
-            if base_mood == "smug":
-                return ("smug", "smug", False)
-            return ("idle_blink" if in_blink else "idle", "idle", False)
-        mouth_open = amp >= 0.11
-        if tok_clean in ("denied", "rejected", "blocked"):
-            return ("smug_talk" if mouth_open else "smug", "smug", True)
-        if base_mood == "shocked" or tok_clean in ("blast", "boom", "meteor", "volcano", "war"):
-            return ("shocked_talk" if mouth_open else "shocked", "shocked", True)
-        if base_mood == "smug":
-            return ("smug_talk" if mouth_open else "smug", "smug", True)
-        if not mouth_open:
-            return ("idle", "talking", True)
-        if has_round_vowel and 0.14 <= amp <= 0.56:
-            return ("talk_o", "talking", True)
-        return ("talk_wide" if amp >= 0.36 else "talk_half", "talking", True)
+    else:
+        is_speaking = active_word is not None
 
-    # Word-boundary fallback mode (deterministic when no decoded waveform is passed).
-    if active_word is None:
+    if not is_speaking:
         if base_mood == "shocked":
             return ("shocked", "shocked", False)
         if base_mood == "smug":
             return ("smug", "smug", False)
-        return ("idle_blink" if in_blink else "idle", "idle", False)
+        return ("idle", "idle", False)
 
-    ws = float(active_word.get("start", 0.0))
-    we = float(active_word.get("end", ws))
-    wdur = max(0.08, we - ws)
-    u = _clamp((t_s - ws) / wdur, 0.0, 1.0)
-    if wdur <= 0.22:
-        mouth_open = 0.06 <= u <= 0.88
-        vis_idx = 1 if has_round_vowel else 0
-    else:
-        mouth_open = math.sin((t_s - ws) * 22.0 + 0.4) > -0.32
-        vis_idx = int((t_s - ws) * 10.5) % 3
-
+    tok_clean = re.sub(r"[^a-z]", "", str((active_word or {}).get("text") or "").lower())
     if tok_clean in ("denied", "rejected", "blocked"):
-        return ("smug_talk" if mouth_open else "smug", "smug", True)
+        return ("smug", "smug", True)
     if base_mood == "shocked" or tok_clean in ("blast", "boom", "meteor", "volcano", "war"):
-        return ("shocked_talk" if mouth_open else "shocked", "shocked", True)
+        return ("shocked", "shocked", True)
     if base_mood == "smug":
-        return ("smug_talk" if mouth_open else "smug", "smug", True)
-    if not mouth_open:
-        return ("idle", "talking", True)
-    if vis_idx == 1 and has_round_vowel:
-        return ("talk_o", "talking", True)
-    return ("talk_wide" if (vis_idx == 2 or len(tok_clean) >= 5) else "talk_half", "talking", True)
+        return ("smug", "smug", True)
+    return ("talking", "talking", True)
 
 
 def _resolve_micro_icon(
@@ -6808,7 +6387,7 @@ def _resolve_micro_icon(
     is_snowy: bool = False,
     denied_active: bool = False,
 ) -> str | None:
-    """Picks a reactive floating micro-icon (`snow`, `crown`, `deny`, `spark`) near Izzi's portrait frame."""
+    """Picks a reactive floating micro-icon (`snow`, `crown`, `deny`, `spark`) near Milo's portrait frame."""
     recent_tok = ""
     for w in word_events or ():
         ws = float(w.get("start", 0.0))
@@ -6833,7 +6412,7 @@ def _resolve_micro_icon(
 
 
 def _draw_mascot_micro_icon(draw_ui: ImageDraw.ImageDraw, icon: str, ix: float, iy: float, t_s: float) -> None:
-    """Draws a crisp hand-inked procedural vector micro-icon badge (❄️, ✨, ❌, 👑) beside Izzi's circular frame."""
+    """Draws a crisp hand-inked procedural vector micro-icon badge (snow/spark/deny/crown) beside Milo's circular frame."""
     bob = -3.2 * math.sin(t_s * 5.2)
     cy = iy + bob
     r = 18.0
@@ -6844,13 +6423,11 @@ def _draw_mascot_micro_icon(draw_ui: ImageDraw.ImageDraw, icon: str, ix: float, 
         "spark": (255, 224, 104),
     }
     rim = rim_map.get(icon, GOLD_HIGHLIGHT)
-    # Soft drop shadow + chunky dark circular badge matching portrait outline
     draw_ui.ellipse((ix - r, cy - r + 3, ix + r, cy + r + 3), fill=(0, 0, 0, 120))
     draw_ui.ellipse((ix - r, cy - r, ix + r, cy + r), fill=(18, 22, 32, 238), outline=(*rim, 250), width=3)
     draw_ui.ellipse((ix - r - 1.5, cy - r - 1.5, ix + r + 1.5, cy + r + 1.5), outline=(30, 27, 24, 235), width=2)
 
     if icon == "snow":
-        # Crisp 6-point icy snowflake vector (❄️)
         col = (178, 242, 255, 255)
         for deg in (0, 60, 120):
             a = math.radians(deg)
@@ -6863,7 +6440,6 @@ def _draw_mascot_micro_icon(draw_ui: ImageDraw.ImageDraw, icon: str, ix: float, 
                     draw_ui.line((bx, by, bx - sgn * math.cos(ab) * 3.6, by - sgn * math.sin(ab) * 3.6), fill=col, width=2)
         draw_ui.ellipse((ix - 2.4, cy - 2.4, ix + 2.4, cy + 2.4), fill=(242, 252, 255, 255))
     elif icon == "crown":
-        # Gleaming chunky 3-peak royal gold crown (👑)
         pts = [
             (ix - 10, cy + 7), (ix - 11, cy - 4), (ix - 5, cy + 1),
             (ix, cy - 8), (ix + 5, cy + 1), (ix + 11, cy - 4), (ix + 10, cy + 7),
@@ -6871,13 +6447,11 @@ def _draw_mascot_micro_icon(draw_ui: ImageDraw.ImageDraw, icon: str, ix: float, 
         draw_ui.polygon(pts, fill=(255, 213, 79, 255), outline=(30, 27, 24, 250), width=2)
         draw_ui.ellipse((ix - 2.3, cy + 1.2, ix + 2.3, cy + 5.8), fill=(232, 48, 62, 255))
     elif icon == "deny":
-        # Bold chunky red cross stamp (❌)
         draw_ui.line((ix - 8.5, cy - 8.5, ix + 8.5, cy + 8.5), fill=(30, 27, 24, 245), width=7)
         draw_ui.line((ix + 8.5, cy - 8.5, ix - 8.5, cy + 8.5), fill=(30, 27, 24, 245), width=7)
         draw_ui.line((ix - 8.0, cy - 8.0, ix + 8.0, cy + 8.0), fill=(255, 76, 82, 255), width=4)
         draw_ui.line((ix + 8.0, cy - 8.0, ix - 8.0, cy + 8.0), fill=(255, 76, 82, 255), width=4)
     else:
-        # Twinkling golden 4-point sparkles (✨)
         pulse = 0.88 + 0.16 * abs(math.sin(t_s * 6.5))
         s1 = 9.5 * pulse
         star1 = [
@@ -6899,28 +6473,25 @@ def _draw_narrator_badge(
     mood_cues: list[dict[str, Any]],
     mascot_pack: dict[str, Any],
     fonts: dict[str, Any],
-    narrator_name: str = "IZZI",
+    narrator_name: str = "MILO",
     *,
     voice_amp: float | None = None,
     is_snowy: bool = False,
     denied_active: bool = False,
 ) -> None:
-    """Composites chunky chibi Izzi's amplitude-synced medallion + floating micro-icon in the upper-right safe zone."""
+    """Composites Milo's era-themed portrait medallion + floating micro-icon in the upper-right safe zone."""
     sprite_mood, ring_mood, is_speaking = _resolve_mascot_state(
         t_s, speech_dur, word_events, mood_cues, voice_amp=voice_amp,
     )
     bank = mascot_pack["active"] if is_speaking else mascot_pack["rest"]
-    medallion = bank.get(sprite_mood)
-    if medallion is None:
-        fallback_key = "talking" if is_speaking else ("shocked" if "shocked" in sprite_mood else ("smug" if "smug" in sprite_mood else "idle"))
-        medallion = bank.get(fallback_key) or bank.get("idle")
+    medallion = bank.get(sprite_mood) or bank.get("idle")
     if medallion is None:
         return
 
     diameter = int(mascot_pack["diameter"])
     pad = int(mascot_pack["pad"])
     # Docked cleanly in upper-right safe zone `(OUT_W - 102, 434)` below `@CommentCiv` / event banner —
-    # completely clear of bottom-left YT Shorts/IG Reels UI danger zone, captions, Day 1 PiP & RPG Shoutout Card!
+    # completely clear of bottom-left YT Shorts/IG Reels UI danger zone, captions, Day 1 PiP & RPG Shoutout Card.
     cx = float(OUT_W - 102)
     amp_scale = float(voice_amp) if voice_amp is not None else (0.72 if is_speaking else 0.0)
     bob_y = -(1.8 + 4.0 * amp_scale) * abs(math.sin(t_s * 14.5)) if is_speaking else 0.0
@@ -6934,12 +6505,10 @@ def _draw_narrator_badge(
     py = int(round(cy - half_card))
     frame.paste(medallion, (px, py), medallion)
 
-    # Reactive floating vector micro-icon badge (❄️ / ✨ / ❌ / 👑) perched at upper-left rim of portrait frame!
     micro = _resolve_micro_icon(t_s, word_events, ring_mood, is_snowy=is_snowy, denied_active=denied_active)
     if micro is not None:
         _draw_mascot_micro_icon(draw_ui, micro, cx - diameter * 0.43, cy - diameter * 0.36, t_s)
 
-    # Compact name + live amplitude-reactive 3-bar equalizer pill tucked onto the bottom rim of the medallion.
     accent = GOLD_HIGHLIGHT if (is_speaking and ring_mood == "talking") else MASCOT_MOOD_COLORS.get(ring_mood, GOLD_HIGHLIGHT)
     pill_w = 104.0
     pill_h = 26.0
@@ -6952,7 +6521,7 @@ def _draw_narrator_badge(
         outline=(*accent, 255 if is_speaking else 175),
         width=2,
     )
-    label_txt = _ascii_safe_ui(str(narrator_name or "IZZI").upper())[:8]
+    label_txt = _ascii_safe_ui(str(narrator_name or "MILO").upper())[:8]
     draw_ui.text(
         (px0 + 15.0, py0 + pill_h * 0.5 + 0.5),
         label_txt,
@@ -10356,7 +9925,7 @@ def render_episode(
     }
 
     narrator_meta = plan.get("narrator") if isinstance(plan.get("narrator"), dict) else {}
-    narrator_name = str(narrator_meta.get("name") or "Izzi").strip() or "Izzi"
+    narrator_name = str(narrator_meta.get("name") or "Milo").strip() or "Milo"
     narrator_mood_cues = list(narrator_meta.get("mood_cues") or [])
     speech_end_s = max((float(w.get("end", 0.0)) for w in word_events), default=voice_dur) or voice_dur
     mascot_pack = load_mascot_pack(era_index, diameter=132, pad=24)
