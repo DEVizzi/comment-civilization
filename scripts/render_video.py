@@ -3798,7 +3798,8 @@ def bake_world_canvas(
                 cr_sp = _make_custom_resource_sprite(cr_kind, pal, is_frosted=cr_fr)
                 cr_cache[(cr_kind, cr_fr)] = cr_sp
             world.paste(cr_sp, (int(round(crx - 70.0)), int(round(cry - 108.0))), cr_sp)
-            if cr_badge_font is not None:
+            show_pill = bool(obj.get("show_label", not bool(obj.get("is_relic", False))))
+            if cr_badge_font is not None and show_pill:
                 owner_cr = str(obj.get("requested_by") or "").strip()[:11]
                 title_cr = str(obj.get("display_name") or cr_kind.replace("_", " ").title()).strip()
                 short_title = title_cr.split()[-1] if len(title_cr) > 14 else title_cr

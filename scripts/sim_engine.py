@@ -1219,15 +1219,157 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         b_title = BATTLE_TITLES_BY_DAY.get(day, f"{era} Crown Clash")
         battle = _resolve_faction_battle(state, ranked, commenters_today, day, era, b_title)
 
-    # Commit validated viewer-requested map resources (populated by scripts/analyze_requests.py).
-    custom_resources: list[dict[str, Any]] = state.setdefault("custom_resources", [])
+    # Crisis cleanup for older viewer-requested map resources:
+    # - Era disasters clear smaller everyday builds, promote top 1-2 iconic "good ones" to clean relics (no nameplate pill),
+    #   and cap total relics at 12 so the map stays lively without ever becoming cluttered across 70 days.
+    # - Faction wars clear up to 2 fragile props; pure epidemics clear up to 2 abandoned fragile camps/stalls.
+    custom_resources: list[dict[str, Any]] = [
+        cr for cr in (state.get("custom_resources") or []) if isinstance(cr, dict)
+    ]
+    state["custom_resources"] = custom_resources
+    resource_cleanup: dict[str, Any] | None = None
+    _EPIDEMIC_ABANDONABLE = frozenset({
+        "hunting_camp", "market_stall", "berry_grove", "wheat_field",
+        "timber_camp", "herb_garden", "campfire_ring",
+    })
+
+    def _cr_tier(cr: dict[str, Any]) -> int:
+        rt = str(cr.get("type") or "").strip().lower()
+        cat = str(cr.get("category") or "").strip().lower()
+        if rt == "market_stall":
+            return 1
+        if cat in ("monument", "landmark"):
+            return 3
+        if cat == "building":
+            return 2
+        return 1
+
+    def _cr_rank_key(cr: dict[str, Any]) -> tuple[int, int, int, int]:
+        return (
+            _cr_tier(cr),
+            int(cr.get("supporters_count") or 1),
+            int(cr.get("total_likes") or 0),
+            int(cr.get("day_built") or 0),
+        )
+
+    def _clean_tts_name(raw_name: str) -> str:
+        return str(raw_name or "").replace(" & ", " and ").strip()
+
+    if custom_resources:
+        if disaster is not None:
+            old_relics = [cr for cr in custom_resources if bool(cr.get("is_relic"))]
+            active_era = [cr for cr in custom_resources if not bool(cr.get("is_relic"))]
+            if active_era:
+                ranked_active = sorted(active_era, key=_cr_rank_key, reverse=True)
+                good_count = sum(1 for cr in ranked_active if _cr_tier(cr) >= 2)
+                keep_n = min(2, good_count) if good_count > 0 else 1
+                promoted = ranked_active[:keep_n]
+                removed = ranked_active[keep_n:]
+                for cr in promoted:
+                    cr["is_relic"] = True
+                    cr["show_label"] = False
+                    cr["survived_day"] = day
+                for cr in old_relics:
+                    cr["is_relic"] = True
+                    cr["show_label"] = False
+                combined_relics = old_relics + promoted
+                if len(combined_relics) > 12:
+                    combined_relics = sorted(combined_relics, key=_cr_rank_key, reverse=True)[:12]
+                custom_resources = combined_relics
+                state["custom_resources"] = custom_resources
+
+                d_name = _clean_tts_name(str(disaster.get("name") or "crisis"))
+                d_low = d_name.lower()
+                is_plague_d = any(tok in d_low for tok in ("plague", "flu", "black death", "cholera", "pandemic"))
+                kept_labels = [
+                    f"{cr.get('requested_by', 'Citizen')}'s {_clean_tts_name(str(cr.get('display_name', 'landmark')))}"
+                    for cr in promoted[:2]
+                ]
+                surv_str = " and ".join(kept_labels)
+                n_rem = len(removed)
+                if n_rem > 0 and kept_labels:
+                    if is_plague_d:
+                        spoken_cl = (
+                            f"During the {d_name}, {n_rem} smaller {'build was' if n_rem == 1 else 'builds were'} "
+                            f"abandoned, while {surv_str} endured!"
+                        )
+                    else:
+                        spoken_cl = (
+                            f"The {d_name} cleared {n_rem} older {'build' if n_rem == 1 else 'builds'}, "
+                            f"while {surv_str} survived!"
+                        )
+                elif n_rem > 0:
+                    spoken_cl = f"The {d_name} cleared {n_rem} older {'build' if n_rem == 1 else 'builds'}, opening room to rebuild!"
+                elif kept_labels:
+                    spoken_cl = f"{surv_str} survived the {d_name} as a lasting relic!"
+                else:
+                    spoken_cl = ""
+                resource_cleanup = {
+                    "cause": d_name,
+                    "kind": "disaster",
+                    "removed_count": n_rem,
+                    "removed_names": [str(r.get("display_name") or "") for r in removed[:6]],
+                    "kept_relics": kept_labels,
+                    "remaining_total": len(custom_resources),
+                    "spoken_line": spoken_cl,
+                }
+        elif battle is not None:
+            fragile = [cr for cr in custom_resources if (not bool(cr.get("is_relic"))) and _cr_tier(cr) == 1]
+            if fragile:
+                to_drop = sorted(fragile, key=_cr_rank_key)[: min(2, len(fragile))]
+                drop_ids = {id(cr) for cr in to_drop}
+                custom_resources = [cr for cr in custom_resources if id(cr) not in drop_ids]
+                state["custom_resources"] = custom_resources
+                n_rem = len(to_drop)
+                resource_cleanup = {
+                    "cause": _clean_tts_name(str(battle.get("name") or "faction clash")),
+                    "kind": "war",
+                    "removed_count": n_rem,
+                    "removed_names": [str(r.get("display_name") or "") for r in to_drop],
+                    "kept_relics": [],
+                    "remaining_total": len(custom_resources),
+                    "spoken_line": f"{n_rem} fragile {'build was' if n_rem == 1 else 'builds were'} lost in the clash.",
+                }
+        elif epidemic_name:
+            fragile_ep = [
+                cr for cr in custom_resources
+                if (not bool(cr.get("is_relic"))) and str(cr.get("type") or "").strip().lower() in _EPIDEMIC_ABANDONABLE
+            ]
+            if fragile_ep:
+                to_drop = sorted(fragile_ep, key=_cr_rank_key)[: min(2, len(fragile_ep))]
+                drop_ids = {id(cr) for cr in to_drop}
+                custom_resources = [cr for cr in custom_resources if id(cr) not in drop_ids]
+                state["custom_resources"] = custom_resources
+                n_rem = len(to_drop)
+                ep_clean = _clean_tts_name(epidemic_name)
+                resource_cleanup = {
+                    "cause": ep_clean,
+                    "kind": "epidemic",
+                    "removed_count": n_rem,
+                    "removed_names": [str(r.get("display_name") or "") for r in to_drop],
+                    "kept_relics": [],
+                    "remaining_total": len(custom_resources),
+                    "spoken_line": (
+                        f"{n_rem} smaller {'camp was' if n_rem == 1 else 'builds were'} "
+                        f"abandoned during {ep_clean}."
+                    ),
+                }
+
+    # Commit validated viewer-requested map resources (up to 3/day, 8 active/era, 22 total on map).
     new_custom_resources: list[dict[str, Any]] = []
     raw_approved_reqs = list(events.get("approved_requests") or [])
-    if raw_approved_reqs and len(custom_resources) < 28:
+    if raw_approved_reqs:
         import analyze_requests as _ar
-        existing_cr_ids = {str(cr.get("id") or "") for cr in custom_resources if isinstance(cr, dict)}
-        for req in raw_approved_reqs[:2]:
-            if not isinstance(req, dict) or len(custom_resources) >= 28:
+        max_day_cr = int(_ar.MAX_RESOURCES_PER_DAY)
+        max_era_cr = int(_ar.MAX_RESOURCES_PER_ERA)
+        max_season_cr = int(_ar.MAX_RESOURCES_PER_SEASON)
+        existing_cr_ids = {str(cr.get("id") or "") for cr in custom_resources}
+        era_active_cr = sum(
+            1 for cr in custom_resources
+            if (not bool(cr.get("is_relic"))) and int(cr.get("era_index", era_idx)) == era_idx
+        )
+        for req in raw_approved_reqs[:max_day_cr]:
+            if not isinstance(req, dict) or len(custom_resources) >= max_season_cr or era_active_cr >= max_era_cr:
                 break
             rtype = str(req.get("type") or "").strip().lower()
             spec = _ar.RESOURCE_CATALOG.get(rtype)
@@ -1256,14 +1398,19 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
                 "zone": str(req.get("zone") or spec["default_zone"]),
                 "requested_by": owner,
                 "supporters_count": max(1, int(req.get("supporters_count") or 1)),
+                "total_likes": max(0, int(req.get("total_likes") or 0)),
                 "day_built": day,
+                "era_index": era_idx,
                 "era_built": era,
+                "is_relic": False,
+                "show_label": True,
                 "x": cr_x,
                 "y": cr_y,
             }
             custom_resources.append(cr_record)
             new_custom_resources.append(cr_record)
             existing_cr_ids.add(cr_id)
+            era_active_cr += 1
     featured_rejection = events.get("featured_rejection") if isinstance(events.get("featured_rejection"), dict) else None
 
     revived_list = list(events.get("revived") or [])
@@ -1653,11 +1800,24 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         gw_toast = f"{great_work['display_name'].upper()} {great_work['achievement'].upper()}!"[:34] if great_work else f"THE {era.upper()}!"
         vote_toast = f"{vote_result['winner']} WON THE VOTE!" if vote_result else f"VOTE {next_vote['option_a']} OR {next_vote['option_b']}!"
 
-    # Weave approved viewer-requested map resource(s) + optional playful rejection into narration.
+    # Weave approved viewer-requested map resource(s), crisis cleanup summary, & playful rejection into narration.
+    if not is_empty_launch and resource_cleanup is not None:
+        cl_line = str(resource_cleanup.get("spoken_line") or "").strip()
+        if cl_line:
+            beat3 = f"{beat3} {cl_line}"
+
     if not is_empty_launch and new_custom_resources:
         lead_cr = new_custom_resources[0]
         lead_lbl = str(lead_cr["display_name"]).replace(" & ", " and ")
-        if len(new_custom_resources) >= 2:
+        if len(new_custom_resources) >= 3:
+            c2, c3 = new_custom_resources[1], new_custom_resources[2]
+            lbl2 = str(c2["display_name"]).replace(" & ", " and ")
+            lbl3 = str(c3["display_name"]).replace(" & ", " and ")
+            req_clause = (
+                f"New viewer builds: {lead_cr['requested_by']}'s {lead_lbl}, "
+                f"{c2['requested_by']}'s {lbl2}, and {c3['requested_by']}'s {lbl3}!"
+            )
+        elif len(new_custom_resources) == 2:
             second_cr = new_custom_resources[1]
             second_lbl = str(second_cr["display_name"]).replace(" & ", " and ")
             req_clause = (
@@ -1681,7 +1841,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         and battle is None
         and featured_rejection is not None
         and str(featured_rejection.get("status") or "") in ("rejected_era", "rejected_impossible")
-        and len(script.split()) <= 86
+        and len(script.split()) <= 92
     ):
         rej_line = str(featured_rejection.get("spoken_line") or "").strip()
         if rej_line:
@@ -1869,10 +2029,16 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         if new_custom_resources
         else ""
     )
+    cleanup_desc_line = (
+        f"Map Update: {resource_cleanup['spoken_line']}\n"
+        if (resource_cleanup and resource_cleanup.get("spoken_line"))
+        else ""
+    )
     yt_description = (
         f"Season {season} ({season_name}) — Day {day}/{season_len} ({format_year_label(year)} — {era}) of Comment Civilization (@CommentCiv)!\n"
         f"{hist_desc_line}"
         f"{req_desc_line}"
+        f"{cleanup_desc_line}"
         f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days.\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
@@ -1887,6 +2053,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         f"S{season} Day {day}/{season_len} ({format_year_label(year)} • {era}) — Citizen #{next_id} is open!\n"
         f"{hist_desc_line}"
         f"{req_desc_line}"
+        f"{cleanup_desc_line}"
         f"Vote now: {next_vote['option_a']} or {next_vote['option_b']}?\n\n"
         f"Comment to spawn, request a map resource ('add a berry grove' / 'build a fountain'), revive a fallen warrior (+15g), or invite a friend ('Invited by @YourName' for +25g, max 2/day, 10/season)!\n\n"
         f"#commentcivilization #commentciv #history #worldbuilding #simulation #indiegames"
@@ -1956,6 +2123,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "revived": revived_list,
         "new_custom_resources": new_custom_resources,
         "custom_resources_total": len(custom_resources),
+        "resource_cleanup": resource_cleanup,
         "featured_rejection": featured_rejection,
         "vote_result": vote_result,
         "prev_vote_tally": {"option_a": opt_a, "option_b": opt_b, "votes_a": votes_a, "votes_b": votes_b},

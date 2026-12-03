@@ -59,8 +59,10 @@ PLAZA_Y = fetch_comments.PLAZA_Y
 CAVE_X = 1200
 CAVE_Y = 740
 
-MAX_RESOURCES_PER_DAY = 2
-MAX_RESOURCES_PER_SEASON = 28
+MAX_RESOURCES_PER_DAY = 3
+MAX_RESOURCES_PER_ERA = 8
+MAX_RELICS_PER_SEASON = 12
+MAX_RESOURCES_PER_SEASON = 22
 MAX_COMMENTS_TO_LLM = 80
 GEMINI_TIMEOUT_S = 25
 DEFAULT_GEMINI_MODEL = "gemini-2.5-flash"
@@ -949,6 +951,7 @@ def validate_and_select_requests(
     era_index: int,
     year_label: str,
     max_per_day: int = MAX_RESOURCES_PER_DAY,
+    max_per_era: int = MAX_RESOURCES_PER_ERA,
     max_per_season: int = MAX_RESOURCES_PER_SEASON,
 ) -> dict[str, Any]:
     """Fail-closed Python validation gate enforcing allowlist, era locks, safety, caps, & consensus."""
@@ -956,12 +959,16 @@ def validate_and_select_requests(
         cr for cr in (state.get("custom_resources") or []) if isinstance(cr, dict)
     ]
     existing_counts: dict[str, int] = {}
+    era_active_count = 0
     for cr in existing:
         rt = str(cr.get("type") or "").strip()
         if rt:
             existing_counts[rt] = existing_counts.get(rt, 0) + 1
+        if (not bool(cr.get("is_relic"))) and int(cr.get("era_index", era_index)) == int(era_index):
+            era_active_count += 1
     season_remaining = max(0, int(max_per_season) - len(existing))
-    day_budget = min(max(0, int(max_per_day)), season_remaining)
+    era_remaining = max(0, int(max_per_era) - era_active_count)
+    day_budget = min(max(0, int(max_per_day)), era_remaining, season_remaining)
 
     # Deduplicate raw decisions: max 1 entry per valid comment_index and max 1 per user_key.
     seen_indices: set[int] = set()
@@ -1181,11 +1188,12 @@ def validate_and_select_requests(
 
     for idx_sel, pool in enumerate(ranked_pools):
         if len(approved_selected) >= day_budget:
-            reason = (
-                f"Season cap ({max_per_season}) reached"
-                if season_remaining <= 0
-                else f"Deferred — daily cap ({max_per_day}/day) reached"
-            )
+            if season_remaining <= 0:
+                reason = f"Season map cap ({max_per_season}) reached"
+            elif era_remaining <= len(approved_selected):
+                reason = f"Era cap ({max_per_era}/era) reached"
+            else:
+                reason = f"Deferred — daily cap ({max_per_day}/day) reached"
             row = {
                 "user": pool["requested_by"],
                 "status": "deferred_cap",
@@ -1217,6 +1225,9 @@ def validate_and_select_requests(
             "supporters": list(pool["supporters"]),
             "total_likes": int(pool["total_likes"]),
             "day_built": upcoming_day,
+            "era_index": int(era_index),
+            "is_relic": False,
+            "show_label": True,
             "x": int(rx),
             "y": int(ry),
         }
@@ -1290,6 +1301,7 @@ def analyze_and_validate_requests(
     gemini_api_key: str | None = None,
     gemini_model: str | None = None,
     max_per_day: int = MAX_RESOURCES_PER_DAY,
+    max_per_era: int = MAX_RESOURCES_PER_ERA,
     max_per_season: int = MAX_RESOURCES_PER_SEASON,
 ) -> dict[str, Any]:
     """End-to-end comment request analyzer: Gemini API when configured, keyword fallback otherwise."""
@@ -1331,6 +1343,7 @@ def analyze_and_validate_requests(
         era_index=era_idx,
         year_label=year_label,
         max_per_day=max_per_day,
+        max_per_era=max_per_era,
         max_per_season=max_per_season,
     )
     result["engine"] = engine
