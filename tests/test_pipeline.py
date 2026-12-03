@@ -1353,6 +1353,7 @@ class TestCommentCivilization(unittest.TestCase):
         _assert_natural_tts_script(self, p_bd["script"], "Black Death Cleanup Day 28")
 
     def test_timekeeper_milo_day1_guardrails_memory_and_mascot_pack(self):
+        import render_video
         import timekeeper_agent as tk
         from unittest import mock
 

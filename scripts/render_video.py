@@ -4238,7 +4238,7 @@ def _build_framed_mascot_medallion(
     ImageDraw.Draw(mask).ellipse((0, 0, inner_d - 1, inner_d - 1), fill=255)
     # Intersect existing alpha with circular clip so edges are pristine.
     src_a = face.getchannel("A")
-    combined_a = Image.fromarray(np.minimum(np.asarray(src_a), np.asarray(mask)), mode="L")
+    combined_a = Image.fromarray(np.minimum(np.asarray(src_a), np.asarray(mask)).astype(np.uint8))
     face.putalpha(combined_a)
     card.paste(face, (c - inner_r, c - inner_r), face)
 
