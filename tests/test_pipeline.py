@@ -689,14 +689,14 @@ class TestCommentCivilization(unittest.TestCase):
         ys_idle = [rv._draw_chibi_citizen(drw, 200.0, 260.0, 1.5, walker, "Cave Era", f, f / 30.0, 1, is_moving=False) for f in range(0, 45, 5)]
         self.assertEqual(len(set(round(v, 6) for v in ys_walk + ys_idle)), 1)
 
-        # 3. Snappy 0.6s cubic ease-in-out pan + rock-steady hold (zero wobble!) + 1% slow zoom.
+        # 3. Snappy 0.40s cubic ease-in-out pan + rock-steady hold (zero wobble!) + 1% slow zoom.
         wps = [
             {"t_start": 0.0, "t_end": 4.0, "target_x": 1000.0, "target_y": 1000.0, "zoom": 1.10},
             {"t_start": 4.0, "t_end": 8.0, "target_x": 1400.0, "target_y": 1200.0, "zoom": 1.60},
         ]
-        mid_x, _, _, _ = rv._sample_camera(4.30, wps)
+        mid_x, _, _, _ = rv._sample_camera(4.20, wps)
         self.assertAlmostEqual(mid_x, 1200.0, places=2)
-        h1_x, h1_y, h1_z, _ = rv._sample_camera(4.65, wps)
+        h1_x, h1_y, h1_z, _ = rv._sample_camera(4.45, wps)
         h2_x, h2_y, h2_z, _ = rv._sample_camera(7.90, wps)
         self.assertEqual((h1_x, h1_y), (1400.0, 1200.0))
         self.assertEqual((h2_x, h2_y), (1400.0, 1200.0))
