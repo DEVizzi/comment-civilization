@@ -4,15 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "GitHub Actions run ID containing the rendered comment-civ-short artifact (ignored if container_id set)"
-        required: false
+        description: "GitHub Actions run ID containing the rendered comment-civ-short artifact"
+        required: true
         type: string
-        default: ""
-      container_id:
-        description: "Optional existing FINISHED Instagram container ID to publish directly (fast, no re-upload)"
-        required: false
-        type: string
-        default: ""
       day:
         description: "Episode day number to link in state/world_state.json"
         required: false
@@ -26,7 +20,7 @@ permissions:
 jobs:
   backfill_ig:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 8
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
@@ -34,9 +28,9 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      CONTAINER_ID: ${{ inputs.container_id }}
       SOURCE_RUN_ID: ${{ inputs.source_run_id }}
       EPISODE_DAY: ${{ inputs.day }}
+      STAGING_TAG: ig-staging-tmp
       PYTHONUNBUFFERED: "1"
 
     steps:
@@ -50,142 +44,125 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install requests (and ffmpeg only if re-uploading)
-        timeout-minutes: 4
-        run: |
-          if [ -z "$CONTAINER_ID" ]; then
-            if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-              APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
-              for i in 1 2 3; do
-                sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg && break
-                echo "apt attempt $i failed; retrying in 5s"; sleep 5
-              done
-            fi
-          fi
-          pip install -q requests
+      - name: Install requests
+        run: pip install -q requests
 
-      - name: Download rendered Short artifact & normalize audio (when no container_id)
-        if: ${{ inputs.container_id == '' }}
+      - name: Download Short artifact & stage direct HTTPS video_url via temporary GitHub Release
         run: |
-          if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
-            echo "[ERROR] source_run_id must be numeric" >&2
+          if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]] || ! [[ "$EPISODE_DAY" =~ ^[0-9]+$ ]]; then
+            echo "[ERROR] source_run_id and day must be numeric" >&2
             exit 1
           fi
           mkdir -p tmp/backfill
           gh run download "$SOURCE_RUN_ID" --name comment-civ-short --dir tmp/backfill
           SRC_MP4="$(find tmp/backfill -maxdepth 2 -name '*.mp4' | head -n 1)"
-          if [ -z "$SRC_MP4" ]; then
-            echo "[ERROR] No MP4 found inside comment-civ-short artifact!" >&2
-            exit 1
-          fi
-          ffmpeg -y -i "$SRC_MP4" \
-            -c:v libx264 -preset veryfast -crf 20 \
-            -profile:v high -level 4.1 -pix_fmt yuv420p \
-            -r 30 -g 60 -keyint_min 60 -sc_threshold 0 -bf 2 \
-            -c:a aac -profile:a aac_low -b:a 128k -ar 48000 -ac 2 \
-            -movflags +faststart \
-            tmp/backfill/reel_ready.mp4
-          ls -lh tmp/backfill/reel_ready.mp4
+          cp "$SRC_MP4" tmp/backfill/reel_day.mp4
+          ls -lh tmp/backfill/reel_day.mp4
+          # Replace any stale temp prerelease so Meta pulls a clean direct HTTPS MP4 (bypasses rupload.facebook.com).
+          gh release delete "$STAGING_TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$STAGING_TAG" tmp/backfill/reel_day.mp4 \
+            --prerelease --title "Temporary IG staging asset" --notes "Auto-deleted immediately after publish."
+          VIDEO_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${STAGING_TAG}/reel_day.mp4"
+          echo "VIDEO_URL=$VIDEO_URL" >> "$GITHUB_ENV"
+          curl -fsIL "$VIDEO_URL" | grep -iE "^(HTTP/|content-type|content-length)" | tail -n 5
 
-      - name: Check IG token permissions & publish Instagram Reel ONLY
+      - name: Publish Instagram Reel via video_url & link state/world_state.json
         run: |
-          if ! [[ "$EPISODE_DAY" =~ ^[0-9]+$ ]]; then
-            echo "[ERROR] day must be numeric" >&2
-            exit 1
-          fi
           python - <<'PY'
-          import os, requests, socket
-          try:
-              import urllib3.util.connection as uconn
-              uconn.allowed_gai_family = lambda: socket.AF_INET
-          except Exception:
-              pass
+          import datetime as dt, json, os, sys, time, requests
+          from pathlib import Path
+
           tok = os.environ["IG_ACCESS_TOKEN"].strip()
           uid = os.environ["IG_USER_ID"].strip()
+          video_url = os.environ["VIDEO_URL"].strip()
+          day = int(os.environ["EPISODE_DAY"])
+          base = "https://graph.facebook.com/v27.0"
           hdr = {"Authorization": f"Bearer {tok}"}
-          acct = requests.get(f"https://graph.facebook.com/v27.0/{uid}", headers=hdr, params={"fields": "id,username,media_count,followers_count"}, timeout=15).json()
-          print("[DIAG] IG account:", acct)
-          me = requests.get("https://graph.facebook.com/v27.0/me", headers=hdr, params={"fields": "id,name"}, timeout=15).json()
-          print("[DIAG] Token owner:", me)
-          app_info = requests.get("https://graph.facebook.com/v27.0/app", headers=hdr, params={"fields": "id,name,category"}, timeout=15).json()
-          print("[DIAG] App info:", app_info)
-          cid = (os.environ.get("CONTAINER_ID") or "").strip()
-          if cid and cid.isdigit():
-              r4 = requests.post(
-                  f"https://graph.facebook.com/v27.0/{uid}/media_publish",
-                  headers=hdr,
-                  params={"creation_id": cid},
-                  timeout=30,
+
+          caption = (
+              f"Day {day} / 70 • 10,000 BC • Cave Era ❄️🏔️\n\n"
+              "This freezing cave is completely empty — zero humans, zero fire!\n"
+              "I'm Milo, the Timekeeper. Comment right now to become Citizen #1 and claim the permanent OG badge! 👑\n\n"
+              "⚠️ One strict rule: NOTHING spawns before its era. Ask for fire = DONE 🔥 "
+              "Ask for a rocket = DENIED until 1961! ❌🚀\n\n"
+              "Follow @commentciv to watch yourself spawn tomorrow! 👇\n\n"
+              "#commentcivilization #interactive #day1 #civilization #history #reels #worldbuilding #animation"
+          )
+
+          # Step 1: Create REELS container via direct HTTPS video_url (no rupload.facebook.com).
+          r_init = requests.post(
+              f"{base}/{uid}/media",
+              headers=hdr,
+              data={"media_type": "REELS", "video_url": video_url, "share_to_feed": "true", "caption": caption},
+              timeout=30,
+          )
+          j_init = r_init.json()
+          print(f"[IG video_url] init HTTP {r_init.status_code}:", j_init)
+          cid = str(j_init.get("id") or "").strip()
+          if not r_init.ok or not cid:
+              sys.exit(1)
+
+          # Step 2: Poll until FINISHED.
+          for i in range(36):
+              st = requests.get(f"{base}/{cid}", headers=hdr, params={"fields": "status_code,status"}, timeout=20).json()
+              code = str(st.get("status_code") or "")
+              print(f"[IG video_url] poll {i+1}: {st}")
+              if code == "FINISHED":
+                  break
+              if code in ("ERROR", "EXPIRED"):
+                  sys.exit(1)
+              time.sleep(5)
+          else:
+              print("[ERROR] Timed out waiting for video_url container processing.")
+              sys.exit(1)
+
+          # Step 3: Wait 12s for edge sync, then publish (1 retry after 15s on 2207085).
+          time.sleep(12)
+          media_id = ""
+          for att in (1, 2):
+              rp = requests.post(f"{base}/{uid}/media_publish", headers=hdr, data={"creation_id": cid}, timeout=30)
+              jp = rp.json()
+              print(f"[IG video_url] media_publish attempt {att} HTTP {rp.status_code}:", jp)
+              if rp.ok and jp.get("id"):
+                  media_id = str(jp["id"]).strip()
+                  break
+              if att == 1:
+                  time.sleep(15)
+          if not media_id:
+              sys.exit(1)
+
+          # Link permalink + record in state/world_state.json preserving existing youtube_id!
+          perm = requests.get(f"{base}/{media_id}", headers=hdr, params={"fields": "id,permalink"}, timeout=15).json()
+          print("[OK] PUBLISHED REEL:", perm)
+          p = Path("state/world_state.json")
+          state = json.loads(p.read_text(encoding="utf-8"))
+          pub = state.setdefault("published_videos", [])
+          yt = next((str(e.get("youtube_id") or "") for e in pub if isinstance(e, dict) and int(e.get("day", -1)) == day), "")
+          pub[:] = [e for e in pub if not (isinstance(e, dict) and int(e.get("day", -1)) == day)]
+          pub.append({"day": day, "youtube_id": yt, "instagram_id": media_id, "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")})
+          p.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+
+          tg_tok = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+          tg_chat = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+          if tg_tok and tg_chat:
+              link = perm.get("permalink") or f"media_id={media_id}"
+              requests.post(
+                  f"https://api.telegram.org/bot{tg_tok}/sendMessage",
+                  data={"chat_id": tg_chat, "text": f"✅ Instagram Reel LIVE — Day {day}!\n{link}\nYouTube: https://youtube.com/shorts/{yt}"},
+                  timeout=15,
               )
-              print(f"[DIAG] IPv4 v27.0 media_publish (params) HTTP {r4.status_code}:", r4.text[:400])
-              if r4.ok:
-                  mid = (r4.json() or {}).get("id")
-                  if mid:
-                      open("tmp_published_id.txt", "w").write(str(mid))
-              else:
-                  # Also test if the exact same container succeeds on v22.0 or with form-encoded body
-                  r22 = requests.post(
-                      f"https://graph.facebook.com/v22.0/{uid}/media_publish",
-                      data={"creation_id": cid, "access_token": tok},
-                      timeout=30,
-                  )
-                  print(f"[DIAG] IPv4 v22.0 media_publish (form) HTTP {r22.status_code}:", r22.text[:400])
-                  if r22.ok:
-                      mid = (r22.json() or {}).get("id")
-                      if mid:
-                          open("tmp_published_id.txt", "w").write(str(mid))
           PY
-          if [ -f tmp_published_id.txt ]; then
-            MID="$(cat tmp_published_id.txt)"
-            echo "[OK] Published via IPv4 probe! media_id=$MID"
-            python -c 'import json, os, datetime as dt; from pathlib import Path; mid = Path("tmp_published_id.txt").read_text().strip(); day = int(os.environ["EPISODE_DAY"]); p = Path("state/world_state.json"); st = json.loads(p.read_text(encoding="utf-8")); pub = st.setdefault("published_videos", []); yt = next((str(e.get("youtube_id") or "") for e in pub if isinstance(e, dict) and int(e.get("day", -1)) == day), ""); pub[:] = [e for e in pub if not (isinstance(e, dict) and int(e.get("day", -1)) == day)]; pub.append({"day": day, "youtube_id": yt, "instagram_id": mid, "date": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")}); p.write_text(json.dumps(st, indent=2) + "\n", encoding="utf-8"); print(f"[OK] Linked IG {mid} + YT {yt} for Day {day}")'
-            rm -f tmp_published_id.txt
-            exit 0
-          fi
-          mkdir -p tmp/backfill
-          cat > tmp/backfill/plan.json <<'EOF'
-          {
-            "day": 1,
-            "year_label": "10,000 BC",
-            "era": "Cave Era",
-            "title": "Day 1 / 70: This Freezing Cave Is COMPLETELY EMPTY! (Comment to Join)",
-            "instagram_caption": "Day 1 / 70 • 10,000 BC • Cave Era ❄️🏔️\n\nThis freezing cave is completely empty — zero humans, zero fire!\nI'm Milo, the Timekeeper. Comment right now to become Citizen #1 and claim the permanent OG badge! 👑\n\n⚠️ One strict rule: NOTHING spawns before its era. Ask for fire = DONE 🔥 Ask for a rocket = DENIED until 1961! ❌🚀\n\nFollow @commentciv to watch yourself spawn tomorrow! 👇\n\n#commentcivilization #interactive #day1 #civilization #history #reels #worldbuilding #animation"
-          }
-          EOF
-          python - <<'PY'
-          import json, os
-          from pathlib import Path
-          p = Path("tmp/backfill/plan.json")
-          data = json.loads(p.read_text(encoding="utf-8"))
-          data["day"] = int(os.environ["EPISODE_DAY"])
-          p.write_text(json.dumps(data, indent=2), encoding="utf-8")
-          PY
-          if [ -n "$CONTAINER_ID" ]; then
-            if ! [[ "$CONTAINER_ID" =~ ^[0-9]+$ ]]; then
-              echo "[ERROR] container_id must be numeric" >&2
-              exit 1
-            fi
-            python scripts/publish.py \
-              --instagram-only \
-              --container-id "$CONTAINER_ID" \
-              --plan tmp/backfill/plan.json \
-              --state state/world_state.json
-          else
-            python scripts/publish.py \
-              --instagram-only \
-              --video tmp/backfill/reel_ready.mp4 \
-              --plan tmp/backfill/plan.json \
-              --state state/world_state.json
-          fi
 
       - name: Commit linked Instagram media_id to state/world_state.json
         run: |
           git config user.name "CommentCiv Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add state/world_state.json
-          if git diff --cached --quiet; then
-            echo "No state changes to commit."
-          else
+          if ! git diff --cached --quiet; then
             git commit -m "Link Instagram Reel media_id for Day ${EPISODE_DAY} [skip ci]"
             git push
           fi
+
+      - name: Clean up temporary GitHub Release staging asset
+        if: always()
+        run: gh release delete "$STAGING_TAG" --yes --cleanup-tag 2>/dev/null || true
