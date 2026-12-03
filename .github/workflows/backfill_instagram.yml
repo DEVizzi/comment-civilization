@@ -4,9 +4,15 @@ on:
   workflow_dispatch:
     inputs:
       source_run_id:
-        description: "GitHub Actions run ID containing the rendered comment-civ-short artifact"
-        required: true
+        description: "GitHub Actions run ID containing the rendered comment-civ-short artifact (ignored if container_id set)"
+        required: false
         type: string
+        default: ""
+      container_id:
+        description: "Optional existing FINISHED Instagram container ID to publish directly (fast, no re-upload)"
+        required: false
+        type: string
+        default: ""
       day:
         description: "Episode day number to link in state/world_state.json"
         required: false
@@ -28,6 +34,9 @@ jobs:
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      CONTAINER_ID: ${{ inputs.container_id }}
+      SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      EPISODE_DAY: ${{ inputs.day }}
       PYTHONUNBUFFERED: "1"
 
     steps:
@@ -41,21 +50,22 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install ffmpeg & requests
+      - name: Install requests (and ffmpeg only if re-uploading)
         timeout-minutes: 4
         run: |
-          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
-            APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
-            for i in 1 2 3; do
-              sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg && break
-              echo "apt attempt $i failed; retrying in 5s"; sleep 5
-            done
+          if [ -z "$CONTAINER_ID" ]; then
+            if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
+              APT_OPTS="-o Acquire::ForceIPv4=true -o Acquire::http::Timeout=15 -o Acquire::https::Timeout=15"
+              for i in 1 2 3; do
+                sudo apt-get $APT_OPTS update -q && sudo apt-get $APT_OPTS install -y -q --no-install-recommends ffmpeg && break
+                echo "apt attempt $i failed; retrying in 5s"; sleep 5
+              done
+            fi
           fi
           pip install -q requests
 
-      - name: Download rendered Short artifact & normalize audio for Instagram Reels
-        env:
-          SOURCE_RUN_ID: ${{ inputs.source_run_id }}
+      - name: Download rendered Short artifact & normalize audio (when no container_id)
+        if: ${{ inputs.container_id == '' }}
         run: |
           if ! [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]; then
             echo "[ERROR] source_run_id must be numeric" >&2
@@ -63,14 +73,11 @@ jobs:
           fi
           mkdir -p tmp/backfill
           gh run download "$SOURCE_RUN_ID" --name comment-civ-short --dir tmp/backfill
-          ls -lh tmp/backfill
           SRC_MP4="$(find tmp/backfill -maxdepth 2 -name '*.mp4' | head -n 1)"
           if [ -z "$SRC_MP4" ]; then
             echo "[ERROR] No MP4 found inside comment-civ-short artifact!" >&2
             exit 1
           fi
-          ffprobe -v error -show_entries stream=codec_type,codec_name,profile,width,height,r_frame_rate,sample_rate,bit_rate,channels -of default=noprint_wrappers=1 "$SRC_MP4"
-          # Ensure strict Instagram Reels spec: H.264 High@4.1 yuv420p + AAC 128k 48kHz stereo + faststart
           ffmpeg -y -i "$SRC_MP4" \
             -c:v copy \
             -c:a aac -b:a 128k -ar 48000 -ac 2 \
@@ -78,14 +85,25 @@ jobs:
             tmp/backfill/reel_ready.mp4
           ls -lh tmp/backfill/reel_ready.mp4
 
-      - name: Build Day caption plan if absent & upload Instagram Reel ONLY
-        env:
-          EPISODE_DAY: ${{ inputs.day }}
+      - name: Check IG token permissions & publish Instagram Reel ONLY
         run: |
           if ! [[ "$EPISODE_DAY" =~ ^[0-9]+$ ]]; then
             echo "[ERROR] day must be numeric" >&2
             exit 1
           fi
+          python - <<'PY'
+          import os, requests
+          tok = os.environ["IG_ACCESS_TOKEN"].strip()
+          uid = os.environ["IG_USER_ID"].strip()
+          hdr = {"Authorization": f"Bearer {tok}"}
+          me = requests.get("https://graph.facebook.com/v27.0/me/permissions", headers=hdr, timeout=15).json()
+          print("[DIAG] Token permissions:", [(p.get("permission"), p.get("status")) for p in (me.get("data") or [])])
+          lim = requests.get(f"https://graph.facebook.com/v27.0/{uid}/content_publishing_limit", headers=hdr, params={"fields": "config,quota_usage"}, timeout=15).json()
+          print("[DIAG] Publishing limit:", lim)
+          rec = requests.get(f"https://graph.facebook.com/v27.0/{uid}/media", headers=hdr, params={"fields": "id,media_type,timestamp", "limit": "2"}, timeout=15).json()
+          print("[DIAG] Recent IG media:", rec.get("data"))
+          PY
+          mkdir -p tmp/backfill
           cat > tmp/backfill/plan.json <<'EOF'
           {
             "day": 1,
@@ -103,15 +121,25 @@ jobs:
           data["day"] = int(os.environ["EPISODE_DAY"])
           p.write_text(json.dumps(data, indent=2), encoding="utf-8")
           PY
-          python scripts/publish.py \
-            --instagram-only \
-            --video tmp/backfill/reel_ready.mp4 \
-            --plan tmp/backfill/plan.json \
-            --state state/world_state.json
+          if [ -n "$CONTAINER_ID" ]; then
+            if ! [[ "$CONTAINER_ID" =~ ^[0-9]+$ ]]; then
+              echo "[ERROR] container_id must be numeric" >&2
+              exit 1
+            fi
+            python scripts/publish.py \
+              --instagram-only \
+              --container-id "$CONTAINER_ID" \
+              --plan tmp/backfill/plan.json \
+              --state state/world_state.json
+          else
+            python scripts/publish.py \
+              --instagram-only \
+              --video tmp/backfill/reel_ready.mp4 \
+              --plan tmp/backfill/plan.json \
+              --state state/world_state.json
+          fi
 
       - name: Commit linked Instagram media_id to state/world_state.json
-        env:
-          EPISODE_DAY: ${{ inputs.day }}
         run: |
           git config user.name "CommentCiv Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

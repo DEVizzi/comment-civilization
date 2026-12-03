@@ -302,31 +302,82 @@ def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
         return "", msg
 
 
-def publish_instagram_container(container_id: str) -> tuple[str, str]:
-    """Publishes an already-FINISHED Instagram REELS container; returns `(media_id, error_message)`."""
+def publish_instagram_container(container_id: str, *, settle_seconds: float = 8.0) -> tuple[str, str]:
+    """Publishes an already-FINISHED Instagram REELS container with edge-settle delay & retry on Meta 2207085/-1.
+
+    Returns `(media_id, error_message)`.
+    """
     token = (os.environ.get("IG_ACCESS_TOKEN") or "").strip()
     ig_user_id = (os.environ.get("IG_USER_ID") or "").strip()
     if not (token and ig_user_id and container_id) or requests is None:
         return "", "missing Instagram credentials or container_id"
-    try:
-        pub_resp = requests.post(
-            f"{IG_GRAPH_BASE}/{ig_user_id}/media_publish",
-            headers={"Authorization": f"Bearer {token}"},
-            data={"creation_id": container_id},
-            timeout=30,
-        )
-        pub_data = pub_resp.json()
-        media_id = str(pub_data.get("id") or "").strip()
-        if not pub_resp.ok or not media_id:
-            msg = f"media_publish HTTP {pub_resp.status_code}: {_redact(pub_data)}"
-            print(f"[WARN] Instagram {msg}")
-            return "", msg
-        print(f"[OK] Instagram Reel published (media_id={media_id}).")
-        return media_id, ""
-    except Exception as exc:
-        msg = f"media_publish error: {_redact(exc)}"
-        print(f"[WARN] Instagram {msg}")
-        return "", msg
+
+    auth_header = {"Authorization": f"Bearer {token}"}
+    if settle_seconds > 0:
+        print(f"[IG] Waiting {settle_seconds:.0f}s for container {container_id} edge propagation before media_publish...")
+        time.sleep(settle_seconds)
+
+    retry_waits = (10, 18, 28, 0)
+    last_msg = "media_publish failed"
+    for attempt, wait_s in enumerate(retry_waits, start=1):
+        try:
+            pub_resp = requests.post(
+                f"{IG_GRAPH_BASE}/{ig_user_id}/media_publish",
+                headers=auth_header,
+                data={"creation_id": container_id},
+                timeout=30,
+            )
+            pub_data = pub_resp.json()
+            media_id = str(pub_data.get("id") or "").strip()
+            if pub_resp.ok and media_id:
+                print(f"[OK] Instagram Reel published (media_id={media_id}).")
+                return media_id, ""
+
+            err_obj = pub_data.get("error") if isinstance(pub_data, dict) else {}
+            err_code = err_obj.get("code") if isinstance(err_obj, dict) else None
+            err_sub = err_obj.get("error_subcode") if isinstance(err_obj, dict) else None
+            is_trans = bool(err_obj.get("is_transient")) if isinstance(err_obj, dict) else False
+            last_msg = f"media_publish HTTP {pub_resp.status_code}: {_redact(pub_data)}"
+            print(f"[WARN] Instagram attempt {attempt}/{len(retry_waits)} {last_msg}")
+
+            # Check if the container actually flipped to PUBLISHED behind a flaky internal error (prevents duplicates).
+            try:
+                st_resp = requests.get(
+                    f"{IG_GRAPH_BASE}/{container_id}",
+                    headers=auth_header,
+                    params={"fields": "status_code,status"},
+                    timeout=15,
+                ).json()
+                st_code = str(st_resp.get("status_code") or "")
+                print(f"[IG] Post-error container {container_id} status: {_redact(st_resp)}")
+                if st_code == "PUBLISHED":
+                    rec = requests.get(
+                        f"{IG_GRAPH_BASE}/{ig_user_id}/media",
+                        headers=auth_header,
+                        params={"fields": "id,media_type,timestamp", "limit": "1"},
+                        timeout=15,
+                    ).json()
+                    top = (rec.get("data") or [{}])[0]
+                    if top.get("id"):
+                        print(f"[OK] Container already PUBLISHED on Instagram (media_id={top['id']}).")
+                        return str(top["id"]), ""
+            except Exception:
+                pass
+
+            retryable = is_trans or err_sub in (2207085, 2207027, 2207032, 2207050) or err_code in (-1, 1, 2, 9007)
+            if retryable and wait_s > 0:
+                print(f"[IG] Retrying media_publish for {container_id} in {wait_s}s...")
+                time.sleep(wait_s)
+                continue
+            return "", last_msg
+        except Exception as exc:
+            last_msg = f"media_publish error: {_redact(exc)}"
+            print(f"[WARN] Instagram attempt {attempt}/{len(retry_waits)} {last_msg}")
+            if wait_s > 0:
+                time.sleep(wait_s)
+                continue
+            return "", last_msg
+    return "", last_msg
 
 
 def upload_instagram_reel(video_path: Path, caption: str) -> str:
@@ -484,18 +535,21 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--video", default=str(DEFAULT_VIDEO_PATH), help="Path to output/short.mp4")
     parser.add_argument("--dry-run", action="store_true", help="Skip upload & state mutation")
     parser.add_argument("--instagram-only", action="store_true", help="One-shot backfill: upload to Instagram only & preserve existing youtube_id in world_state.json")
+    parser.add_argument("--container-id", default="", help="Optional existing FINISHED Instagram container ID to publish directly with --instagram-only")
     args = parser.parse_args(argv)
 
     env_dry = (os.environ.get("DRY_RUN") or "").strip().lower() in ("1", "true", "yes")
     dry_run = bool(args.dry_run or env_dry)
+    existing_container = str(args.container_id or "").strip()
 
     video_path = _safe_path(Path(args.video))
-    if not video_path.is_file() or video_path.stat().st_size <= 0:
-        print(f"[ERROR] Rendered video not found or empty: {video_path}", file=sys.stderr)
-        return 1
+    if not (args.instagram_only and existing_container):
+        if not video_path.is_file() or video_path.stat().st_size <= 0:
+            print(f"[ERROR] Rendered video not found or empty: {video_path}", file=sys.stderr)
+            return 1
 
     plan = load_json(Path(args.plan)) if Path(args.plan).is_file() else {}
-    size_mb = video_path.stat().st_size / (1024 * 1024)
+    size_mb = (video_path.stat().st_size / (1024 * 1024)) if video_path.is_file() else 0.0
     state_path = Path(args.state)
     state = load_json(state_path)
     day_num = int(plan.get("day") or state.get("day") or 1)
@@ -526,8 +580,15 @@ def main(argv: list[str] | None = None) -> int:
     published = state.setdefault("published_videos", [])
 
     if args.instagram_only:
-        print(f"[BACKFILL] Uploading Day {day_num} to Instagram ONLY (preserving existing YouTube ID)...")
-        instagram_id = upload_instagram_reel(video_path=video_path, caption=ig_caption)
+        if existing_container:
+            if not _SAFE_IG_ID.match(existing_container):
+                print("[ERROR] Invalid --container-id format.", file=sys.stderr)
+                return 1
+            print(f"[BACKFILL] Publishing already-staged Instagram container {existing_container} for Day {day_num}...")
+            instagram_id, _ = publish_instagram_container(existing_container, settle_seconds=0.0)
+        else:
+            print(f"[BACKFILL] Uploading Day {day_num} to Instagram ONLY (preserving existing YouTube ID)...")
+            instagram_id = upload_instagram_reel(video_path=video_path, caption=ig_caption)
         if not instagram_id:
             msg = f"⚠️ Comment Civilization Day {day_num} Instagram backfill FAILED. Check GitHub Actions logs."
             send_telegram_text(msg)
