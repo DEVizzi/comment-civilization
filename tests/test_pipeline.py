@@ -1431,17 +1431,15 @@ class TestCommentCivilization(unittest.TestCase):
         )
         self.assertEqual(state["agent_memory"]["repeat_denials"]["maya"]["count"], 1)
 
-        # 4. Mascot sprite pack loads Cave Era (and falls back gracefully for future eras).
-        pack0 = render_video.load_mascot_pack(0)
-        self.assertIsNotNone(pack0)
-        self.assertEqual(pack0["era_key"], "era_0_cave")
-        for m in ("idle", "talking", "smug", "shocked"):
-            self.assertIn(m, pack0["active"])
-            self.assertIn(m, pack0["rest"])
-            self.assertEqual(pack0["active"][m].mode, "RGBA")
-        pack9 = render_video.load_mascot_pack(9)
-        self.assertIsNotNone(pack9)
-        self.assertEqual(pack9["era_key"], "era_0_cave")
+        # 4. Mascot sprite packs load dedicated 4-pose RGBA portraits for all 10 eras (0..9).
+        for idx_era, expected_key in enumerate(render_video.MASCOT_ERA_DIRS):
+            pack = render_video.load_mascot_pack(idx_era)
+            self.assertIsNotNone(pack, f"Missing mascot pack for {expected_key}")
+            self.assertEqual(pack["era_key"], expected_key)
+            for m in ("idle", "talking", "smug", "shocked"):
+                self.assertIn(m, pack["active"])
+                self.assertIn(m, pack["rest"])
+                self.assertEqual(pack["active"][m].mode, "RGBA")
 
         # 5. Mascot state resolver flips moods accurately against word boundaries and mood cues.
         we = [{"text": "Hello", "start": 0.5, "end": 0.7}, {"text": "world", "start": 5.0, "end": 5.2}]
