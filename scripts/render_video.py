@@ -1577,6 +1577,423 @@ def _make_tree_sprite(
     return hi.resize((tw, th), Image.Resampling.LANCZOS)
 
 
+def _draw_custom_resource(
+    draw: Any,
+    cx: float,
+    cy: float,
+    kind: str,
+    pal: dict[str, Any],
+    is_frosted: bool = False,
+) -> None:
+    """Draws a crisp procedural 2.5D viewer-requested map resource centered at base `(cx, cy)`."""
+    k = str(kind or "berry_grove").strip().lower()
+    ink = (34, 28, 24)
+    # Soft grounded ambient shadow + landscaped oval turf pad.
+    draw.ellipse((cx - 56, cy - 22, cx + 60, cy + 24), fill=(12, 18, 12, 62))
+    pad_col = (214, 232, 244, 210) if is_frosted else (112, 156, 78, 185)
+    pad_rim = (156, 188, 208, 195) if is_frosted else (74, 112, 52, 185)
+    if k in ("holo_kiosk", "drone_pad", "comm_dish", "bio_dome"):
+        pad_col = (54, 68, 86, 225)
+        pad_rim = (72, 214, 246, 210)
+    elif k in ("helipad", "stadium", "train_depot"):
+        pad_col = (102, 108, 116, 225)
+        pad_rim = (64, 68, 74, 220)
+    elif k in ("stone_quarry", "ore_mine"):
+        pad_col = (146, 134, 112, 220)
+        pad_rim = (96, 86, 70, 210)
+    draw.ellipse((cx - 52, cy - 22, cx + 52, cy + 18), fill=pad_col, outline=pad_rim, width=2)
+
+    if k == "berry_grove":
+        for bx, by, br, bc in (
+            (-26, -4, 16, (48, 118, 48)),
+            (22, -5, 16, (44, 110, 44)),
+            (-10, -14, 18, (60, 138, 56)),
+            (12, -12, 17, (54, 128, 52)),
+            (0, -4, 16, (68, 148, 60)),
+        ):
+            draw.ellipse((cx + bx - br, cy + by - br, cx + bx + br, cy + by + br * 0.72), fill=bc, outline=(28, 66, 28), width=2)
+        for rx, ry, col in (
+            (-28, -8, (224, 42, 68)), (-18, -2, (112, 66, 212)), (-12, -18, (238, 58, 82)),
+            (-4, -10, (226, 40, 64)), (8, -16, (98, 58, 206)), (18, -10, (238, 56, 78)),
+            (26, -3, (220, 44, 66)), (4, -3, (116, 70, 218)), (-20, -11, (248, 86, 104)),
+        ):
+            draw.ellipse((cx + rx - 3.2, cy + ry - 3.2, cx + rx + 3.2, cy + ry + 3.2), fill=col)
+        draw.rounded_rectangle((cx + 28, cy - 1, cx + 44, cy + 11), radius=3, fill=(176, 122, 64), outline=ink, width=1)
+
+    elif k == "campfire_ring":
+        for i in range(4):
+            ang = math.radians(35 + i * 90)
+            lx, ly = cx + 30 * math.cos(ang), cy - 2 + 12 * math.sin(ang)
+            draw.rounded_rectangle((lx - 10, ly - 4, lx + 10, ly + 4), radius=3, fill=(138, 88, 46), outline=ink, width=1)
+        for i in range(10):
+            ang = math.radians(i * 36)
+            sx, sy = cx + 16 * math.cos(ang), cy - 2 + 8 * math.sin(ang)
+            draw.ellipse((sx - 4.8, sy - 3.6, sx + 4.8, sy + 3.6), fill=(146, 144, 138), outline=(72, 70, 66), width=1)
+        draw.ellipse((cx - 12, cy - 8, cx + 12, cy + 4), fill=(255, 168, 44, 110))
+        draw.line((cx - 10, cy + 1, cx + 10, cy - 7), fill=(96, 56, 28), width=4)
+        draw.line((cx - 10, cy - 7, cx + 10, cy + 1), fill=(116, 68, 34), width=4)
+        draw.polygon([(cx, cy - 34), (cx - 12, cy - 6), (cx, cy + 1), (cx + 12, cy - 6)], fill=(246, 98, 28))
+        draw.polygon([(cx, cy - 26), (cx - 7, cy - 6), (cx, cy - 1), (cx + 7, cy - 6)], fill=(255, 198, 48))
+        draw.polygon([(cx, cy - 17), (cx - 3.5, cy - 6), (cx + 3.5, cy - 6)], fill=(255, 248, 196))
+
+    elif k == "stone_circle":
+        for i in range(6):
+            ang = math.radians(180 + i * 36)
+            sx, sy = cx + 32 * math.cos(ang), cy - 3 + 12 * math.sin(ang)
+            h = 28 + (i % 2) * 8
+            draw.rounded_rectangle((sx - 7, sy - h, sx + 7, sy + 2), radius=3, fill=(154, 158, 152), outline=(66, 70, 66), width=2)
+            draw.rectangle((sx - 5, sy - h + 3, sx - 1, sy - 4), fill=(192, 196, 188, 140))
+        # Iconic center trilithon arch.
+        draw.rounded_rectangle((cx - 16, cy - 42, cx - 6, cy + 2), radius=2, fill=(140, 146, 140), outline=(58, 62, 58), width=2)
+        draw.rounded_rectangle((cx + 6, cy - 42, cx + 16, cy + 2), radius=2, fill=(140, 146, 140), outline=(58, 62, 58), width=2)
+        draw.rounded_rectangle((cx - 21, cy - 52, cx + 21, cy - 39), radius=3, fill=(166, 170, 162), outline=(58, 62, 58), width=2)
+
+    elif k == "hunting_camp":
+        for tx, ty, sc, col in ((-18, 2, 1.0, (226, 194, 142)), (18, 0, 0.86, (206, 166, 114))):
+            draw.line((cx + tx - 5 * sc, ty + cy - 48 * sc, cx + tx + 20 * sc, ty + cy + 2), fill=(104, 64, 34), width=2)
+            draw.line((cx + tx + 5 * sc, ty + cy - 48 * sc, cx + tx - 20 * sc, ty + cy + 2), fill=(104, 64, 34), width=2)
+            draw.polygon([(cx + tx, cy + ty - 42 * sc), (cx + tx - 22 * sc, cy + ty + 2), (cx + tx + 22 * sc, cy + ty + 2)], fill=col, outline=ink, width=2)
+            draw.polygon([(cx + tx, cy + ty - 18 * sc), (cx + tx - 7 * sc, cy + ty + 2), (cx + tx + 7 * sc, cy + ty + 2)], fill=(54, 34, 22))
+            draw.line((cx + tx - 14 * sc, cy + ty - 14 * sc, cx + tx + 14 * sc, cy + ty - 14 * sc), fill=(176, 68, 42), width=2)
+        draw.ellipse((cx - 4, cy + 4, cx + 4, cy + 10), fill=(255, 168, 44))
+
+    elif k == "fishing_pier":
+        draw.ellipse((cx - 50, cy - 12, cx + 50, cy + 18), fill=(52, 142, 188, 225), outline=(34, 102, 142), width=2)
+        draw.arc((cx - 34, cy - 2, cx - 6, cy + 12), 190, 350, fill=(196, 238, 255, 190), width=2)
+        for px in range(-28, 30, 8):
+            draw.rectangle((cx + px, cy - 22, cx + px + 6, cy + 6), fill=(166, 116, 66), outline=(88, 56, 28), width=1)
+        for bx in (-26, 24):
+            draw.rectangle((cx + bx - 3, cy - 30, cx + bx + 3, cy + 8), fill=(118, 76, 40), outline=ink, width=1)
+        draw.line((cx + 24, cy - 26, cx + 46, cy - 44), fill=(104, 68, 34), width=2)
+        draw.line((cx + 46, cy - 44, cx + 44, cy + 4), fill=(230, 244, 252, 200), width=1)
+        draw.rectangle((cx - 18, cy - 26, cx - 6, cy - 14), fill=(188, 136, 72), outline=ink, width=1)
+
+    elif k == "pond":
+        w_fill = (168, 218, 238, 235) if is_frosted else (48, 152, 196, 238)
+        w_hi = (228, 248, 255, 185) if is_frosted else (106, 206, 236, 195)
+        draw.ellipse((cx - 46, cy - 18, cx + 46, cy + 15), fill=w_fill, outline=(36, 104, 138), width=2)
+        draw.ellipse((cx - 30, cy - 12, cx + 14, cy + 4), fill=w_hi)
+        for sx, sy, sr in ((-42, -4, 6), (-36, 8, 5), (38, -8, 6), (42, 4, 5), (14, -17, 5), (-18, -16, 5)):
+            draw.ellipse((cx + sx - sr, cy + sy - sr * 0.65, cx + sx + sr, cy + sy + sr * 0.65), fill=(142, 144, 136), outline=(74, 76, 70), width=1)
+        for lx, ly in ((-20, 2), (16, 4), (4, -8)):
+            draw.pieslice((cx + lx - 7, cy + ly - 4.5, cx + lx + 7, cy + ly + 4.5), 25, 335, fill=(58, 154, 76), outline=(28, 86, 42))
+        draw.ellipse((cx - 22, cy, cx - 17, cy + 3.5), fill=(255, 192, 216))
+        # Cute tiny white duck!
+        draw.ellipse((cx + 2, cy - 3, cx + 11, cy + 3), fill=(252, 252, 248), outline=ink, width=1)
+        draw.ellipse((cx + 8, cy - 7, cx + 13, cy - 2), fill=(252, 252, 248), outline=ink, width=1)
+        draw.polygon([(cx + 12.5, cy - 5), (cx + 16, cy - 4), (cx + 12.5, cy - 3)], fill=(246, 168, 36))
+
+    elif k == "timber_camp":
+        for row, count in ((0, 5), (1, 4), (2, 3), (3, 2)):
+            for i in range(count):
+                lx = cx - 24 + (i + row * 0.5) * 9.5
+                ly = cy + 2 - row * 7.5
+                draw.rounded_rectangle((lx - 10, ly - 4.5, lx + 8, ly + 4.5), radius=3, fill=(138, 86, 44), outline=ink, width=1)
+                draw.ellipse((lx + 3, ly - 4, lx + 9.5, ly + 4), fill=(224, 188, 134), outline=(92, 58, 28), width=1)
+        # Chopping stump & axe.
+        draw.rounded_rectangle((cx + 22, cy - 8, cx + 38, cy + 6), radius=3, fill=(128, 80, 40), outline=ink, width=1)
+        draw.ellipse((cx + 22, cy - 11, cx + 38, cy - 4), fill=(226, 192, 140), outline=ink, width=1)
+        draw.line((cx + 30, cy - 8, cx + 40, cy - 24), fill=(154, 102, 52), width=3)
+        draw.polygon([(cx + 25, cy - 13), (cx + 33, cy - 8), (cx + 31, cy - 17)], fill=(184, 194, 206), outline=ink, width=1)
+
+    elif k in ("herb_garden", "flower_park"):
+        beds = ((-28, -14, -4, -1), (4, -14, 28, -1), (-28, 2, -4, 13), (4, 2, 28, 13))
+        colors = (
+            ((112, 188, 104), (168, 128, 224), (242, 228, 136), (92, 174, 136))
+            if k == "herb_garden"
+            else ((244, 78, 98), (255, 206, 54), (196, 108, 246), (255, 136, 178))
+        )
+        draw.rectangle((cx - 4, cy - 16, cx + 4, cy + 15), fill=(214, 204, 182))
+        draw.rectangle((cx - 32, cy - 2, cx + 32, cy + 3), fill=(214, 204, 182))
+        for (x0, y0, x1, y1), fcol in zip(beds, colors):
+            draw.rounded_rectangle((cx + x0, cy + y0, cx + x1, cy + y1), radius=3, fill=(92, 66, 44), outline=ink, width=1)
+            draw.rounded_rectangle((cx + x0 + 2, cy + y0 + 2, cx + x1 - 2, cy + y1 - 2), radius=2, fill=(58, 128, 56))
+            for fx in range(x0 + 6, x1 - 3, 6):
+                for fy in (y0 + 5, y1 - 4):
+                    draw.ellipse((cx + fx - 2.6, cy + fy - 2.6, cx + fx + 2.6, cy + fy + 2.6), fill=fcol)
+        if k == "flower_park":
+            draw.ellipse((cx - 7, cy - 5, cx + 7, cy + 5), fill=(98, 198, 232), outline=(218, 214, 206), width=2)
+
+    elif k == "sheep_pasture":
+        # Split-rail wooden paddock fence.
+        draw.rounded_rectangle((cx - 44, cy - 18, cx + 44, cy + 12), radius=6, fill=(116, 174, 72), outline=(138, 92, 48), width=3)
+        for px in (-44, -22, 0, 22, 44):
+            draw.rectangle((cx + px - 2, cy - 24, cx + px + 2, cy - 14), fill=(118, 76, 38))
+            draw.rectangle((cx + px - 2, cy + 6, cx + px + 2, cy + 16), fill=(118, 76, 38))
+        for sx, sy in ((-22, -6), (4, -10), (22, -2), (-6, 3)):
+            draw.ellipse((cx + sx - 8, cy + sy - 5, cx + sx + 8, cy + sy + 4), fill=(250, 248, 240), outline=(126, 122, 112), width=1)
+            draw.ellipse((cx + sx + 5, cy + sy - 4, cx + sx + 11, cy + sy + 1), fill=(52, 48, 44))
+
+    elif k == "stone_well":
+        draw.ellipse((cx - 18, cy - 10, cx + 18, cy + 8), fill=(154, 152, 146), outline=ink, width=2)
+        draw.rectangle((cx - 18, cy - 16, cx + 18, cy - 1), fill=(164, 162, 156), outline=ink, width=2)
+        draw.ellipse((cx - 15, cy - 22, cx + 15, cy - 10), fill=(56, 154, 206), outline=(124, 122, 118), width=3)
+        draw.line((cx - 14, cy - 16, cx - 14, cy - 42), fill=(116, 74, 38), width=4)
+        draw.line((cx + 14, cy - 16, cx + 14, cy - 42), fill=(116, 74, 38), width=4)
+        draw.line((cx - 14, cy - 34, cx + 14, cy - 34), fill=(92, 58, 28), width=2)
+        draw.line((cx, cy - 34, cx, cy - 20), fill=(182, 156, 108), width=1)
+        draw.polygon([(cx, cy - 58), (cx - 26, cy - 38), (cx + 26, cy - 38)], fill=(178, 76, 48), outline=ink, width=2)
+
+    elif k in ("wheat_field", "vineyard"):
+        base_f = (224, 182, 64) if k == "wheat_field" else (88, 142, 62)
+        stripe = (196, 144, 38) if k == "wheat_field" else (62, 106, 44)
+        draw.polygon([(cx - 46, cy - 2), (cx, cy - 22), (cx + 46, cy - 2), (cx, cy + 16)], fill=base_f, outline=(126, 92, 36), width=2)
+        for i in range(-3, 4):
+            off = i * 9
+            draw.line((cx - 22 + off, cy - 11 + off * 0.42, cx + 22 + off, cy + 7 + off * 0.42), fill=stripe, width=3)
+            if k == "vineyard":
+                draw.ellipse((cx + off - 3, cy - 3 + off * 0.42, cx + off + 3, cy + 3 + off * 0.42), fill=(112, 46, 156))
+        if k == "wheat_field":
+            # Cute scarecrow!
+            draw.line((cx, cy - 6, cx, cy - 28), fill=(116, 74, 36), width=3)
+            draw.line((cx - 10, cy - 20, cx + 10, cy - 20), fill=(116, 74, 36), width=3)
+            draw.ellipse((cx - 4.5, cy - 33, cx + 4.5, cy - 24), fill=(242, 206, 128), outline=ink, width=1)
+            draw.polygon([(cx, cy - 41), (cx - 8, cy - 32), (cx + 8, cy - 32)], fill=(182, 114, 42))
+
+    elif k in ("stone_quarry", "ore_mine"):
+        draw.polygon([(cx - 44, cy + 2), (cx - 26, cy - 42), (cx + 4, cy - 52), (cx + 34, cy - 34), (cx + 46, cy + 4)], fill=(138, 132, 124), outline=(66, 62, 58), width=2)
+        draw.polygon([(cx - 18, cy - 38), (cx + 4, cy - 50), (cx + 22, cy - 32), (cx + 2, cy - 24)], fill=(176, 170, 162))
+        if k == "ore_mine":
+            draw.rounded_rectangle((cx - 16, cy - 26, cx + 16, cy + 4), radius=8, fill=(28, 24, 22), outline=(128, 82, 42), width=4)
+            draw.line((cx - 7, cy + 4, cx - 10, cy + 16), fill=(88, 92, 98), width=2)
+            draw.line((cx + 7, cy + 4, cx + 10, cy + 16), fill=(88, 92, 98), width=2)
+            # Overflowing golden ore minecart!
+            draw.rounded_rectangle((cx - 11, cy - 2, cx + 11, cy + 10), radius=2, fill=(104, 72, 42), outline=ink, width=1)
+            for gx, gy in ((-5, -3), (0, -5), (5, -3), (2, -2)):
+                draw.ellipse((cx + gx - 3, cy + gy - 2.5, cx + gx + 3, cy + gy + 2.5), fill=(252, 210, 56))
+        else:
+            for bx, by in ((-22, -6), (-6, -4), (10, -2), (-14, -14), (2, -12)):
+                _draw_iso_box(draw, cx + bx, cy + by + 8, 9, 5, 9, (226, 222, 212), (194, 188, 176), (244, 242, 236))
+            draw.line((cx + 28, cy + 2, cx + 28, cy - 38), fill=(136, 88, 44), width=3)
+            draw.line((cx + 28, cy - 36, cx + 6, cy - 42), fill=(136, 88, 44), width=3)
+
+    elif k in ("orchard", "cherry_grove"):
+        leaf_hi = (255, 178, 206) if k == "cherry_grove" else (84, 166, 62)
+        leaf_mid = (244, 134, 174) if k == "cherry_grove" else (58, 138, 48)
+        leaf_out = (168, 72, 108) if k == "cherry_grove" else (32, 82, 28)
+        for tx, ty, sc in ((-24, -4, 0.92), (24, -5, 0.90), (0, -14, 1.08), (-10, 4, 0.85)):
+            draw.rectangle((cx + tx - 3 * sc, cy + ty - 18 * sc, cx + tx + 3 * sc, cy + ty + 2), fill=(116, 74, 42))
+            draw.ellipse((cx + tx - 17 * sc, cy + ty - 38 * sc, cx + tx + 17 * sc, cy + ty - 10 * sc), fill=leaf_mid, outline=leaf_out, width=2)
+            draw.ellipse((cx + tx - 12 * sc, cy + ty - 36 * sc, cx + tx + 8 * sc, cy + ty - 19 * sc), fill=leaf_hi)
+            if k == "orchard":
+                for ax, ay in ((-7, -24), (5, -28), (1, -18)):
+                    draw.ellipse((cx + tx + ax * sc - 2.6, cy + ty + ay * sc - 2.6, cx + tx + ax * sc + 2.6, cy + ty + ay * sc + 2.6), fill=(234, 48, 44))
+        if k == "cherry_grove":
+            for px, py in ((-32, 6), (-14, 11), (8, 8), (28, 7), (16, 13), (-2, 13)):
+                draw.ellipse((cx + px - 2.5, cy + py - 1.5, cx + px + 2.5, cy + py + 1.5), fill=(255, 198, 220))
+
+    elif k in ("market_stall", "bakery"):
+        if k == "market_stall":
+            for sx, stripe_c in ((-19, (206, 48, 52)), (19, (38, 136, 148))):
+                draw.rectangle((cx + sx - 15, cy - 12, cx + sx + 15, cy + 4), fill=(158, 104, 54), outline=ink, width=2)
+                draw.line((cx + sx - 14, cy - 12, cx + sx - 14, cy - 30), fill=(108, 68, 34), width=3)
+                draw.line((cx + sx + 14, cy - 12, cx + sx + 14, cy - 30), fill=(108, 68, 34), width=3)
+                for i in range(4):
+                    col_s = stripe_c if i % 2 == 0 else (252, 244, 224)
+                    x0 = cx + sx - 18 + i * 9
+                    draw.polygon([(x0, cy - 32), (x0 + 9, cy - 32), (x0 + 10, cy - 22), (x0 - 1, cy - 22)], fill=col_s, outline=ink, width=1)
+                for gx, gc in ((-8, (246, 188, 42)), (0, (226, 62, 54)), (8, (108, 186, 64))):
+                    draw.ellipse((cx + sx + gx - 3, cy - 15, cx + sx + gx + 3, cy - 10), fill=gc)
+        else:
+            _draw_iso_box(draw, cx, cy + 6, 30, 16, 30, (242, 224, 188), (214, 190, 152), (186, 86, 52))
+            draw.polygon([(cx, cy - 54), (cx - 35, cy - 24), (cx + 35, cy - 24)], fill=(194, 82, 48), outline=ink, width=2)
+            draw.rectangle((cx + 12, cy - 52, cx + 21, cy - 32), fill=(154, 96, 78), outline=ink, width=1)
+            draw.ellipse((cx + 12, cy - 64, cx + 26, cy - 53), fill=(246, 244, 240, 180))
+            _draw_lit_window(draw, cx - 18, cy - 16, cx - 4, cy - 2, (255, 206, 98))
+            draw.rounded_rectangle((cx + 4, cy - 18, cx + 18, cy - 10), radius=2, fill=(214, 56, 52))
+
+    elif k == "watchtower":
+        draw.rectangle((cx - 12, cy - 58, cx + 12, cy + 4), fill=(156, 106, 58), outline=ink, width=2)
+        draw.line((cx - 12, cy - 42, cx + 12, cy - 20), fill=(98, 62, 30), width=2)
+        draw.line((cx + 12, cy - 42, cx - 12, cy - 20), fill=(98, 62, 30), width=2)
+        draw.rounded_rectangle((cx - 20, cy - 68, cx + 20, cy - 54), radius=2, fill=(134, 88, 46), outline=ink, width=2)
+        draw.polygon([(cx, cy - 88), (cx - 24, cy - 68), (cx + 24, cy - 68)], fill=(166, 62, 44), outline=ink, width=2)
+        draw.line((cx, cy - 88, cx, cy - 102), fill=ink, width=2)
+        draw.polygon([(cx, cy - 102), (cx + 16, cy - 97), (cx, cy - 92)], fill=(238, 192, 48))
+
+    elif k == "wooden_bridge":
+        draw.ellipse((cx - 48, cy - 12, cx + 48, cy + 16), fill=(52, 148, 194, 225), outline=(34, 102, 142), width=2)
+        draw.polygon([(cx - 38, cy + 4), (cx - 16, cy - 18), (cx + 16, cy - 18), (cx + 38, cy + 4), (cx + 32, cy + 10), (cx + 14, cy - 6), (cx - 14, cy - 6), (cx - 32, cy + 10)], fill=(168, 114, 62), outline=ink, width=2)
+        draw.arc((cx - 36, cy - 28, cx + 36, cy + 12), 195, 345, fill=(118, 76, 38), width=4)
+
+    elif k == "lighthouse":
+        draw.ellipse((cx - 26, cy - 10, cx + 26, cy + 10), fill=(136, 134, 128), outline=ink, width=2)
+        # Warm glowing lighthouse beam cones.
+        draw.polygon([(cx + 8, cy - 72), (cx + 62, cy - 86), (cx + 62, cy - 56)], fill=(255, 240, 148, 95))
+        draw.polygon([(cx - 8, cy - 72), (cx - 62, cy - 86), (cx - 62, cy - 56)], fill=(255, 240, 148, 72))
+        bands = (
+            (0, 16, (214, 48, 48)),
+            (16, 32, (248, 246, 238)),
+            (32, 48, (214, 48, 48)),
+            (48, 62, (248, 246, 238)),
+        )
+        for y0, y1, col in bands:
+            w0 = 17 - y0 * 0.11
+            w1 = 17 - y1 * 0.11
+            draw.polygon([(cx - w0, cy - y0), (cx + w0, cy - y0), (cx + w1, cy - y1), (cx - w1, cy - y1)], fill=col, outline=ink, width=1)
+        draw.rectangle((cx - 13, cy - 66, cx + 13, cy - 61), fill=(52, 56, 62), outline=ink, width=1)
+        draw.rectangle((cx - 9, cy - 78, cx + 9, cy - 66), fill=(255, 244, 152), outline=ink, width=2)
+        draw.pieslice((cx - 12, cy - 90, cx + 12, cy - 72), 180, 360, fill=(198, 42, 42), outline=ink, width=2)
+
+    elif k == "fountain":
+        draw.ellipse((cx - 34, cy - 14, cx + 34, cy + 12), fill=(228, 224, 214), outline=(104, 100, 92), width=2)
+        draw.ellipse((cx - 27, cy - 10, cx + 27, cy + 7), fill=(62, 182, 224))
+        draw.rectangle((cx - 6, cy - 30, cx + 6, cy - 2), fill=(214, 210, 200), outline=(104, 100, 92), width=1)
+        draw.ellipse((cx - 16, cy - 34, cx + 16, cy - 22), fill=(238, 234, 224), outline=(104, 100, 92), width=2)
+        draw.ellipse((cx - 11, cy - 32, cx + 11, cy - 25), fill=(96, 206, 238))
+        draw.arc((cx - 20, cy - 48, cx, cy - 6), 190, 340, fill=(216, 246, 255, 220), width=2)
+        draw.arc((cx, cy - 48, cx + 20, cy - 6), 200, 350, fill=(216, 246, 255, 220), width=2)
+        draw.line((cx, cy - 30, cx, cy - 48), fill=(232, 250, 255), width=3)
+
+    elif k == "golden_statue":
+        _draw_iso_box(draw, cx, cy + 8, 22, 11, 18, (232, 226, 212), (196, 190, 176), (246, 242, 232))
+        draw.rounded_rectangle((cx - 9, cy - 46, cx + 9, cy - 18), radius=4, fill=(246, 198, 48), outline=(126, 86, 18), width=2)
+        draw.ellipse((cx - 8, cy - 60, cx + 8, cy - 44), fill=(255, 218, 78), outline=(126, 86, 18), width=2)
+        draw.polygon([(cx - 6, cy - 60), (cx - 4, cy - 67), (cx, cy - 62), (cx + 4, cy - 67), (cx + 6, cy - 60)], fill=(255, 236, 128), outline=(126, 86, 18), width=1)
+
+    elif k == "library":
+        _draw_iso_box(draw, cx, cy + 8, 34, 17, 28, (238, 230, 212), (208, 198, 178), (196, 186, 166))
+        for px in (-22, -11, 0, 11, 22):
+            draw.rectangle((cx + px - 2.5, cy - 28, cx + px + 2.5, cy + 2), fill=(248, 244, 234), outline=(112, 104, 92), width=1)
+        draw.polygon([(cx, cy - 52), (cx - 38, cy - 28), (cx + 38, cy - 28)], fill=(216, 176, 88), outline=ink, width=2)
+        draw.ellipse((cx - 5, cy - 41, cx + 5, cy - 33), fill=(255, 244, 186))
+
+    elif k == "windmill":
+        draw.polygon([(cx - 18, cy + 4), (cx - 11, cy - 50), (cx + 11, cy - 50), (cx + 18, cy + 4)], fill=(236, 224, 198), outline=ink, width=2)
+        draw.pieslice((cx - 13, cy - 62, cx + 13, cy - 42), 180, 360, fill=(142, 82, 46), outline=ink, width=2)
+        hx, hy = cx, cy - 46
+        for ang_d in (35, 125, 215, 305):
+            ang = math.radians(ang_d)
+            ex, ey = hx + 34 * math.cos(ang), hy + 34 * math.sin(ang)
+            px, py = -math.sin(ang) * 7, math.cos(ang) * 7
+            draw.polygon([(hx, hy), (ex, ey), (ex + px, ey + py), (hx + px * 0.35, hy + py * 0.35)], fill=(246, 236, 206), outline=(118, 78, 38), width=2)
+        draw.ellipse((hx - 4, hy - 4, hx + 4, hy + 4), fill=(96, 58, 28))
+
+    elif k == "blacksmith":
+        _draw_iso_box(draw, cx, cy + 6, 30, 15, 28, (118, 114, 110), (92, 88, 86), (74, 70, 68))
+        draw.polygon([(cx, cy - 50), (cx - 34, cy - 24), (cx + 34, cy - 24)], fill=(86, 62, 54), outline=ink, width=2)
+        draw.ellipse((cx - 16, cy - 12, cx - 2, cy + 2), fill=(255, 124, 28))
+        draw.ellipse((cx - 13, cy - 9, cx - 5, cy - 1), fill=(255, 226, 92))
+        draw.rectangle((cx + 12, cy - 6, cx + 26, cy + 4), fill=(62, 66, 74), outline=ink, width=1)
+        draw.polygon([(cx + 8, cy - 6), (cx + 30, cy - 6), (cx + 24, cy - 12), (cx + 12, cy - 12)], fill=(78, 84, 94), outline=ink, width=1)
+
+    elif k == "lantern_garden":
+        draw.arc((cx - 46, cy - 8, cx + 46, cy + 16), 185, 355, fill=(192, 184, 166), width=8)
+        for lx, ly in ((-34, 0), (-17, -6), (0, -8), (17, -6), (34, 0)):
+            draw.line((cx + lx, cy + ly, cx + lx, cy + ly - 26), fill=(66, 54, 46), width=3)
+            draw.ellipse((cx + lx - 10, cy + ly - 35, cx + lx + 10, cy + ly - 15), fill=(255, 204, 74, 88))
+            draw.ellipse((cx + lx - 5, cy + ly - 30, cx + lx + 5, cy + ly - 20), fill=(255, 224, 108), outline=(188, 92, 26), width=1)
+
+    elif k == "observatory":
+        draw.rectangle((cx - 24, cy - 30, cx + 24, cy + 4), fill=(232, 224, 204), outline=ink, width=2)
+        draw.pieslice((cx - 26, cy - 62, cx + 26, cy - 12), 180, 360, fill=(228, 178, 62), outline=(92, 62, 22), width=2)
+        draw.line((cx + 8, cy - 48, cx + 34, cy - 68), fill=(186, 134, 42), width=7)
+        draw.ellipse((cx + 30, cy - 72, cx + 38, cy - 64), fill=(142, 218, 248), outline=ink, width=1)
+
+    elif k == "clocktower":
+        draw.rectangle((cx - 14, cy - 68, cx + 14, cy + 4), fill=(214, 200, 174), outline=ink, width=2)
+        draw.polygon([(cx, cy - 98), (cx - 18, cy - 68), (cx + 18, cy - 68)], fill=(78, 92, 114), outline=ink, width=2)
+        draw.ellipse((cx - 10, cy - 58, cx + 10, cy - 38), fill=(255, 250, 232), outline=(146, 108, 32), width=2)
+        draw.line((cx, cy - 48, cx, cy - 55), fill=ink, width=2)
+        draw.line((cx, cy - 48, cx + 6, cy - 46), fill=ink, width=2)
+
+    elif k == "train_depot":
+        draw.line((cx - 48, cy + 8, cx + 48, cy + 8), fill=(72, 76, 82), width=3)
+        draw.line((cx - 48, cy + 13, cx + 48, cy + 13), fill=(72, 76, 82), width=3)
+        _draw_iso_box(draw, cx, cy - 4, 34, 12, 24, (176, 78, 62), (144, 62, 48), (94, 102, 112))
+        # Cute miniature steam locomotive!
+        draw.rounded_rectangle((cx - 28, cy - 2, cx + 22, cy + 11), radius=3, fill=(44, 116, 78), outline=ink, width=2)
+        draw.rectangle((cx + 4, cy - 11, cx + 22, cy + 2), fill=(186, 54, 48), outline=ink, width=1)
+        draw.rectangle((cx - 22, cy - 12, cx - 16, cy - 1), fill=(48, 52, 58))
+        draw.ellipse((cx - 26, cy - 22, cx - 12, cy - 12), fill=(242, 246, 250, 195))
+
+    elif k == "greenhouse":
+        draw.rounded_rectangle((cx - 34, cy - 24, cx + 34, cy + 4), radius=6, fill=(142, 224, 234, 185), outline=(66, 112, 118), width=2)
+        draw.pieslice((cx - 34, cy - 48, cx + 34, cy - 4), 180, 360, fill=(176, 238, 246, 185), outline=(66, 112, 118), width=2)
+        for gx in (-18, 0, 18):
+            draw.ellipse((cx + gx - 9, cy - 22, cx + gx + 9, cy - 2), fill=(58, 154, 66, 215))
+            draw.line((cx + gx, cy - 44, cx + gx, cy + 4), fill=(226, 248, 252, 180), width=1)
+
+    elif k == "helipad":
+        draw.ellipse((cx - 36, cy - 16, cx + 36, cy + 12), fill=(66, 72, 82), outline=(248, 206, 56), width=3)
+        draw.line((cx - 10, cy - 9, cx - 10, cy + 5), fill=(248, 248, 246), width=4)
+        draw.line((cx + 10, cy - 9, cx + 10, cy + 5), fill=(248, 248, 246), width=4)
+        draw.line((cx - 10, cy - 2, cx + 10, cy - 2), fill=(248, 248, 246), width=4)
+        for bx, by in ((-38, -2), (38, -2), (0, -18), (0, 14)):
+            draw.ellipse((cx + bx - 3, cy + by - 3, cx + bx + 3, cy + by + 3), fill=(255, 196, 48))
+
+    elif k == "stadium":
+        draw.ellipse((cx - 48, cy - 28, cx + 48, cy + 12), fill=(218, 222, 228), outline=(72, 78, 88), width=2)
+        draw.ellipse((cx - 34, cy - 18, cx + 34, cy + 4), fill=(58, 168, 72), outline=(246, 248, 246), width=2)
+        draw.line((cx, cy - 18, cx, cy + 4), fill=(246, 248, 246), width=1)
+        draw.ellipse((cx - 6, cy - 11, cx + 6, cy - 3), outline=(246, 248, 246), width=1)
+        for fx, fy in ((-36, -20), (36, -20), (-36, 4), (36, 4)):
+            draw.line((cx + fx, cy + fy, cx + fx, cy + fy - 24), fill=(112, 118, 128), width=2)
+            draw.ellipse((cx + fx - 4, cy + fy - 27, cx + fx + 4, cy + fy - 21), fill=(255, 250, 210))
+
+    elif k == "holo_kiosk":
+        _draw_iso_box(draw, cx, cy + 4, 24, 12, 16, (38, 48, 66), (26, 34, 48), (62, 224, 252))
+        draw.polygon([(cx, cy - 64), (cx - 20, cy - 28), (cx, cy - 16), (cx + 20, cy - 28)], fill=(68, 232, 255, 138), outline=(232, 116, 255), width=2)
+        draw.polygon([(cx, cy - 52), (cx - 10, cy - 30), (cx + 10, cy - 30)], fill=(255, 255, 255, 145))
+
+    elif k == "drone_pad":
+        draw.ellipse((cx - 32, cy - 14, cx + 32, cy + 10), fill=(44, 56, 72), outline=(66, 226, 248), width=3)
+        # Hovering quadcopter drone!
+        dy = cy - 34
+        draw.line((cx - 18, dy - 7, cx + 18, dy + 7), fill=(214, 224, 236), width=3)
+        draw.line((cx - 18, dy + 7, cx + 18, dy - 7), fill=(214, 224, 236), width=3)
+        draw.rounded_rectangle((cx - 8, dy - 5, cx + 8, dy + 5), radius=3, fill=(242, 246, 252), outline=ink, width=1)
+        for rx, ry in ((-18, -7), (18, 7), (-18, 7), (18, -7)):
+            draw.ellipse((cx + rx - 7, dy + ry - 3, cx + rx + 7, dy + ry + 3), fill=(96, 236, 255, 175))
+
+    elif k == "solar_array":
+        for sx in (-26, 0, 26):
+            draw.line((cx + sx, cy + 2, cx + sx, cy - 18), fill=(224, 232, 238), width=4)
+            draw.polygon([(cx + sx - 13, cy - 14), (cx + sx - 7, cy - 34), (cx + sx + 14, cy - 30), (cx + sx + 8, cy - 10)], fill=(38, 92, 186), outline=(218, 236, 252), width=2)
+            draw.line((cx + sx - 10, cy - 24, cx + sx + 11, cy - 20), fill=(122, 188, 252), width=1)
+            draw.line((cx + sx, cy - 32, cx + sx - 2, cy - 12), fill=(122, 188, 252), width=1)
+
+    elif k == "wind_turbine":
+        draw.polygon([(cx - 5, cy + 4), (cx - 2.5, cy - 66), (cx + 2.5, cy - 66), (cx + 5, cy + 4)], fill=(244, 248, 252), outline=(108, 124, 138), width=1)
+        hx, hy = cx, cy - 66
+        for ang_d in (-30, 90, 210):
+            ang = math.radians(ang_d)
+            ex, ey = hx + 32 * math.cos(ang), hy + 32 * math.sin(ang)
+            px, py = -math.sin(ang) * 4, math.cos(ang) * 4
+            draw.polygon([(hx, hy), (hx + (ex - hx) * 0.35 + px, hy + (ey - hy) * 0.35 + py), (ex, ey)], fill=(252, 254, 255), outline=(102, 128, 146), width=1)
+        draw.ellipse((hx - 4, hy - 4, hx + 4, hy + 4), fill=(72, 212, 152), outline=ink, width=1)
+
+    elif k == "comm_dish":
+        _draw_iso_box(draw, cx, cy + 6, 18, 9, 20, (186, 198, 212), (146, 158, 174), (218, 228, 238))
+        draw.ellipse((cx - 26, cy - 62, cx + 26, cy - 20), fill=(238, 244, 250), outline=(72, 92, 114), width=2)
+        draw.ellipse((cx - 18, cy - 55, cx + 18, cy - 27), outline=(92, 204, 236), width=2)
+        draw.line((cx, cy - 41, cx + 22, cy - 66), fill=(78, 92, 108), width=3)
+        draw.ellipse((cx + 19, cy - 70, cx + 27, cy - 62), fill=(72, 238, 255))
+
+    else:  # bio_dome & safe default
+        draw.ellipse((cx - 38, cy - 14, cx + 38, cy + 12), fill=(178, 194, 212), outline=(66, 82, 98), width=2)
+        draw.pieslice((cx - 36, cy - 52, cx + 36, cy + 10), 180, 360, fill=(134, 228, 238, 182), outline=(88, 198, 224), width=2)
+        for tx, tr in ((-14, 11), (0, 14), (14, 10)):
+            draw.ellipse((cx + tx - tr, cy - 24 - tr * 0.6, cx + tx + tr, cy - 4), fill=(58, 174, 92, 220))
+        draw.arc((cx - 24, cy - 48, cx + 24, cy + 4), 195, 345, fill=(236, 252, 255, 190), width=2)
+
+    if is_frosted and k not in ("campfire_ring", "holo_kiosk", "pond"):
+        draw.ellipse((cx - 24, cy - 26, cx + 18, cy - 14), fill=(242, 250, 255, 128))
+
+
+def _make_custom_resource_sprite(
+    kind: str,
+    pal: dict[str, Any],
+    is_frosted: bool = False,
+) -> Image.Image:
+    """Renders a 2x supersampled anti-aliased RGBA sprite (140x140, anchor at (70, 108)) for a viewer request."""
+    sw, sh = 140, 140
+    hi = Image.new("RGBA", (sw * 2, sh * 2), (0, 0, 0, 0))
+    sd = _ScaledDraw(ImageDraw.Draw(hi, "RGBA"), 2.0)
+    _draw_custom_resource(sd, 70.0, 108.0, kind, pal, is_frosted=is_frosted)
+    return hi.resize((sw, sh), Image.Resampling.LANCZOS)
+
+
 def _draw_roads_and_plaza(draw: ImageDraw.ImageDraw, pal: dict[str, Any], era: str, raw_era: str = "") -> None:
     re_name = str(raw_era or era).strip()
     c_era = _canonical_era(era)
@@ -3196,6 +3613,10 @@ def bake_world_canvas(
             f_s = k_s / 4.0
             avoid.append((whx + (wtx - whx) * f_s, why + (wty - why) * f_s, w_rad))
 
+    custom_resources = [cr for cr in (state.get("custom_resources") or []) if isinstance(cr, dict) and "x" in cr and "y" in cr]
+    for cr in custom_resources:
+        avoid.append((float(cr["x"]), float(cr["y"]), 96.0))
+
     for d in districts:
         _draw_district(draw, d, pal, c_era)
 
@@ -3300,9 +3721,14 @@ def bake_world_canvas(
         m_draw = m if (rmx == float(m.get("x", rmx)) and rmy == float(m.get("y", rmy))) else {**m, "x": rmx, "y": rmy}
         render_queue.append((rmy, "monument", m_draw))
 
-    # Pre-build 2x supersampled anti-aliased sprite caches for BOTH buildings (3 color variants) & trees!
+    for cr in custom_resources:
+        render_queue.append((float(cr["y"]), "custom_resource", cr))
+
+    # Pre-build 2x supersampled anti-aliased sprite caches for buildings (3 color variants), trees, & viewer requests!
     b_cache: dict[tuple[int, str, int], Image.Image] = {}
     t_cache: dict[tuple[int, bool], Image.Image] = {}
+    cr_cache: dict[tuple[str, bool], Image.Image] = {}
+    cr_badge_font = _load_font(12) if custom_resources else None
     if has_huts:
         for lvl_c in (1, 2, 3, 4):
             for var_c in (0, 1, 2):
@@ -3363,6 +3789,33 @@ def bake_world_canvas(
                 _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, era)
                 if ice_active:
                     _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, era)
+        elif kind == "custom_resource":
+            crx, cry = float(obj["x"]), float(obj["y"])
+            cr_kind = str(obj.get("type") or "berry_grove").strip().lower()
+            cr_fr = ice_active or (snow_mode == "day1_snow")
+            cr_sp = cr_cache.get((cr_kind, cr_fr))
+            if cr_sp is None:
+                cr_sp = _make_custom_resource_sprite(cr_kind, pal, is_frosted=cr_fr)
+                cr_cache[(cr_kind, cr_fr)] = cr_sp
+            world.paste(cr_sp, (int(round(crx - 70.0)), int(round(cry - 108.0))), cr_sp)
+            if cr_badge_font is not None:
+                owner_cr = str(obj.get("requested_by") or "").strip()[:11]
+                title_cr = str(obj.get("display_name") or cr_kind.replace("_", " ").title()).strip()
+                short_title = title_cr.split()[-1] if len(title_cr) > 14 else title_cr
+                tag_txt = f"{owner_cr}'s {short_title}" if owner_cr else short_title
+                tag_txt = tag_txt[:22]
+                bb = draw.textbbox((0, 0), tag_txt, font=cr_badge_font)
+                tw_b, th_b = bb[2] - bb[0], bb[3] - bb[1]
+                px0 = int(round(crx - tw_b / 2 - 7))
+                py0 = int(round(cry + 17))
+                draw.rounded_rectangle(
+                    (px0, py0, px0 + tw_b + 14, py0 + th_b + 6),
+                    radius=6,
+                    fill=(18, 22, 30, 188),
+                    outline=pal["accent"],
+                    width=1,
+                )
+                draw.text((px0 + 7, py0 + 2), tag_txt, font=cr_badge_font, fill=(252, 246, 228))
         elif kind == "monument":
             if str(obj.get("kind")) == "original_cave":
                 _draw_rocky_cave(draw, float(obj["x"]), float(obj["y"]), season_name=season_name, is_preserved=True, has_fire=True, is_frosted=ice_active)

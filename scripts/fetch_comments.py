@@ -212,6 +212,9 @@ def _find_open_plot(state: dict[str, Any]) -> tuple[int, int]:
     for d in state.get("districts") or []:
         if isinstance(d, dict) and "x" in d and "y" in d:
             occupied.append((float(d["x"]), float(d["y"])))
+    for cr in state.get("custom_resources") or []:
+        if isinstance(cr, dict) and "x" in cr and "y" in cr:
+            occupied.append((float(cr["x"]), float(cr["y"])))
 
     # Keep central monument anchor points and quadrant district slots reserved even before unlocked.
     cave_x, cave_y = PLAZA_X, PLAZA_Y - 125
@@ -379,6 +382,7 @@ def fetch_youtube_comments(video_ids: list[str]) -> list[dict[str, str]]:
                     "display_name": author_name,
                     "video_key": f"yt:{vid}",
                     "text": text,
+                    "like_count": max(0, int(snip.get("likeCount") or 0)),
                 })
                 fetched_for_video += 1
             page_token = resp.get("nextPageToken")
@@ -432,7 +436,7 @@ def fetch_instagram_comments(media_ids: list[str]) -> list[dict[str, str]]:
             r = requests.get(
                 f"{IG_GRAPH_BASE}/{mid}/comments",
                 headers=headers,
-                params={"fields": "id,username,text,timestamp", "limit": 100},
+                params={"fields": "id,username,text,timestamp,like_count", "limit": 100},
                 timeout=HTTP_TIMEOUT_S,
             )
             if r.status_code != 200:
@@ -451,6 +455,7 @@ def fetch_instagram_comments(media_ids: list[str]) -> list[dict[str, str]]:
                     "display_name": username,
                     "video_key": f"ig:{mid}",
                     "text": text,
+                    "like_count": max(0, int(entry.get("like_count") or 0)),
                 })
         except Exception as exc:
             print(f"[WARN] Instagram comments fetch failed for {mid} ({_redact(exc)}); continuing gracefully.")
@@ -458,8 +463,8 @@ def fetch_instagram_comments(media_ids: list[str]) -> list[dict[str, str]]:
     return results
 
 
-def build_mock_comments(state: dict[str, Any]) -> list[dict[str, str]]:
-    """Generates 15 realistic mock comments including returning users, referrals, and tech votes."""
+def build_mock_comments(state: dict[str, Any]) -> list[dict[str, Any]]:
+    """Generates 15 realistic mock comments including returning users, referrals, tech votes, and map requests."""
     vote = state.get("active_vote") or {}
     opt_a = str(vote.get("option_a") or "#FARM")
     opt_b = str(vote.get("option_b") or "#FORT")
@@ -469,22 +474,22 @@ def build_mock_comments(state: dict[str, Any]) -> list[dict[str, str]]:
     vid_b = f"yt:mock_s{season_tag}_ep_{day_tag}_b"
     ig_a = f"ig:mock_s{season_tag}_reel_{day_tag}"
     return [
-        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_a, "text": f"First citizen reporting for duty! {opt_a}"},
-        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_a, "text": f"Build defenses fast! {opt_b}"},
-        {"platform": "ig", "user_id": "kaito_dev", "display_name": "Kaito", "video_key": ig_a, "text": f"Joining the village! invited by @Rahul {opt_a}"},
-        {"platform": "yt", "user_id": "UC_sofia_04", "display_name": "Sofia", "video_key": vid_a, "text": f"Let us feed the city {opt_a}"},
-        {"platform": "ig", "user_id": "liam_builds", "display_name": "Liam", "video_key": ig_a, "text": f"invited by @Maya protect the walls! {opt_b}"},
-        {"platform": "yt", "user_id": "UC_aisha_06", "display_name": "Aisha", "video_key": vid_a, "text": f"Claiming my hut right by the plaza {opt_a}"},
-        {"platform": "yt", "user_id": "UC_diego_07", "display_name": "Diego", "video_key": vid_a, "text": f"Stone walls save lives {opt_b}"},
-        {"platform": "ig", "user_id": "priya_art", "display_name": "Priya", "video_key": ig_a, "text": f"So cool! invited by @Rahul {opt_a}"},
-        {"platform": "yt", "user_id": "UC_noah_09", "display_name": "Noah", "video_key": vid_a, "text": f"Count me in {opt_a}"},
-        {"platform": "yt", "user_id": "UC_zara_10", "display_name": "Zara", "video_key": vid_a, "text": f"Hold the line! {opt_b}"},
-        {"platform": "ig", "user_id": "lucas_xp", "display_name": "Lucas", "video_key": ig_a, "text": f"Excited for Day {day_tag}! invited by @Sofia {opt_a}"},
-        {"platform": "yt", "user_id": "UC_hana_12", "display_name": "Hana", "video_key": vid_a, "text": f"Watching every day {opt_b}"},
+        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_a, "text": f"First citizen reporting for duty! {opt_a}", "like_count": 18},
+        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_a, "text": f"Build defenses fast! {opt_b}", "like_count": 14},
+        {"platform": "ig", "user_id": "kaito_dev", "display_name": "Kaito", "video_key": ig_a, "text": f"Joining the village! invited by @Rahul {opt_a}", "like_count": 9},
+        {"platform": "yt", "user_id": "UC_sofia_04", "display_name": "Sofia", "video_key": vid_a, "text": f"Let us feed the city and plant a berry grove! {opt_a}", "like_count": 22},
+        {"platform": "ig", "user_id": "liam_builds", "display_name": "Liam", "video_key": ig_a, "text": f"invited by @Maya protect the walls! {opt_b}", "like_count": 7},
+        {"platform": "yt", "user_id": "UC_aisha_06", "display_name": "Aisha", "video_key": vid_a, "text": f"Claiming my hut right by the plaza {opt_a}", "like_count": 5},
+        {"platform": "yt", "user_id": "UC_diego_07", "display_name": "Diego", "video_key": vid_a, "text": f"Stone walls save lives {opt_b}", "like_count": 6},
+        {"platform": "ig", "user_id": "priya_art", "display_name": "Priya", "video_key": ig_a, "text": f"So cool! invited by @Rahul {opt_a}", "like_count": 11},
+        {"platform": "yt", "user_id": "UC_noah_09", "display_name": "Noah", "video_key": vid_a, "text": f"Count me in, please add a tranquil pond! {opt_a}", "like_count": 16},
+        {"platform": "yt", "user_id": "UC_zara_10", "display_name": "Zara", "video_key": vid_a, "text": f"Hold the line! {opt_b}", "like_count": 4},
+        {"platform": "ig", "user_id": "lucas_xp", "display_name": "Lucas", "video_key": ig_a, "text": f"Excited for Day {day_tag}! invited by @Sofia {opt_a}", "like_count": 8},
+        {"platform": "yt", "user_id": "UC_hana_12", "display_name": "Hana", "video_key": vid_a, "text": f"Watching every day, build solar panels please! {opt_b}", "like_count": 19},
         # Returning comments on a second video (streak +1, +10 gold, upgrades triggered)
-        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_b, "text": f"Back again to expand my empire! {opt_a}"},
-        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_b, "text": f"Checking on my fortress {opt_b}"},
-        {"platform": "yt", "user_id": "UC_arjun_15", "display_name": "Arjun", "video_key": vid_b, "text": f"invited by @Kaito let us grow fast {opt_a}"},
+        {"platform": "yt", "user_id": "UC_rahul_01", "display_name": "Rahul", "video_key": vid_b, "text": f"Back again to expand my empire! {opt_a}", "like_count": 10},
+        {"platform": "yt", "user_id": "UC_maya_02", "display_name": "Maya", "video_key": vid_b, "text": f"Checking on my fortress {opt_b}", "like_count": 8},
+        {"platform": "yt", "user_id": "UC_arjun_15", "display_name": "Arjun", "video_key": vid_b, "text": f"invited by @Kaito let us grow fast {opt_a}", "like_count": 5},
     ]
 
 
@@ -515,6 +520,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
     votes_added_b = 0
     skipped_spam = 0
     skipped_duplicate = 0
+    candidate_comments: list[dict[str, Any]] = []
 
     for raw in raw_comments:
         platform = str(raw.get("platform") or "").strip().lower()
@@ -541,6 +547,11 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
             continue
         video_seen.append(user_key)
         commenters_today.add(user_key)
+        raw_likes = raw.get("like_count", 0)
+        try:
+            like_count = max(0, int(raw_likes or 0))
+        except (TypeError, ValueError):
+            like_count = 0
 
         is_new = user_key not in citizens
         if is_new:
@@ -681,6 +692,15 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                     "capped": inviter_award == 0,
                 })
 
+        # Record compact sanitized comment text for downstream map-request analysis (analyze_requests.py).
+        candidate_comments.append({
+            "user_key": user_key,
+            "display_name": str(citizen.get("display_name") or ""),
+            "platform": platform,
+            "like_count": like_count,
+            "text": re.sub(r"\s+", " ", text).strip()[:240],
+        })
+
         # Tech vote parser: max 1 vote per unique user in a single daily cycle.
         if user_key not in voted_users:
             choice = parse_vote(text, vote.get("option_a", ""), vote.get("option_b", ""))
@@ -720,6 +740,7 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
         "commenters_today": sorted(commenters_today),
         "votes_added_a": votes_added_a,
         "votes_added_b": votes_added_b,
+        "candidate_comments": candidate_comments,
     }
 
 

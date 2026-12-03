@@ -741,6 +741,7 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
     state["citizens"] = founders
     state["total_population"] = len(founders)
     state["districts"] = []
+    state["custom_resources"] = []
     state["great_works"] = []
     state["disasters"] = []
     state["battles"] = []
@@ -1215,8 +1216,55 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     battle: dict[str, Any] | None = None
     war_vote_won = bool(vote_result and str(vote_result.get("winner") or "").upper() == "#WAR" and 8 <= day <= 35)
     if season == 1 and disaster is None and not is_season_finale and (day in BATTLE_TITLES_BY_DAY or war_vote_won):
-        b_title = BATTLE_TITLES_BY_DAY.get(day, f"The {era} Crown Clash")
+        b_title = BATTLE_TITLES_BY_DAY.get(day, f"{era} Crown Clash")
         battle = _resolve_faction_battle(state, ranked, commenters_today, day, era, b_title)
+
+    # Commit validated viewer-requested map resources (populated by scripts/analyze_requests.py).
+    custom_resources: list[dict[str, Any]] = state.setdefault("custom_resources", [])
+    new_custom_resources: list[dict[str, Any]] = []
+    raw_approved_reqs = list(events.get("approved_requests") or [])
+    if raw_approved_reqs and len(custom_resources) < 28:
+        import analyze_requests as _ar
+        existing_cr_ids = {str(cr.get("id") or "") for cr in custom_resources if isinstance(cr, dict)}
+        for req in raw_approved_reqs[:2]:
+            if not isinstance(req, dict) or len(custom_resources) >= 28:
+                break
+            rtype = str(req.get("type") or "").strip().lower()
+            spec = _ar.RESOURCE_CATALOG.get(rtype)
+            if spec is None or era_idx < int(spec["min_era"]):
+                continue
+            cr_id = str(req.get("id") or f"s{season}_d{day}_{rtype}_{len(custom_resources) + 1}")
+            if cr_id in existing_cr_ids:
+                continue
+            if "x" in req and "y" in req:
+                cr_x = max(160, min(_ar.WORLD_SIZE - 160, int(req["x"])))
+                cr_y = max(390, min(_ar.WORLD_SIZE - 220, int(req["y"])))
+            else:
+                cr_x, cr_y = _ar.find_resource_plot(
+                    state,
+                    zone_hint=str(req.get("zone") or spec["default_zone"]),
+                    near_user_key=str(req.get("requested_by_key") or ""),
+                    seed_offset=len(custom_resources),
+                )
+            owner = str(req.get("requested_by") or "Citizen")[:16].strip() or "Citizen"
+            cr_record = {
+                "id": cr_id,
+                "type": rtype,
+                "display_name": str(spec["display_name"]),
+                "spoken": str(spec["spoken"]),
+                "category": str(spec["category"]),
+                "zone": str(req.get("zone") or spec["default_zone"]),
+                "requested_by": owner,
+                "supporters_count": max(1, int(req.get("supporters_count") or 1)),
+                "day_built": day,
+                "era_built": era,
+                "x": cr_x,
+                "y": cr_y,
+            }
+            custom_resources.append(cr_record)
+            new_custom_resources.append(cr_record)
+            existing_cr_ids.add(cr_id)
+    featured_rejection = events.get("featured_rejection") if isinstance(events.get("featured_rejection"), dict) else None
 
     revived_list = list(events.get("revived") or [])
     fallen_total = sum(1 for c in citizens.values() if isinstance(c, dict) and c.get("status") == "fallen")
@@ -1605,7 +1653,40 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         gw_toast = f"{great_work['display_name'].upper()} {great_work['achievement'].upper()}!"[:34] if great_work else f"THE {era.upper()}!"
         vote_toast = f"{vote_result['winner']} WON THE VOTE!" if vote_result else f"VOTE {next_vote['option_a']} OR {next_vote['option_b']}!"
 
+    # Weave approved viewer-requested map resource(s) + optional playful rejection into narration.
+    if not is_empty_launch and new_custom_resources:
+        lead_cr = new_custom_resources[0]
+        lead_lbl = str(lead_cr["display_name"]).replace(" & ", " and ")
+        if len(new_custom_resources) >= 2:
+            second_cr = new_custom_resources[1]
+            second_lbl = str(second_cr["display_name"]).replace(" & ", " and ")
+            req_clause = (
+                f"Viewer requests built: {lead_cr['requested_by']}'s {lead_lbl} "
+                f"and {second_cr['requested_by']}'s {second_lbl}!"
+            )
+        elif int(lead_cr.get("supporters_count", 1)) > 1:
+            req_clause = (
+                f"{int(lead_cr['supporters_count'])} viewers requested it, so we built "
+                f"{lead_cr['requested_by']}'s {lead_lbl}!"
+            )
+        else:
+            req_clause = f"By viewer request, we built {lead_cr['requested_by']}'s {lead_lbl}!"
+        beat3 = f"{beat3} {req_clause}"
+        vote_toast = f"BUILT: {lead_cr['display_name'].upper()}"[:34]
+
     script = f"{beat1} {beat2} {beat3} {beat4}"
+    if (
+        not is_empty_launch
+        and not is_season_finale
+        and battle is None
+        and featured_rejection is not None
+        and str(featured_rejection.get("status") or "") in ("rejected_era", "rejected_impossible")
+        and len(script.split()) <= 86
+    ):
+        rej_line = str(featured_rejection.get("spoken_line") or "").strip()
+        if rej_line:
+            beat3 = f"{beat3} {rej_line}"
+            script = f"{beat1} {beat2} {beat3} {beat4}"
 
     # Build 6 smooth camera waypoints targeting empty launch trailer, bare cave (Days 1-3), or city (Days 4-49).
     citizens_by_id = {int(c["id"]): c for c in citizens.values() if isinstance(c, dict) and "id" in c}
@@ -1700,6 +1781,8 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             mon_xy = (PLAZA_X, 560)   # Showcase Classical Age elevated white marble Aqueduct!
         elif day == 17:
             mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
+        elif new_custom_resources:
+            mon_xy = (int(new_custom_resources[0]["x"]), int(new_custom_resources[0]["y"]))
         else:
             mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 235, PLAZA_Y + 10)
         up_spot = _make_spotlight(
@@ -1779,12 +1862,21 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
 
     num_eras_desc = max(1, season_len // 7)
     hist_desc_line = f"History Sync ({format_year_label(year)}): Inspired by {hist_spoken_ref}.\n" if hist_spoken_ref else ""
+    req_desc_line = (
+        "Viewer Requests Built: "
+        + ", ".join(f"{r['requested_by']}'s {r['display_name']}" for r in new_custom_resources)
+        + ".\n"
+        if new_custom_resources
+        else ""
+    )
     yt_description = (
         f"Season {season} ({season_name}) — Day {day}/{season_len} ({format_year_label(year)} — {era}) of Comment Civilization (@CommentCiv)!\n"
         f"{hist_desc_line}"
+        f"{req_desc_line}"
         f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days.\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
+        f"- Ask to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse', 'plant cherry blossoms') — valid era-matching ideas get built automatically!\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
         f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
@@ -1794,8 +1886,9 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     ig_caption = (
         f"S{season} Day {day}/{season_len} ({format_year_label(year)} • {era}) — Citizen #{next_id} is open!\n"
         f"{hist_desc_line}"
+        f"{req_desc_line}"
         f"Vote now: {next_vote['option_a']} or {next_vote['option_b']}?\n\n"
-        f"Comment to spawn, revive a fallen warrior (+15g), or invite a friend ('Invited by @YourName' for +25g, max 2/day, 10/season)!\n\n"
+        f"Comment to spawn, request a map resource ('add a berry grove' / 'build a fountain'), revive a fallen warrior (+15g), or invite a friend ('Invited by @YourName' for +25g, max 2/day, 10/season)!\n\n"
         f"#commentcivilization #commentciv #history #worldbuilding #simulation #indiegames"
     )
 
@@ -1861,6 +1954,9 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "disaster": disaster,
         "battle": battle,
         "revived": revived_list,
+        "new_custom_resources": new_custom_resources,
+        "custom_resources_total": len(custom_resources),
+        "featured_rejection": featured_rejection,
         "vote_result": vote_result,
         "prev_vote_tally": {"option_a": opt_a, "option_b": opt_b, "votes_a": votes_a, "votes_b": votes_b},
         "active_vote": next_vote,

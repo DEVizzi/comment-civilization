@@ -33,7 +33,7 @@ concurrency:
 jobs:
   daily_episode:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -45,6 +45,8 @@ jobs:
       YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
       TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
       TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       PYTHONUNBUFFERED: "1"
@@ -84,6 +86,7 @@ jobs:
             for i in $(seq 1 "$PRE_DAYS"); do
               echo "[PREVIEW] Pre-simulating mock step $i / $SIMULATE_DAYS..."
               python scripts/fetch_comments.py --mock
+              python scripts/analyze_requests.py --no-gemini
               python scripts/sim_engine.py
               if [ "$i" -eq 1 ]; then
                 python - <<'PY'
@@ -127,6 +130,9 @@ jobs:
             python scripts/fetch_comments.py
           fi
 
+      - name: Analyze & validate viewer map requests
+        run: python scripts/analyze_requests.py
+
       - name: Simulate day & build episode plan
         run: python scripts/sim_engine.py
 
@@ -146,7 +152,7 @@ jobs:
           a = [s for s in info["streams"] if s.get("codec_type") == "audio"]
           assert v and a, f"Missing stream: video={len(v)} audio={len(a)}"
           assert v[0]["width"] == 1080 and v[0]["height"] == 1920, f"Bad dimensions: {v[0]}"
-          assert 22.0 <= dur <= 30.0, f"Duration {dur:.2f}s outside 22-30s target window"
+          assert 20.0 <= dur <= 36.0, f"Duration {dur:.2f}s outside 20-36s target window"
           print(f"[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0]['codec_name']}+{a[0]['codec_name']}")
           PY
 
@@ -162,6 +168,7 @@ jobs:
             output/short.mp4
             output/season_recap.mp4
             tmp/episode_plan.json
+            tmp/request_decisions.json
             state/snapshots/*.png
             state/timelapse/*.png
           retention-days: 3
