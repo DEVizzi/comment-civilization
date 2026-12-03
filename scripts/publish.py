@@ -198,7 +198,7 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
             print(f"[WARN] Instagram container init failed: {_redact(init_data)}; skipping IG.")
             return ""
 
-        # Step 2: Stream binary MP4 payload.
+        # Step 2: Stream binary MP4 payload with explicit headers required by rupload.facebook.com.
         with safe_video.open("rb") as fh:
             up_resp = requests.post(
                 upload_url,
@@ -206,12 +206,26 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
                     "Authorization": f"OAuth {token}",
                     "offset": "0",
                     "file_size": str(file_size),
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(file_size),
                 },
                 data=fh,
                 timeout=240,
             )
         if not up_resp.ok:
-            print(f"[WARN] Instagram binary upload failed (HTTP {up_resp.status_code}); skipping IG.")
+            err_body = _redact(up_resp.text[:500])
+            print(f"[WARN] Instagram binary upload failed (HTTP {up_resp.status_code}): {err_body}")
+            try:
+                st_chk = requests.get(
+                    f"{IG_GRAPH_BASE}/{container_id}",
+                    headers=auth_header,
+                    params={"fields": "status_code,status"},
+                    timeout=15,
+                ).json()
+                print(f"[WARN] Instagram container {container_id} diagnostics: {_redact(st_chk)}")
+            except Exception:
+                pass
+            print("[WARN] Skipping Instagram Reels upload.")
             return ""
 
         # Step 3: Poll container until FINISHED (up to 150s).
@@ -219,7 +233,7 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
             poll = requests.get(
                 f"{IG_GRAPH_BASE}/{container_id}",
                 headers=auth_header,
-                params={"fields": "status_code"},
+                params={"fields": "status_code,status"},
                 timeout=25,
             ).json()
             code = str(poll.get("status_code") or "")

@@ -10848,10 +10848,11 @@ def render_episode(
         "-i", str(mixed_wav),
         "-map", "0:v:0", "-map", "1:a:0",
         "-c:v", "libx264", "-preset", "fast", "-crf", "21",
+        "-profile:v", "high", "-level", "4.1", "-g", str(FPS * 2),
         "-maxrate", "16M", "-bufsize", "28M",
         "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-movflags", "+faststart",
-        "-c:a", "aac", "-b:a", "192k", "-ar", "44100", "-ac", "2",
+        "-c:a", "aac", "-b:a", "128k", "-ar", "48000", "-ac", "2",
         "-shortest",
         str(safe_out),
     ]
