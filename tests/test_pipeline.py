@@ -1569,6 +1569,43 @@ class TestCommentCivilization(unittest.TestCase):
         merged_texts = [" ".join(w["text"] for w in ch["words"]) for ch in chunks]
         self.assertIn("OG badge", " | ".join(merged_texts))
 
+        # 11. Atomic dual-platform publish guard: never publish either platform unless BOTH succeed!
+        import publish as pub_mod
+        from unittest import mock
+        env_both = {
+            "YT_CLIENT_ID": "cid", "YT_CLIENT_SECRET": "csec", "YT_REFRESH_TOKEN": "rtok",
+            "IG_ACCESS_TOKEN": "igt", "IG_USER_ID": "123456",
+        }
+        dummy_vid = Path(self._tmp_root if hasattr(self, "_tmp_root") else "state/world_state.json")
+        # 11a. IG staging fails -> YouTube upload MUST NOT be called at all.
+        with mock.patch.dict(os.environ, env_both, clear=False), \
+             mock.patch.object(pub_mod, "stage_instagram_reel", return_value=("", "HTTP 400")), \
+             mock.patch.object(pub_mod, "upload_youtube_short") as m_yt:
+            with self.assertRaises(RuntimeError):
+                pub_mod.publish_both_atomic(video_path=dummy_vid, title="T", description="D", tags=[], ig_caption="C")
+            m_yt.assert_not_called()
+        # 11b. IG media_publish fails after YT staged private -> MUST roll back by deleting staged private YT video.
+        with mock.patch.dict(os.environ, env_both, clear=False), \
+             mock.patch.object(pub_mod, "stage_instagram_reel", return_value=("CONT_1", "")), \
+             mock.patch.object(pub_mod, "upload_youtube_short", return_value="YT_STAGED") as m_yt, \
+             mock.patch.object(pub_mod, "publish_instagram_container", return_value=("", "publish error")), \
+             mock.patch.object(pub_mod, "delete_youtube_video", return_value=True) as m_del, \
+             mock.patch.object(pub_mod, "set_youtube_privacy") as m_priv:
+            with self.assertRaises(RuntimeError):
+                pub_mod.publish_both_atomic(video_path=dummy_vid, title="T", description="D", tags=[], ig_caption="C")
+            self.assertEqual(m_yt.call_args.kwargs.get("privacy_status"), "private")
+            m_del.assert_called_once_with("YT_STAGED")
+            m_priv.assert_not_called()
+        # 11c. Both succeed -> YT staged private, IG published, then YT flipped public!
+        with mock.patch.dict(os.environ, env_both, clear=False), \
+             mock.patch.object(pub_mod, "stage_instagram_reel", return_value=("CONT_2", "")), \
+             mock.patch.object(pub_mod, "upload_youtube_short", return_value="YT_OK"), \
+             mock.patch.object(pub_mod, "publish_instagram_container", return_value=("IG_OK", "")), \
+             mock.patch.object(pub_mod, "set_youtube_privacy") as m_priv:
+            yt_out, ig_out = pub_mod.publish_both_atomic(video_path=dummy_vid, title="T", description="D", tags=[], ig_caption="C")
+            self.assertEqual((yt_out, ig_out), ("YT_OK", "IG_OK"))
+            m_priv.assert_called_once_with("YT_OK", "public")
+
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
         import render_video

@@ -77,8 +77,8 @@ def save_json_atomic(path: Path, data: dict[str, Any]) -> None:
     os.replace(tmp_file, safe)
 
 
-def upload_youtube_short(video_path: Path, title: str, description: str, tags: list[str], category_id: str = "20") -> str:
-    """Uploads an MP4 Short to YouTube via Data API v3 chunked resumable upload."""
+def _build_youtube_client():
+    """Creates an authenticated YouTube Data API v3 client using stored OAuth refresh credentials."""
     client_id = (os.environ.get("YT_CLIENT_ID") or "").strip()
     client_secret = (os.environ.get("YT_CLIENT_SECRET") or "").strip()
     refresh_token = (os.environ.get("YT_REFRESH_TOKEN") or "").strip()
@@ -88,8 +88,6 @@ def upload_youtube_short(video_path: Path, title: str, description: str, tags: l
     from google.auth.transport.requests import Request as GoogleAuthRequest
     from google.oauth2.credentials import Credentials
     from googleapiclient.discovery import build
-    from googleapiclient.errors import HttpError
-    from googleapiclient.http import MediaFileUpload
 
     creds = Credentials(
         token=None,
@@ -99,7 +97,50 @@ def upload_youtube_short(video_path: Path, title: str, description: str, tags: l
         client_secret=client_secret,
     )
     creds.refresh(GoogleAuthRequest())
-    youtube = build("youtube", "v3", credentials=creds, cache_discovery=False)
+    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+
+
+def set_youtube_privacy(video_id: str, privacy_status: str = "public") -> None:
+    """Updates privacyStatus (`private` | `unlisted` | `public`) of an existing uploaded YouTube video."""
+    youtube = _build_youtube_client()
+    youtube.videos().update(
+        part="status",
+        body={
+            "id": str(video_id).strip(),
+            "status": {
+                "privacyStatus": str(privacy_status).strip(),
+                "selfDeclaredMadeForKids": False,
+            },
+        },
+    ).execute()
+    print(f"[OK] YouTube video {video_id} privacy set to {privacy_status}.")
+
+
+def delete_youtube_video(video_id: str) -> bool:
+    """Best-effort rollback deleting a staged private YouTube video if Instagram publish fails."""
+    try:
+        youtube = _build_youtube_client()
+        youtube.videos().delete(id=str(video_id).strip()).execute()
+        print(f"[OK] Rolled back (deleted) staged private YouTube video {video_id}.")
+        return True
+    except Exception as exc:
+        print(f"[WARN] Could not delete staged private YouTube video {video_id}: {_redact(exc)}", file=sys.stderr)
+        return False
+
+
+def upload_youtube_short(
+    video_path: Path,
+    title: str,
+    description: str,
+    tags: list[str],
+    category_id: str = "20",
+    privacy_status: str = "public",
+) -> str:
+    """Uploads an MP4 Short to YouTube via Data API v3 chunked resumable upload."""
+    from googleapiclient.errors import HttpError
+    from googleapiclient.http import MediaFileUpload
+
+    youtube = _build_youtube_client()
 
     clean_title = re.sub(r"[<>]", "", title.replace("\n", " ").strip())[:100]
     if "#shorts" not in clean_title.lower():
@@ -115,7 +156,7 @@ def upload_youtube_short(video_path: Path, title: str, description: str, tags: l
             "categoryId": category_id,
         },
         "status": {
-            "privacyStatus": "public",
+            "privacyStatus": str(privacy_status or "public").strip(),
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -146,7 +187,7 @@ def upload_youtube_short(video_path: Path, title: str, description: str, tags: l
                         continue
                     raise
             vid = str(response["id"])
-            print(f"[OK] YouTube Short uploaded: https://youtube.com/shorts/{vid}")
+            print(f"[OK] YouTube Short uploaded ({privacy_status}): https://youtube.com/shorts/{vid}")
             return vid
         except HttpError as he:
             last_err = he
@@ -161,19 +202,25 @@ def upload_youtube_short(video_path: Path, title: str, description: str, tags: l
     raise RuntimeError(f"YouTube upload failed after retries: {_redact(last_err)}")
 
 
-def upload_instagram_reel(video_path: Path, caption: str) -> str:
-    """Uploads an MP4 Reel via Instagram Graph API resumable upload; returns media ID or '' on skip/error."""
+def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
+    """Stages an unpublished Instagram REELS container via resumable upload and polls until FINISHED.
+
+    Returns `(container_id, error_message)`. When `container_id` is empty, nothing was published.
+    """
     token = (os.environ.get("IG_ACCESS_TOKEN") or "").strip()
     ig_user_id = (os.environ.get("IG_USER_ID") or "").strip()
     if not (token and ig_user_id):
-        print("[INFO] IG_ACCESS_TOKEN or IG_USER_ID not set; skipping Instagram Reels upload.")
-        return ""
+        msg = "IG_ACCESS_TOKEN or IG_USER_ID not set"
+        print(f"[INFO] {msg}; skipping Instagram Reels upload.")
+        return "", msg
     if not _SAFE_IG_ID.match(ig_user_id):
-        print("[WARN] IG_USER_ID format invalid; skipping Instagram Reels upload.")
-        return ""
+        msg = "IG_USER_ID format invalid"
+        print(f"[WARN] {msg}; skipping Instagram Reels upload.")
+        return "", msg
     if requests is None:
-        print("[WARN] requests package unavailable; skipping Instagram Reels upload.")
-        return ""
+        msg = "requests package unavailable"
+        print(f"[WARN] {msg}; skipping Instagram Reels upload.")
+        return "", msg
 
     safe_video = _safe_path(video_path)
     file_size = safe_video.stat().st_size
@@ -195,10 +242,11 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
         container_id = str(init_data.get("id") or "").strip()
         upload_url = str(init_data.get("uri") or "").strip()
         if not init_resp.ok or not container_id or not upload_url.startswith("https://"):
-            print(f"[WARN] Instagram container init failed: {_redact(init_data)}; skipping IG.")
-            return ""
+            msg = f"container init HTTP {init_resp.status_code}: {_redact(init_data)}"
+            print(f"[WARN] Instagram {msg}")
+            return "", msg
 
-        # Step 2: Stream binary MP4 payload with explicit headers required by rupload.facebook.com.
+        # Step 2: Upload binary MP4 payload with explicit headers required by rupload.facebook.com.
         with safe_video.open("rb") as fh:
             up_resp = requests.post(
                 upload_url,
@@ -214,7 +262,8 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
             )
         if not up_resp.ok:
             err_body = _redact(up_resp.text[:500])
-            print(f"[WARN] Instagram binary upload failed (HTTP {up_resp.status_code}): {err_body}")
+            msg = f"binary upload HTTP {up_resp.status_code}: {err_body}"
+            print(f"[WARN] Instagram {msg}")
             try:
                 st_chk = requests.get(
                     f"{IG_GRAPH_BASE}/{container_id}",
@@ -225,8 +274,7 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
                 print(f"[WARN] Instagram container {container_id} diagnostics: {_redact(st_chk)}")
             except Exception:
                 pass
-            print("[WARN] Skipping Instagram Reels upload.")
-            return ""
+            return "", msg
 
         # Step 3: Poll container until FINISHED (up to 150s).
         for _ in range(30):
@@ -239,32 +287,55 @@ def upload_instagram_reel(video_path: Path, caption: str) -> str:
             code = str(poll.get("status_code") or "")
             print(f"[IG] Container {container_id} status: {code or 'checking'}")
             if code == "FINISHED":
-                break
+                return container_id, ""
             if code in ("ERROR", "EXPIRED"):
-                print(f"[WARN] Instagram container processing failed: {_redact(poll)}; skipping IG.")
-                return ""
+                msg = f"container processing failed: {_redact(poll)}"
+                print(f"[WARN] Instagram {msg}")
+                return "", msg
             time.sleep(5)
-        else:
-            print("[WARN] Timed out waiting for Instagram container processing; skipping IG.")
-            return ""
+        msg = "timed out waiting for container processing"
+        print(f"[WARN] Instagram {msg}")
+        return "", msg
+    except Exception as exc:
+        msg = f"error: {_redact(exc)}"
+        print(f"[WARN] Instagram Reels staging failed ({msg})")
+        return "", msg
 
-        # Step 4: Publish container.
+
+def publish_instagram_container(container_id: str) -> tuple[str, str]:
+    """Publishes an already-FINISHED Instagram REELS container; returns `(media_id, error_message)`."""
+    token = (os.environ.get("IG_ACCESS_TOKEN") or "").strip()
+    ig_user_id = (os.environ.get("IG_USER_ID") or "").strip()
+    if not (token and ig_user_id and container_id) or requests is None:
+        return "", "missing Instagram credentials or container_id"
+    try:
         pub_resp = requests.post(
             f"{IG_GRAPH_BASE}/{ig_user_id}/media_publish",
-            headers=auth_header,
+            headers={"Authorization": f"Bearer {token}"},
             data={"creation_id": container_id},
             timeout=30,
         )
         pub_data = pub_resp.json()
         media_id = str(pub_data.get("id") or "").strip()
         if not pub_resp.ok or not media_id:
-            print(f"[WARN] Instagram publish failed: {_redact(pub_data)}; skipping IG.")
-            return ""
+            msg = f"media_publish HTTP {pub_resp.status_code}: {_redact(pub_data)}"
+            print(f"[WARN] Instagram {msg}")
+            return "", msg
         print(f"[OK] Instagram Reel published (media_id={media_id}).")
-        return media_id
+        return media_id, ""
     except Exception as exc:
-        print(f"[WARN] Instagram Reels upload skipped due to error: {_redact(exc)}")
+        msg = f"media_publish error: {_redact(exc)}"
+        print(f"[WARN] Instagram {msg}")
+        return "", msg
+
+
+def upload_instagram_reel(video_path: Path, caption: str) -> str:
+    """Stages and publishes an MP4 Reel via Instagram Graph API; returns media ID or '' on skip/error."""
+    container_id, _ = stage_instagram_reel(video_path=video_path, caption=caption)
+    if not container_id:
         return ""
+    media_id, _ = publish_instagram_container(container_id)
+    return media_id
 
 
 def send_telegram_preview(video_path: Path, caption: str, filename: str = "comment_civ_short.mp4") -> bool:
@@ -318,12 +389,101 @@ def send_telegram_preview(video_path: Path, caption: str, filename: str = "comme
         return False
 
 
+def send_telegram_text(message: str) -> bool:
+    """Best-effort short text alert to Telegram (used on atomic publish aborts/rollbacks)."""
+    token = (os.environ.get("TELEGRAM_BOT_TOKEN") or "").strip()
+    chat_id = (os.environ.get("TELEGRAM_CHAT_ID") or "").strip()
+    if not (token and chat_id) or requests is None:
+        return False
+    try:
+        resp = requests.post(
+            f"https://api.telegram.org/bot{token}/sendMessage",
+            data={"chat_id": chat_id, "text": _redact(message)[:4000]},
+            timeout=20,
+        )
+        return bool(resp.ok)
+    except Exception:
+        return False
+
+
+def publish_both_atomic(
+    *,
+    video_path: Path,
+    title: str,
+    description: str,
+    tags: list[str],
+    ig_caption: str,
+    category_id: str = "20",
+) -> tuple[str, str]:
+    """Two-phase atomic publish: NEVER makes either platform public unless BOTH YouTube and Instagram succeed.
+
+    Phase 1: Stage & process Instagram Reels container (unpublished) until FINISHED.
+    Phase 2: Upload YouTube Short as `private` (invisible to viewers).
+    Phase 3: Publish Instagram container live; on failure, delete the staged private YouTube video and abort.
+    Phase 4: Flip staged YouTube Short from `private` to `public`.
+    """
+    missing = [
+        k for k in ("YT_CLIENT_ID", "YT_CLIENT_SECRET", "YT_REFRESH_TOKEN", "IG_ACCESS_TOKEN", "IG_USER_ID")
+        if not (os.environ.get(k) or "").strip()
+    ]
+    if missing:
+        raise RuntimeError(
+            f"Atomic dual-platform publish aborted: missing credentials ({', '.join(missing)}). "
+            "Neither YouTube nor Instagram was touched."
+        )
+
+    # Phase 1: Stage & verify Instagram Reels container BEFORE touching YouTube!
+    print("[ATOMIC 1/4] Staging & processing Instagram Reels container (unpublished)...")
+    container_id, ig_err = stage_instagram_reel(video_path=video_path, caption=ig_caption)
+    if not container_id:
+        raise RuntimeError(f"Instagram staging failed ({ig_err}); aborted BEFORE uploading to YouTube.")
+
+    # Phase 2: Upload YouTube Short strictly as `private` (not public yet).
+    print("[ATOMIC 2/4] Uploading YouTube Short as PRIVATE (staged)...")
+    try:
+        yt_id = upload_youtube_short(
+            video_path=video_path,
+            title=title,
+            description=description,
+            tags=tags,
+            category_id=category_id,
+            privacy_status="private",
+        )
+    except Exception as exc:
+        raise RuntimeError(
+            f"YouTube staging upload failed ({_redact(exc)}); Instagram container {container_id} left UNPUBLISHED."
+        ) from exc
+
+    # Phase 3: Commit Instagram container live. If this fails, roll back by deleting the staged private YT Short!
+    print(f"[ATOMIC 3/4] Publishing staged Instagram container {container_id}...")
+    ig_id, pub_err = publish_instagram_container(container_id)
+    if not ig_id:
+        print(f"[ROLLBACK] Instagram publish failed ({pub_err}); deleting staged private YouTube Short {yt_id}...", file=sys.stderr)
+        deleted = delete_youtube_video(yt_id)
+        rb_note = "deleted staged private YT Short" if deleted else f"YT Short {yt_id} remains PRIVATE (delete manually)"
+        raise RuntimeError(f"Instagram publish failed ({pub_err}); rolled back ({rb_note}).")
+
+    # Phase 4: Flip staged YouTube Short from `private` to `public`!
+    print(f"[ATOMIC 4/4] Flipping YouTube Short {yt_id} from PRIVATE -> PUBLIC...")
+    try:
+        set_youtube_privacy(yt_id, "public")
+    except Exception as exc:
+        raise RuntimeError(
+            f"CRITICAL: Instagram Reel {ig_id} published, but flipping YouTube Short {yt_id} to PUBLIC failed "
+            f"({_redact(exc)}). Flip {yt_id} to public manually in YouTube Studio."
+        ) from exc
+
+    print(f"[OK] Atomic dual-platform release COMPLETE! YT=https://youtube.com/shorts/{yt_id} | IG={ig_id}")
+    return yt_id, ig_id
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Publish Comment Civilization Short to YouTube & Instagram.")
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH), help="Path to world_state.json")
     parser.add_argument("--plan", default=str(DEFAULT_PLAN_PATH), help="Path to episode_plan.json")
     parser.add_argument("--video", default=str(DEFAULT_VIDEO_PATH), help="Path to output/short.mp4")
     parser.add_argument("--dry-run", action="store_true", help="Skip upload & state mutation")
+    parser.add_argument("--instagram-only", action="store_true", help="One-shot backfill: upload to Instagram only & preserve existing youtube_id in world_state.json")
     args = parser.parse_args(argv)
 
     env_dry = (os.environ.get("DRY_RUN") or "").strip().lower() in ("1", "true", "yes")
@@ -334,9 +494,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"[ERROR] Rendered video not found or empty: {video_path}", file=sys.stderr)
         return 1
 
-    plan = load_json(Path(args.plan))
+    plan = load_json(Path(args.plan)) if Path(args.plan).is_file() else {}
     size_mb = video_path.stat().st_size / (1024 * 1024)
-    day_num = int(plan.get("day", 1))
+    state_path = Path(args.state)
+    state = load_json(state_path)
+    day_num = int(plan.get("day") or state.get("day") or 1)
 
     if dry_run:
         print("============================================================")
@@ -360,34 +522,56 @@ def main(argv: list[str] | None = None) -> int:
         send_telegram_preview(video_path, tg_cap, filename=f"comment_civ_day{day_num}_preview.mp4")
         return 0
 
-    youtube_id = ""
-    instagram_id = ""
-    yt_error = ""
+    ig_caption = str(plan.get("instagram_caption") or plan.get("title") or f"Day {day_num} — Comment Civilization! Comment to join tomorrow's episode. #commentcivilization #reels")
+    published = state.setdefault("published_videos", [])
+
+    if args.instagram_only:
+        print(f"[BACKFILL] Uploading Day {day_num} to Instagram ONLY (preserving existing YouTube ID)...")
+        instagram_id = upload_instagram_reel(video_path=video_path, caption=ig_caption)
+        if not instagram_id:
+            msg = f"⚠️ Comment Civilization Day {day_num} Instagram backfill FAILED. Check GitHub Actions logs."
+            send_telegram_text(msg)
+            return 1
+        existing_yt = ""
+        for entry in published:
+            if isinstance(entry, dict) and int(entry.get("day", -1)) == day_num:
+                existing_yt = str(entry.get("youtube_id") or "")
+                break
+        record = {
+            "day": day_num,
+            "youtube_id": existing_yt,
+            "instagram_id": instagram_id,
+            "date": str(plan.get("date_utc") or dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")),
+        }
+        published[:] = [p for p in published if not (isinstance(p, dict) and int(p.get("day", -1)) == day_num)]
+        published.append(record)
+        save_json_atomic(state_path, state)
+        print(f"[OK] Linked Instagram Reel {instagram_id} to Day {day_num} in state/world_state.json (yt={existing_yt or 'none'}).")
+        send_telegram_text(
+            f"✅ Instagram Reel backfill LIVE — Day {day_num}!\n"
+            f"Instagram media_id: {instagram_id}\n"
+            + (f"YouTube: https://youtube.com/shorts/{existing_yt}" if existing_yt else "")
+        )
+        return 0
+
     try:
-        youtube_id = upload_youtube_short(
+        youtube_id, instagram_id = publish_both_atomic(
             video_path=video_path,
             title=str(plan.get("title") or f"Day {day_num} Comment Civilization #Shorts"),
             description=str(plan.get("youtube_description") or ""),
             tags=list(plan.get("tags") or []),
+            ig_caption=ig_caption,
             category_id="20",
         )
     except Exception as exc:
-        yt_error = _redact(exc)
-        print(f"[ERROR] YouTube Short upload failed: {yt_error}", file=sys.stderr)
-
-    instagram_id = upload_instagram_reel(
-        video_path=video_path,
-        caption=str(plan.get("instagram_caption") or plan.get("title") or ""),
-    )
-
-    if not youtube_id and not instagram_id:
-        print("[ERROR] Neither YouTube nor Instagram upload succeeded; world_state.json NOT updated.", file=sys.stderr)
+        err_msg = _redact(exc)
+        print(f"[ERROR] {err_msg}", file=sys.stderr)
+        print("[ERROR] Atomic publish guard triggered; state/world_state.json NOT updated.", file=sys.stderr)
+        send_telegram_text(
+            f"🛑 Comment Civilization Day {day_num} publish ABORTED (all-or-nothing guard):\n{err_msg}"
+        )
         return 1
 
-    state_path = Path(args.state)
-    state = load_json(state_path)
-    published = state.setdefault("published_videos", [])
-    day_num = int(plan.get("day", state.get("day", 1)))
     record = {
         "day": day_num,
         "youtube_id": youtube_id,
@@ -398,17 +582,13 @@ def main(argv: list[str] | None = None) -> int:
     published[:] = [p for p in published if not (isinstance(p, dict) and int(p.get("day", -1)) == day_num)]
     published.append(record)
     save_json_atomic(state_path, state)
-    print(f"[OK] Recorded Day {day_num} in state/world_state.json (yt={youtube_id or 'none'}, ig={instagram_id or 'none'}).")
+    print(f"[OK] Recorded Day {day_num} in state/world_state.json (yt={youtube_id}, ig={instagram_id}).")
 
-    links = []
-    if youtube_id:
-        links.append(f"YouTube: https://youtube.com/shorts/{youtube_id}")
-    if instagram_id:
-        links.append(f"Instagram media_id: {instagram_id}")
     tg_live = (
         f"✅ Comment Civilization — Day {day_num} ({plan.get('year_label')} — {plan.get('era')})\n"
         f"{plan.get('title', '')}\n"
-        + "\n".join(links)
+        f"YouTube: https://youtube.com/shorts/{youtube_id}\n"
+        f"Instagram media_id: {instagram_id}"
     )
     send_telegram_preview(video_path, tg_live, filename=f"comment_civ_day{day_num}.mp4")
     return 0
