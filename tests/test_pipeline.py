@@ -1530,16 +1530,36 @@ class TestCommentCivilization(unittest.TestCase):
         # 5. Day 70 rocket launchpad keeps >= 220px clearance from the Original Cave (1200, 1075).
         self.assertGreaterEqual(math.hypot((render_video.PLAZA_X + 265) - 1200, (render_video.PLAZA_Y - 95) - 1075), 220.0)
 
-        # 6. Painted Ocean Archipelago backdrops & interior island land mask are active and accurate.
+        # 6. Painted Ocean Archipelago backdrops, progressive era expansion islands, water mask & dry-land clamping.
         self.assertTrue(render_video._has_ocean_archipelago_backdrops())
-        mask = render_video._get_archipelago_land_mask()
-        self.assertIsNotNone(mask)
-        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1200))
-        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1075))
-        self.assertTrue(render_video._is_on_archipelago_land(mask, 1465, 1105))
-        self.assertTrue(render_video._is_on_archipelago_land(mask, 1200, 1460))
-        self.assertFalse(render_video._is_on_archipelago_land(mask, 1200, 320))
-        self.assertFalse(render_video._is_on_archipelago_land(mask, 300, 1200))
+        self.assertEqual(len(render_video._archipelago_expansion_islands(1)), 0)
+        self.assertEqual(len(render_video._archipelago_expansion_islands(8)), 2)
+        self.assertEqual(len(render_video._archipelago_expansion_islands(22)), 4)
+        self.assertEqual(len(render_video._archipelago_expansion_islands(36)), 5)
+        self.assertEqual(len(render_video._archipelago_expansion_islands(50)), 6)
+        mask_d1 = render_video._get_archipelago_land_mask(day=1)
+        mask_d8 = render_video._get_archipelago_land_mask(day=8)
+        water_d1 = render_video._get_archipelago_water_mask(day=1)
+        water_d8 = render_video._get_archipelago_water_mask(day=8)
+        self.assertIsNotNone(mask_d1)
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d1, 1200, 1200))
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d1, 1200, 1075))
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d1, 1465, 1105))
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d1, 1200, 1460))
+        self.assertFalse(render_video._is_on_archipelago_land(mask_d1, 1200, 320))
+        self.assertFalse(render_video._is_on_archipelago_land(mask_d1, 435, 1185))
+        # Bronze Age (Day 8) unlocks bridged West Meadow Isle at (435, 1185) & blocks waves there!
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d8, 435, 1185))
+        self.assertFalse(render_video._is_on_archipelago_land(water_d8, 435, 1185))
+        # Harbor pier & main island are excluded from open-water mask; south harbor bay is open ocean.
+        self.assertFalse(render_video._is_on_archipelago_land(water_d1, 1200, 1200))
+        self.assertFalse(render_video._is_on_archipelago_land(water_d1, 1038, 1785))
+        self.assertTrue(render_video._is_on_archipelago_land(water_d1, 1145, 1938))
+        # Dry-land clamping & path-over-ocean guard guarantee zero walkers or animals on water.
+        cx_ok, cy_ok = render_video._clamp_to_archipelago_land(mask_d1, 250.0, 1200.0, day=1)
+        self.assertTrue(render_video._is_on_archipelago_land(mask_d1, cx_ok, cy_ok))
+        self.assertFalse(render_video._path_stays_on_land(mask_d1, [(553.0, 534.0), (1847.0, 534.0)]))
+        self.assertTrue(render_video._path_stays_on_land(mask_d1, [(1120.0, 1200.0), (1280.0, 1200.0)]))
 
 
 if __name__ == "__main__":
