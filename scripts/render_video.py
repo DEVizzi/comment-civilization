@@ -1240,6 +1240,212 @@ def _get_base_raw_land_240() -> tuple[np.ndarray, np.ndarray]:
     return _ARCHIPELAGO_BASE_RAW_LAND[0], _ARCHIPELAGO_BASE_RAW_LAND[1]
 
 
+_ARCHIPELAGO_BASE_SOLID_480: np.ndarray | None = None
+_ARCHIPELAGO_BASE_DIST_480: np.ndarray | None = None
+
+
+def _compute_shore_distance_px(solid_mask: np.ndarray, *, cell_px: float = 5.0) -> np.ndarray:
+    """Fast pure-NumPy 2-pass Chamfer (1 / sqrt(2)) Euclidean distance transform in world pixels (zero scipy)."""
+    h, w = solid_mask.shape
+    d = np.where(solid_mask, 0.0, 1e4).astype(np.float32)
+    diag = 1.41421356
+    # Forward vertical + diagonal pass
+    for y in range(1, h):
+        prev = d[y - 1]
+        cur = d[y]
+        np.minimum(cur, prev + 1.0, out=cur)
+        np.minimum(cur[1:], prev[:-1] + diag, out=cur[1:])
+        np.minimum(cur[:-1], prev[1:] + diag, out=cur[:-1])
+    # Forward horizontal pass
+    for x in range(1, w):
+        np.minimum(d[:, x], d[:, x - 1] + 1.0, out=d[:, x])
+    # Backward vertical + diagonal pass
+    for y in range(h - 2, -1, -1):
+        nxt = d[y + 1]
+        cur = d[y]
+        np.minimum(cur, nxt + 1.0, out=cur)
+        np.minimum(cur[1:], nxt[:-1] + diag, out=cur[1:])
+        np.minimum(cur[:-1], nxt[1:] + diag, out=cur[:-1])
+    # Backward horizontal pass
+    for x in range(w - 2, -1, -1):
+        np.minimum(d[:, x], d[:, x + 1] + 1.0, out=d[:, x])
+    # Repeat one quick diagonal sweep after horizontal propagation for tight isotropic contours.
+    for y in range(1, h):
+        prev = d[y - 1]
+        cur = d[y]
+        np.minimum(cur[1:], prev[:-1] + diag, out=cur[1:])
+        np.minimum(cur[:-1], prev[1:] + diag, out=cur[:-1])
+    for y in range(h - 2, -1, -1):
+        nxt = d[y + 1]
+        cur = d[y]
+        np.minimum(cur[1:], nxt[:-1] + diag, out=cur[1:])
+        np.minimum(cur[:-1], nxt[1:] + diag, out=cur[:-1])
+    # Smooth two light 3x3 passes strictly outside solid land so wave curves are silky with zero diamond kinks.
+    water = ~solid_mask
+    for _ in range(2):
+        sm = d.copy()
+        sm[1:-1, 1:-1] = (
+            d[:-2, :-2] + d[:-2, 1:-1] + d[:-2, 2:]
+            + d[1:-1, :-2] + d[1:-1, 1:-1] * 2.0 + d[1:-1, 2:]
+            + d[2:, :-2] + d[2:, 1:-1] + d[2:, 2:]
+        ) * 0.1
+        d = np.where(water, sm, 0.0)
+    return (d * float(cell_px)).astype(np.float32)
+
+
+def _get_base_solid_island_480() -> np.ndarray:
+    """Extracts a crisp 480x480 solid island mask (grass + beaches + cliffs + twin bridges, EXCLUDING static foam)."""
+    global _ARCHIPELAGO_BASE_SOLID_480
+    if _ARCHIPELAGO_BASE_SOLID_480 is not None:
+        return _ARCHIPELAGO_BASE_SOLID_480
+    full = _load_ocean_archipelago_array("base")
+    small = full[::5, ::5].astype(np.int16)
+    r_c, g_c, b_c = small[..., 0], small[..., 1], small[..., 2]
+    is_grass = (g_c - b_c > 34) & (g_c > r_c - 14)
+    is_sand = (r_c - b_c > 24) & (g_c - b_c > 12) & (r_c > 118)
+    is_cliff_or_ink = (r_c < 145) & (g_c < 125) & (b_c < 112) & (r_c >= b_c - 24)
+    raw = is_grass | is_sand | is_cliff_or_ink
+
+    # 1-cell (5px) morphological close seals tiny dark edge seams without pushing outward into static white foam.
+    dil = raw.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx or dy:
+                dil |= np.roll(np.roll(raw, dy, axis=0), dx, axis=1)
+    closed = dil.copy()
+    for dy in (-1, 0, 1):
+        for dx in (-1, 0, 1):
+            if dx or dy:
+                closed &= np.roll(np.roll(dil, dy, axis=0), dx, axis=1)
+    closed[0, :] = closed[-1, :] = closed[:, 0] = closed[:, -1] = False
+
+    # Seal any interior island holes via C floodfill of the exterior ocean, then keep only the main island + NW/NE islets.
+    buf = np.where(closed, 255, 0).astype(np.uint8)
+    mask_im = Image.fromarray(buf)
+    ImageDraw.floodfill(mask_im, (0, 0), 128)
+    filled = np.where(np.asarray(mask_im) == 128, 0, 255).astype(np.uint8)
+    comp_im = Image.fromarray(filled)
+    for sx_w, sy_w in ((1200, 1200), (553, 495), (1847, 495)):
+        px_i = max(0, min(479, sx_w // 5))
+        py_i = max(0, min(479, sy_w // 5))
+        if comp_im.getpixel((px_i, py_i)) == 255:
+            ImageDraw.floodfill(comp_im, (px_i, py_i), 200)
+    solid = (np.asarray(comp_im) == 200)
+    _ARCHIPELAGO_BASE_SOLID_480 = solid
+    return solid
+
+
+def _get_base_shore_distance_480() -> np.ndarray:
+    """Returns cached 480x480 float32 distance (in world px) from the base Ocean Archipelago shoreline."""
+    global _ARCHIPELAGO_BASE_DIST_480
+    if _ARCHIPELAGO_BASE_DIST_480 is None:
+        _ARCHIPELAGO_BASE_DIST_480 = _compute_shore_distance_px(_get_base_solid_island_480(), cell_px=5.0)
+    return _ARCHIPELAGO_BASE_DIST_480
+
+
+def _erase_static_backdrop_foam(
+    arr_rgb: np.ndarray,
+    *,
+    raw_era: str = "Cave Era",
+    is_snowy: bool = False,
+) -> np.ndarray:
+    """Replaces frozen static painted white surf rings (and static snow ice floes) outside the island coastline
+    with a silky-smooth, era-matched foam-free coastal ocean gradient so live animated waves own every shoreline."""
+    re_name = str(raw_era or "Cave Era").strip()
+    is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
+    is_ind = (not is_snowy) and re_name == "Industrial Age"
+    if is_fut:
+        c_shallow = np.array((24.0, 174.0, 210.0), dtype=np.float32)
+        c_mid = np.array((11.0, 66.0, 118.0), dtype=np.float32)
+        c_deep = np.array((7.0, 26.0, 58.0), dtype=np.float32)
+    elif is_snowy:
+        c_shallow = np.array((76.0, 198.0, 212.0), dtype=np.float32)
+        c_mid = np.array((26.0, 134.0, 158.0), dtype=np.float32)
+        c_deep = np.array((16.0, 74.0, 108.0), dtype=np.float32)
+    elif is_ind:
+        c_shallow = np.array((62.0, 184.0, 192.0), dtype=np.float32)
+        c_mid = np.array((22.0, 124.0, 146.0), dtype=np.float32)
+        c_deep = np.array((12.0, 74.0, 98.0), dtype=np.float32)
+    else:
+        c_shallow = np.array((48.0, 208.0, 212.0), dtype=np.float32)
+        c_mid = np.array((14.0, 152.0, 174.0), dtype=np.float32)
+        c_deep = np.array((10.0, 92.0, 120.0), dtype=np.float32)
+
+    dist_480 = _get_base_shore_distance_480()
+    # Upsample smooth float32 distance map to 2400x2400 using exact normalized 16-bit/float32 Pillow resize.
+    d_im = Image.fromarray(dist_480).resize((WORLD_SIZE, WORLD_SIZE), Image.Resampling.BILINEAR)
+    d_full = np.asarray(d_im, dtype=np.float32)
+
+    # Smooth 3-stop bathymetry gradient: luminous shallow turquoise lagoon -> vibrant mid teal -> deep ocean horizon.
+    t_mid = np.clip(d_full / 145.0, 0.0, 1.0) ** 0.85
+    t_deep = np.clip((d_full - 115.0) / 310.0, 0.0, 1.0) ** 0.90
+    ocean = c_shallow * (1.0 - t_mid[..., None]) + c_mid * t_mid[..., None]
+    ocean = ocean * (1.0 - t_deep[..., None]) + c_deep * t_deep[..., None]
+
+    # Subtle cinematic aerial depth darkening near the top horizon (matches original painted backdrops' mood!).
+    y_grad = np.linspace(0.84, 1.02, WORLD_SIZE, dtype=np.float32)[:, None, None]
+    ocean = np.clip(ocean * y_grad, 0.0, 255.0)
+
+    # Crisp 5px feather right outside the exact dry beach/cliff ink line: 100% preserves beaches, cliffs, icicles & bridges
+    # while completely erasing 100% of the static painted white surf foam stripes!
+    alpha = np.clip((d_full - 0.5) / 5.0, 0.0, 1.0)[..., None]
+    out = arr_rgb.astype(np.float32) * (1.0 - alpha) + ocean * alpha
+    return np.clip(out, 0.0, 255.0).astype(np.uint8)
+
+
+def _build_unified_shore_distance_480(
+    *,
+    day: int,
+    off_island_pts: list[tuple[float, float, float, float]] | None = None,
+    cluster_bridges: list[tuple[float, float, float, float]] | None = None,
+    link_dist: float = 175.0,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Builds unified 480x480 `(shore_dist_px, bridge_mask)` combining the main island, NW/NE islets, all unlocked
+    expansion islands, and all clustered mini-islands, plus a bridge/pier deck mask that keeps wooden/stone planks dry."""
+    solid = _get_base_solid_island_480().copy()
+    yy, xx = np.mgrid[0:480, 0:480].astype(np.float32)
+    wx = xx * 5.0 + 2.5
+    wy = yy * 5.0 + 2.5
+    bridge_mask = np.zeros((480, 480), dtype=bool)
+
+    # 1. Expansion island sandy beach footprints + connecting bridges.
+    for _, icx, icy, irx, iry, bx0, by0, bx1, by1 in _archipelago_expansion_islands(day):
+        solid |= (((wx - icx) / (irx + 12.0)) ** 2 + ((wy - (icy + 13.0)) / (iry + 17.0)) ** 2 <= 1.0)
+        vx, vy = bx1 - bx0, by1 - by0
+        s2 = max(1.0, vx * vx + vy * vy)
+        pr = np.clip(((wx - bx0) * vx + (wy - by0) * vy) / s2, 0.0, 1.0)
+        bridge_mask |= (np.hypot(wx - (bx0 + pr * vx), wy - (by0 + pr * vy)) <= 22.0)
+
+    # 2. Dynamic clustered mini-island beach footprints (single islets + unified organic multi-home clusters).
+    if off_island_pts:
+        for comp in _cluster_off_island_points(off_island_pts, link_dist=link_dist):
+            if len(comp) == 1:
+                x, y, rx, ry = comp[0]
+                solid |= (((wx - x) / (rx + 6.0)) ** 2 + ((wy - (y + 14.0)) / (ry + 8.0)) ** 2 <= 1.0)
+            else:
+                for x, y, rx, ry in comp:
+                    solid |= (((wx - x) / (rx + 10.0)) ** 2 + ((wy - (y + 16.5)) / (ry + 13.5)) ** 2 <= 1.0)
+                for i in range(len(comp)):
+                    for j in range(i + 1, len(comp)):
+                        p1, p2 = comp[i], comp[j]
+                        if math.hypot(p1[0] - p2[0], p1[1] - p2[1]) <= link_dist:
+                            vx, vy = p2[0] - p1[0], p2[1] - p1[1]
+                            s2 = max(1.0, vx * vx + vy * vy)
+                            pr = np.clip(((wx - p1[0]) * vx + (wy - (p1[1] + 8.0)) * vy) / s2, 0.0, 1.0)
+                            solid |= (np.hypot(wx - (p1[0] + pr * vx), wy - (p1[1] + 8.0 + pr * vy)) <= 37.0)
+
+    # 3. Cluster footbridges + south harbor dock pier so waves wash naturally under piers/decks.
+    for sx0, sy0, sx1, sy1 in (cluster_bridges or ()):
+        vx, vy = sx1 - sx0, sy1 - sy0
+        s2 = max(1.0, vx * vx + vy * vy)
+        pr = np.clip(((wx - sx0) * vx + (wy - sy0) * vy) / s2, 0.0, 1.0)
+        bridge_mask |= (np.hypot(wx - (sx0 + pr * vx), wy - (sy0 + pr * vy)) <= 16.0)
+    if day >= 2:
+        bridge_mask |= (wx >= 1005.0) & (wx <= 1110.0) & (wy >= 1715.0) & (wy <= 1835.0)
+
+    return _compute_shore_distance_px(solid, cell_px=5.0), bridge_mask
+
+
 def _get_archipelago_land_mask(day: int = 1) -> np.ndarray | None:
     """Returns a fast 240x240 (10px/cell) boolean mask of interior dry grass on the main island + unlocked expansion islands."""
     global _ARCHIPELAGO_LAND_MASK
@@ -1436,9 +1642,8 @@ def _draw_mini_island_pad(
     c = _archipelago_terrain_colors(raw_era, is_snowy)
     is_fut = (not is_snowy) and str(raw_era).strip() in ("Cyber Age", "Space Age")
     cy = y + 8.0
-    # Shallow turquoise glow + soft white surf foam ring
-    draw.ellipse((x - rx - 20, cy - ry - 12, x + rx + 20, cy + ry + 26), fill=(*c["shallow"], 115))
-    draw.ellipse((x - rx - 12, cy - ry - 6, x + rx + 12, cy + ry + 19), outline=(*c["foam"], 215), width=3)
+    # Shallow turquoise glow (live animated white surf waves wrap this islet per frame)
+    draw.ellipse((x - rx - 22, cy - ry - 14, x + rx + 22, cy + ry + 28), fill=(*c["shallow"], 125))
     # Golden sandy rim (or snow/slate coastal apron)
     draw.ellipse((x - rx - 6, cy - ry - 2, x + rx + 6, cy + ry + 14), fill=c["sand"], outline=c["rim"], width=2)
     # Chunky 2.5D earthen cliff wall drop skirt
@@ -1603,6 +1808,7 @@ def _build_and_draw_clustered_mini_islands(
     raw_era: str,
     is_snowy: bool,
     link_dist: float = 175.0,
+    out_bridges: list[tuple[float, float, float, float]] | None = None,
 ) -> tuple[np.ndarray, np.ndarray | None]:
     """Renders nearby off-island homes (`cluster >= 2`) as unified lush organic grassy mini-islands with merged
     shorelines, cozy internal footpaths, wildflowers & grounded arched bridges; isolated single homes (`== 1`)
@@ -1662,12 +1868,12 @@ def _build_and_draw_clustered_mini_islands(
         for p1, p2 in edges:
             draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=(*c["shallow"], 118), width=118)
 
-        # Layer 2: Unified outer curling white surf foam ring (drawn across ALL blobs before sand hides interior rings!)
+        # Layer 2: Soft inner shallow turquoise lagoon halo (live inward-rolling white surf waves render per frame!)
         for x, y, rx, ry in comp:
             cy = y + 8.0
-            draw.ellipse((x - rx - 21, cy - ry - 14, x + rx + 21, cy + ry + 32), fill=(*c["foam"], 215))
+            draw.ellipse((x - rx - 22, cy - ry - 15, x + rx + 22, cy + ry + 33), fill=(*c["shallow"], 145))
         for p1, p2 in edges:
-            draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=(*c["foam"], 215), width=88)
+            draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=(*c["shallow"], 145), width=90)
 
         # Layer 3: Unified warm golden sandy beach rim (no interior seams!)
         for x, y, rx, ry in comp:
@@ -1754,7 +1960,10 @@ def _build_and_draw_clustered_mini_islands(
                     bridge_spans_to_draw.append(best_pair)
 
     # Draw queued cluster footbridges solidly anchored on top of both grass shores (capped at 6 so water stays open).
-    for sx0, sy0, sx1, sy1 in bridge_spans_to_draw[:6]:
+    drawn_bridges = bridge_spans_to_draw[:6]
+    if out_bridges is not None:
+        out_bridges.extend(drawn_bridges)
+    for sx0, sy0, sx1, sy1 in drawn_bridges:
         _draw_archipelago_bridge_span(draw, sx0, sy0, sx1, sy1, raw_era=re_name, is_snowy=is_snowy, width_half=14.0, draw_lanterns=False)
         if upd_water is not None:
             vx, vy = sx1 - sx0, sy1 - sy0
@@ -1780,12 +1989,10 @@ def _draw_expansion_islands_and_bridges(
     c = _archipelago_terrain_colors(re_name, is_snowy)
     is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
 
-    # 1. Shallow turquoise water halos & curling double white surf foam rings first.
+    # 1. Soft shallow turquoise lagoon halos (live inward-rolling white surf waves render per frame!).
     for _, icx, icy, irx, iry, *_ in islands:
-        draw.ellipse((icx - irx - 58, icy - iry - 44, icx + irx + 58, icy + iry + 68), fill=(*c["shallow"], 88))
-        draw.ellipse((icx - irx - 38, icy - iry - 26, icx + irx + 38, icy + iry + 52), fill=(*c["shallow"], 145))
-        draw.ellipse((icx - irx - 28, icy - iry - 18, icx + irx + 28, icy + iry + 44), outline=(*c["foam"], 165), width=4)
-        draw.ellipse((icx - irx - 18, icy - iry - 11, icx + irx + 18, icy + iry + 35), outline=(*c["foam"], 235), width=5)
+        draw.ellipse((icx - irx - 62, icy - iry - 46, icx + irx + 62, icy + iry + 72), fill=(*c["shallow"], 82))
+        draw.ellipse((icx - irx - 36, icy - iry - 24, icx + irx + 36, icy + iry + 48), fill=(*c["shallow"], 132))
 
     # 2. Sculpted sandy beach, chunky 2.5D earthen cliff wall, and sunlit grass top for every unlocked island!
     for idx_i, (_, icx, icy, irx, iry, *_) in enumerate(islands):
@@ -1985,57 +2192,68 @@ def _draw_animated_ocean_waves(
     is_snowy: bool,
     water_mask: np.ndarray | None,
 ) -> None:
-    """Renders lively moving ocean wave swells, pulsing shoreline surf foam rings & sunlit water sparkles."""
+    """Renders drifting open-ocean wave swells, sunlit glints & live gently bobbing arctic ice floes on snowy days."""
     re_name = str(raw_era or "Cave Era").strip()
     is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
-    trough_rgb = (8, 34, 68) if is_fut else ((16, 86, 118) if is_snowy else (8, 118, 134))
-    crest_rgb = (118, 248, 255) if is_fut else (240, 252, 255)
-    spark_rgb = (176, 252, 255) if is_fut else (255, 253, 232)
+    trough_rgb = (8, 34, 68) if is_fut else ((12, 74, 108) if is_snowy else (8, 108, 128))
+    crest_rgb = (132, 248, 255) if is_fut else (244, 253, 255)
+    spark_rgb = (186, 253, 255) if is_fut else (255, 253, 232)
 
-    # 1. Pulsing breathing shoreline surf-foam rings around NW/NE islets & unlocked expansion islands!
-    surf_rings: list[tuple[float, float, float, float, float]] = [
-        (553.0, 548.0, 258.0, 128.0, 0.0),
-        (1847.0, 548.0, 258.0, 128.0, 1.7),
-    ]
-    for idx_e, (_, icx, icy, irx, iry, *_) in enumerate(_archipelago_expansion_islands(day)):
-        surf_rings.append((icx, icy + 12.0, irx + 22.0, iry + 26.0, 0.9 + idx_e * 1.1))
-    for rcx, rcy, rrx, rry, rph in surf_rings:
-        if not (x0 - rrx - 60 <= rcx <= x1 + rrx + 60 and y0 - rry - 60 <= rcy <= y1 + rry + 60):
-            continue
-        pulse_u = (t_s * 0.42 + rph * 0.25) % 1.0
-        grow = pulse_u * 26.0
-        alpha_s = int(math.sin(pulse_u * math.pi) * (145 if is_fut else 175))
-        if alpha_s <= 10:
-            continue
-        sx, sy = to_screen(rcx, rcy)
-        rx_s, ry_s = (rrx + grow) * zoom, (rry + grow * 0.78) * zoom
-        draw.ellipse((sx - rx_s, sy - ry_s, sx + rx_s, sy + ry_s), outline=(*crest_rgb, alpha_s), width=max(1, int(2.8 * zoom)))
+    # 1. On snowy days (Day 1 / Ice Age), draw 6 charming chunky hand-inked ice floes gently bobbing & drifting on the waves!
+    if is_snowy:
+        ink_ice = (36, 52, 68, 235)
+        floes = (
+            (1465.0, 440.0, 52.0, 28.0, 0.2),   # NE open bay
+            (395.0, 915.0, 68.0, 34.0, 1.3),    # West mid bay
+            (355.0, 1015.0, 30.0, 16.0, 2.1),   # West small companion floe
+            (425.0, 1945.0, 92.0, 48.0, 0.8),   # SW bay large floe
+            (605.0, 2065.0, 36.0, 20.0, 2.9),   # SW small floe
+            (1975.0, 1985.0, 96.0, 44.0, 1.9),  # SE bay large floe
+            (2045.0, 1815.0, 32.0, 16.0, 3.4),  # SE small companion floe
+        )
+        for fx0, fy0, rx, ry, ph in floes:
+            gx = fx0 + math.sin(t_s * 0.52 + ph) * 14.0
+            gy = fy0 + math.cos(t_s * 0.78 + ph * 1.4) * 7.5
+            if not (x0 - rx - 45 <= gx <= x1 + rx + 45 and y0 - ry - 45 <= gy <= y1 + ry + 45):
+                continue
+            if water_mask is not None and not _is_on_archipelago_land(water_mask, gx, gy):
+                continue
+            sx, sy = to_screen(gx, gy)
+            rxs, rys = rx * zoom, ry * zoom
+            # Pulsing icy-white lapping wave ring expanding outward around each bobbing ice slab!
+            for r_off in (0.0, 0.5):
+                ru = (t_s * 0.45 + ph * 0.2 + r_off) % 1.0
+                ra = int(math.sin(ru * math.pi) * 155)
+                if ra > 10:
+                    grow = (4.0 + ru * 20.0) * zoom
+                    draw.ellipse(
+                        (sx - rxs - grow, sy - rys * 0.85 - grow * 0.65 + 6 * zoom, sx + rxs + grow, sy + rys + grow * 0.72 + 6 * zoom),
+                        outline=(226, 248, 255, ra),
+                        width=max(1, int(2.4 * zoom)),
+                    )
+            # Soft turquoise-navy submerged shadow + faceted chunky 3D ice wall + crisp snow cap
+            pts_top = [
+                (sx - rxs * 0.92, sy - rys * 0.22),
+                (sx - rxs * 0.35, sy - rys * 0.92),
+                (sx + rxs * 0.48, sy - rys * 0.78),
+                (sx + rxs * 0.96, sy - rys * 0.08),
+                (sx + rxs * 0.64, sy + rys * 0.74),
+                (sx - rxs * 0.24, sy + rys * 0.88),
+                (sx - rxs * 0.86, sy + rys * 0.48),
+            ]
+            wall_h = max(4.0, ry * 0.34 * zoom)
+            pts_bot = [(px, py + wall_h) for px, py in pts_top]
+            pts_sh = [(px, py + wall_h + 4.0 * zoom) for px, py in pts_top]
+            draw.polygon(pts_sh, fill=(10, 56, 86, 85))
+            draw.polygon(pts_bot, fill=(166, 206, 228, 252), outline=ink_ice, width=max(1, int(2.0 * zoom)))
+            draw.polygon(pts_top, fill=(242, 250, 255, 255), outline=ink_ice, width=max(1, int(2.2 * zoom)))
+            # Subtle inner highlight bevel
+            draw.line((pts_top[1][0], pts_top[1][1] + 2 * zoom, pts_top[2][0], pts_top[2][1] + 2 * zoom), fill=(255, 255, 255, 220), width=max(1, int(2.0 * zoom)))
 
-    # 2. Gentle pulsing white surf arcs hugging the painted central island's curving left/right/north/south bays!
-    coast_arcs = (
-        (1200.0, 675.0, 250.0, 32.0, 195, 345, 0.3),
-        (715.0, 920.0, 42.0, 118.0, 115, 245, 1.2),
-        (1685.0, 920.0, 42.0, 118.0, -65, 65, 2.1),
-        (655.0, 1340.0, 38.0, 112.0, 110, 250, 0.8),
-        (1745.0, 1340.0, 38.0, 112.0, -70, 70, 2.7),
-        (1155.0, 1895.0, 138.0, 56.0, 185, 355, 1.5),
-    )
-    for ax, ay, arx, ary, a0, a1, aph in coast_arcs:
-        if not (x0 - arx - 50 <= ax <= x1 + arx + 50 and y0 - ary - 50 <= ay <= y1 + ary + 50):
-            continue
-        u_c = (t_s * 0.48 + aph * 0.3) % 1.0
-        shift = (u_c - 0.5) * 18.0 * zoom
-        aa = int(math.sin(u_c * math.pi) * 165)
-        if aa <= 12:
-            continue
-        sx, sy = to_screen(ax, ay)
-        rx_s, ry_s = arx * zoom + shift * 0.5, ary * zoom + shift * 0.4
-        draw.arc((sx - rx_s, sy - ry_s, sx + rx_s, sy + ry_s), a0, a1, fill=(*crest_rgb, aa), width=max(2, int(3.0 * zoom)))
-
-    # 3. 42 sweeping curved 2-layer ocean wave swells drifting slowly across guaranteed open `water_mask`!
+    # 2. Sweeping curved 2-layer open-ocean wave swells gliding steadily across open `water_mask`!
     for wx0, wy0, wlen, wspd, wph in _OCEAN_WAVE_ANCHORS:
-        drift_x = math.sin(t_s * 0.62 + wph) * wspd * 2.1
-        drift_y = math.cos(t_s * 0.44 + wph * 1.3) * 10.0
+        drift_x = math.sin(t_s * 0.75 + wph) * wspd * 2.6
+        drift_y = math.cos(t_s * 0.56 + wph * 1.3) * 14.0
         gx, gy = wx0 + drift_x, wy0 + drift_y
         if not (x0 - 95 <= gx <= x1 + 95 and y0 - 45 <= gy <= y1 + 45):
             continue
@@ -2046,20 +2264,18 @@ def _draw_animated_ocean_waves(
             and _is_on_archipelago_land(water_mask, gx + wlen * 0.42, gy)
         ):
             continue
-        phase_a = 0.36 + 0.64 * (0.5 + 0.5 * math.sin(t_s * 2.2 + wph))
+        phase_a = 0.32 + 0.68 * (0.5 + 0.5 * math.sin(t_s * 2.45 + wph))
         sx, sy = to_screen(gx, gy)
-        hl = wlen * 0.5 * zoom
-        arch_h = 5.5 * zoom
-        # Soft dark-teal trough shadow underneath the white rolling crest
+        hl = wlen * 0.52 * zoom
+        arch_h = 6.2 * zoom
         pts_sh = [
-            (sx - hl, sy + 4 * zoom),
-            (sx - hl * 0.42, sy + 4 * zoom - arch_h),
-            (sx, sy + 4 * zoom),
-            (sx + hl * 0.42, sy + 4 * zoom - arch_h),
-            (sx + hl, sy + 4 * zoom),
+            (sx - hl, sy + 4.5 * zoom),
+            (sx - hl * 0.42, sy + 4.5 * zoom - arch_h),
+            (sx, sy + 4.5 * zoom),
+            (sx + hl * 0.42, sy + 4.5 * zoom - arch_h),
+            (sx + hl, sy + 4.5 * zoom),
         ]
-        draw.line(pts_sh, fill=(*trough_rgb, int(92 * phase_a)), width=max(2, int(3.2 * zoom)))
-        # Crisp rolling creamy-white / cyan double-bump ocean swell crest!
+        draw.line(pts_sh, fill=(*trough_rgb, int(98 * phase_a)), width=max(2, int(3.4 * zoom)))
         pts_w = [
             (sx - hl, sy),
             (sx - hl * 0.42, sy - arch_h),
@@ -2067,14 +2283,185 @@ def _draw_animated_ocean_waves(
             (sx + hl * 0.42, sy - arch_h),
             (sx + hl, sy),
         ]
-        draw.line(pts_w, fill=(*crest_rgb, int(175 * phase_a)), width=max(2, int(2.6 * zoom)))
-        # Occasional sunlit 4-point diamond glint riding the wave peak
-        if phase_a > 0.74:
-            sp_a = int(225 * ((phase_a - 0.74) / 0.26))
-            sr = 4.2 * zoom
+        draw.line(pts_w, fill=(*crest_rgb, int(188 * phase_a)), width=max(2, int(2.8 * zoom)))
+        if phase_a > 0.70:
+            sp_a = int(235 * ((phase_a - 0.70) / 0.30))
+            sr = 4.6 * zoom
             gx_s, gy_s = sx + hl * 0.28, sy - arch_h * 0.85
-            draw.line((gx_s - sr, gy_s, gx_s + sr, gy_s), fill=(*spark_rgb, sp_a), width=max(1, int(1.6 * zoom)))
-            draw.line((gx_s, gy_s - sr, gx_s, gy_s + sr), fill=(*spark_rgb, sp_a), width=max(1, int(1.6 * zoom)))
+            draw.line((gx_s - sr, gy_s, gx_s + sr, gy_s), fill=(*spark_rgb, sp_a), width=max(1, int(1.8 * zoom)))
+            draw.line((gx_s, gy_s - sr, gx_s, gy_s + sr), fill=(*spark_rgb, sp_a), width=max(1, int(1.8 * zoom)))
+
+
+def _apply_live_ocean_shader(
+    frame: Image.Image,
+    t_s: float,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    *,
+    shore_dist_480: np.ndarray,
+    bridge_mask_480: np.ndarray | None = None,
+    raw_era: str = "Cave Era",
+    is_snowy: bool = False,
+) -> None:
+    """Renders real-time inward-rolling breaking waves, crashing beach swash & caustic ocean shimmer onto `frame`.
+
+    Runs in vectorized float32 NumPy at 360x640 (1/3 scale) and smoothly bilinear-composites over water pixels only,
+    so waves physically travel inward and break organically along EVERY edge of the main island, NW/NE islets,
+    all unlocked expansion islands, and all dynamic clustered mini-islands across all 10 eras!
+    """
+    sw, sh = 360, 640
+    h_g, w_g = shore_dist_480.shape
+    cell_px = float(WORLD_SIZE) / float(w_g)
+
+    wx_1d = np.linspace(x0, x1, sw, dtype=np.float32)
+    wy_1d = np.linspace(y0, y1, sh, dtype=np.float32)
+    gx_f = np.clip(wx_1d / cell_px, 0.0, float(w_g - 1) - 1e-4)
+    gy_f = np.clip(wy_1d / cell_px, 0.0, float(h_g - 1) - 1e-4)
+    ix0 = gx_f.astype(np.int32)
+    iy0 = gy_f.astype(np.int32)
+    ix1 = ix0 + 1
+    iy1 = iy0 + 1
+    fx = (gx_f - ix0)[None, :]
+    fy = (gy_f - iy0)[:, None]
+
+    # Exact sub-pixel bilinear sample of the unified shoreline distance field (in world px).
+    d00 = shore_dist_480[iy0[:, None], ix0[None, :]]
+    d01 = shore_dist_480[iy0[:, None], ix1[None, :]]
+    d10 = shore_dist_480[iy1[:, None], ix0[None, :]]
+    d11 = shore_dist_480[iy1[:, None], ix1[None, :]]
+    dist = (d00 * (1.0 - fx) + d01 * fx) * (1.0 - fy) + (d10 * (1.0 - fx) + d11 * fx) * fy
+
+    # Quick skip if camera is zoomed completely inside dry land with zero visible shoreline/water.
+    if not np.any(dist > 0.2):
+        return
+
+    wx = wx_1d[None, :]
+    wy = wy_1d[:, None]
+    re_name = str(raw_era or "Cave Era").strip()
+    is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
+    is_ind = (not is_snowy) and re_name == "Industrial Age"
+
+    if is_fut:
+        crest_c = np.array((218.0, 254.0, 255.0), dtype=np.float32)
+        foam_c = np.array((92.0, 242.0, 255.0), dtype=np.float32)
+        swash_c = np.array((44.0, 212.0, 248.0), dtype=np.float32)
+        trough_c = np.array((4.0, 18.0, 48.0), dtype=np.float32)
+        swell_hi = np.array((56.0, 204.0, 238.0), dtype=np.float32)
+    elif is_snowy:
+        crest_c = np.array((248.0, 254.0, 255.0), dtype=np.float32)
+        foam_c = np.array((224.0, 246.0, 255.0), dtype=np.float32)
+        swash_c = np.array((148.0, 228.0, 244.0), dtype=np.float32)
+        trough_c = np.array((10.0, 62, 92.0), dtype=np.float32)
+        swell_hi = np.array((118.0, 216.0, 232.0), dtype=np.float32)
+    elif is_ind:
+        crest_c = np.array((238.0, 248.0, 250.0), dtype=np.float32)
+        foam_c = np.array((206.0, 234.0, 238.0), dtype=np.float32)
+        swash_c = np.array((102.0, 202.0, 210.0), dtype=np.float32)
+        trough_c = np.array((10.0, 64.0, 86.0), dtype=np.float32)
+        swell_hi = np.array((88.0, 198.0, 206.0), dtype=np.float32)
+    else:
+        crest_c = np.array((250.0, 254.0, 255.0), dtype=np.float32)
+        foam_c = np.array((228.0, 250.0, 252.0), dtype=np.float32)
+        swash_c = np.array((108.0, 236.0, 236.0), dtype=np.float32)
+        trough_c = np.array((6.0, 78.0, 106.0), dtype=np.float32)
+        swell_hi = np.array((92.0, 232.0, 228.0), dtype=np.float32)
+
+    # Strict ocean mask: smoothly feathers over the exact 0..3px wet shoreline edge (zero bleed onto inland grass/cliffs!).
+    in_water = np.clip(dist / 3.0, 0.0, 1.0)
+    if bridge_mask_480 is not None:
+        on_bridge = bridge_mask_480[iy0[:, None], ix0[None, :]]
+        in_water = np.where(on_bridge, 0.0, in_water)
+
+    # 1. Flowing open-ocean wind swell bands & shallow turquoise lagoon caustics (moves continuously across entire sea!).
+    sw1 = np.sin(wx * 0.015 + wy * 0.024 + t_s * 1.42)
+    sw2 = np.cos(wx * 0.025 - wy * 0.018 - t_s * 1.08)
+    swell = sw1 * 0.58 + sw2 * 0.42
+    swell_light = np.clip((swell - 0.12) * 0.85, 0.0, 1.0) * 0.22
+    swell_dark = np.clip((-swell - 0.14) * 0.85, 0.0, 1.0) * 0.26
+    shallow_zone = np.clip(1.0 - dist / 165.0, 0.0, 1.0)
+    caustic_raw = np.abs(np.sin(wx * 0.042 + wy * 0.031 + t_s * 1.65) + np.cos(wx * 0.033 - wy * 0.046 - t_s * 1.25))
+    caustic = np.clip(1.0 - caustic_raw * 3.8, 0.0, 1.0) * shallow_zone * 0.24
+
+    # 2. Organic inward-rolling breaking wave trains (physically scrolling from d=160px -> d=0px shore edge!).
+    warp = (
+        13.5 * np.sin(wx * 0.019 + wy * 0.014 + t_s * 1.18)
+        + 7.5 * np.cos(wx * 0.037 - wy * 0.028 - t_s * 0.92)
+    )
+    d_eff = dist + warp
+    # Increasing `t_s` moves constant-phase crests steadily INWARD toward `dist == 0`!
+    phase = (d_eff / 50.0 + t_s * 0.58) % 1.0
+    shore_env = np.clip(1.0 - dist / 160.0, 0.0, 1.0) ** 1.05
+    # Organic along-shore wave breakup so outer swells curl as natural broken white ribbons and fuse near impact!
+    breakup = 0.50 + 0.50 * np.sin(wx * 0.026 - wy * 0.023 + t_s * 0.76 + d_eff * 0.035)
+    ribbon_vis = np.clip((breakup - (0.34 - 0.26 * shore_env)) * 2.4, 0.0, 1.0)
+
+    # Crisp 2.5D wave trough shadow directly behind each inward-moving white crest (adds physical wave height!).
+    trough_band = np.exp(-((phase - 0.65) / 0.13) ** 2) * shore_env * ribbon_vis * 0.36
+    # Sharp bright curling white/cyan foam crest widening & brightening right before crashing on the shore!
+    crest_w = 0.058 + 0.046 * shore_env
+    train_crest = np.exp(-((phase - 0.50) / crest_w) ** 2) * (0.28 + 0.72 * shore_env) * ribbon_vis
+    train_core = np.clip((train_crest - 0.42) * 2.4, 0.0, 1.0)
+
+    # 3. Dual out-of-phase active shoreline swash / surge slapping directly ON the beach & cliff edges (0..32px)!
+    shore_lag = wx * 0.014 - wy * 0.016 + 0.85 * np.sin(wx * 0.008 + wy * 0.010)
+    u_a = 0.5 + 0.5 * np.sin(t_s * 2.35 + shore_lag)
+    u_b = 0.5 + 0.5 * np.sin(t_s * 2.35 + shore_lag + math.pi)
+    reach_a = 3.5 + u_a * 24.5 + 3.5 * np.sin(wx * 0.065 + wy * 0.055)
+    reach_b = 3.5 + u_b * 24.5 + 3.5 * np.cos(wx * 0.058 - wy * 0.062)
+
+    # Leading foaming lip of Surge A & Surge B (brightest as each surge rushes inward toward the beach!).
+    lip_a = np.exp(-((dist - reach_a) / 4.2) ** 2) * (0.55 + 0.45 * (1.0 - u_a))
+    lip_b = np.exp(-((dist - reach_b) / 3.9) ** 2) * (0.48 + 0.42 * (1.0 - u_b))
+    # Frothy translucent aqua backwash sheet sliding out between the edge (`d=0`) and the surge lip!
+    wash_a = np.clip((reach_a - dist) / 9.0, 0.0, 1.0) * np.clip(1.0 - dist / 30.0, 0.0, 1.0) * (0.34 + 0.14 * (1.0 - u_a))
+    wash_b = np.clip((reach_b - dist) / 9.0, 0.0, 1.0) * np.clip(1.0 - dist / 28.0, 0.0, 1.0) * (0.28 + 0.12 * (1.0 - u_b))
+    # Tiny energetic splash-burst shimmer right on impact against the beach/cliff rim (`d = 0..8px`)!
+    impact = np.exp(-((dist - 2.5) / 3.8) ** 2) * (0.45 + 0.55 * np.maximum(1.0 - u_a, 1.0 - u_b) ** 2)
+
+    # Composite all layers cleanly into one lightweight RGBA overlay buffer at 360x640 -> bilinear paste onto 1080x1920!
+    dark_a = np.clip((swell_dark + trough_band) * in_water, 0.0, 0.52)
+    wash_amt = np.clip(np.maximum(wash_a, wash_b) + caustic + swell_light, 0.0, 0.62)
+    foam_amt = np.clip(np.maximum.reduce([train_crest * 0.86, lip_a * 0.94, lip_b * 0.82, impact * 0.88]), 0.0, 0.96)
+    core_amt = np.clip(np.maximum(train_core, np.maximum(lip_a, impact) * 0.85), 0.0, 1.0)
+
+    # Start from dark trough shadow, then alpha-over luminous aqua swash/caustic, then curling white/cyan breaking foam.
+    out_r = trough_c[0] * dark_a
+    out_g = trough_c[1] * dark_a
+    out_b = trough_c[2] * dark_a
+    out_a = dark_a
+
+    # Soft blend of sunlit swell/caustic/backwash apron
+    wa = wash_amt * in_water
+    mix_s = np.clip(np.maximum(wash_a, wash_b) * 2.2, 0.0, 1.0)
+    sr_c = swell_hi[0] * (1.0 - mix_s) + swash_c[0] * mix_s
+    sg_c = swell_hi[1] * (1.0 - mix_s) + swash_c[1] * mix_s
+    sb_c = swell_hi[2] * (1.0 - mix_s) + swash_c[2] * mix_s
+    out_r = sr_c * wa + out_r * (1.0 - wa)
+    out_g = sg_c * wa + out_g * (1.0 - wa)
+    out_b = sb_c * wa + out_b * (1.0 - wa)
+    out_a = wa + out_a * (1.0 - wa)
+
+    # Crisp breaking wave foam & blazing impact rim core on top!
+    fa = foam_amt * in_water
+    fr_c = foam_c[0] * (1.0 - core_amt) + crest_c[0] * core_amt
+    fg_c = foam_c[1] * (1.0 - core_amt) + crest_c[1] * core_amt
+    fb_c = foam_c[2] * (1.0 - core_amt) + crest_c[2] * core_amt
+    out_r = fr_c * fa + out_r * (1.0 - fa)
+    out_g = fg_c * fa + out_g * (1.0 - fa)
+    out_b = fb_c * fa + out_b * (1.0 - fa)
+    out_a = fa + out_a * (1.0 - fa)
+
+    safe_a = np.maximum(out_a, 1e-4)
+    rgba = np.empty((sh, sw, 4), dtype=np.uint8)
+    rgba[..., 0] = np.clip(out_r / safe_a, 0.0, 255.0).astype(np.uint8)
+    rgba[..., 1] = np.clip(out_g / safe_a, 0.0, 255.0).astype(np.uint8)
+    rgba[..., 2] = np.clip(out_b / safe_a, 0.0, 255.0).astype(np.uint8)
+    rgba[..., 3] = np.clip(out_a * 255.0, 0.0, 255.0).astype(np.uint8)
+
+    ov_im = Image.fromarray(rgba).resize((OUT_W, OUT_H), Image.Resampling.BILINEAR)
+    frame.paste(ov_im, (0, 0), ov_im)
 
 
 def _draw_ocean_fishing_boats(
@@ -2182,10 +2569,11 @@ def _build_ocean_archipelago_canvas(
     snow_mode: str,
     is_ice_active: bool,
 ) -> Image.Image:
-    """Constructs the 2400x2400 painted Ocean Archipelago base world with snow/melt & futuristic era swaps."""
+    """Constructs the 2400x2400 Ocean Archipelago world with snow/melt & futuristic era swaps and foam-free live ocean."""
     re_name = str(raw_era or "Cave Era").strip()
     if is_ice_active or snow_mode == "ice_age" or snow_mode == "day1_snow":
-        return Image.fromarray(_load_ocean_archipelago_array("snow").copy())
+        arr = _load_ocean_archipelago_array("snow").copy()
+        return Image.fromarray(_erase_static_backdrop_foam(arr, raw_era=re_name, is_snowy=True))
     if snow_mode in ("day2_melt", "day3_thaw"):
         base_f = _load_ocean_archipelago_array("base").astype(np.float32)
         snow_f = _load_ocean_archipelago_array("snow").astype(np.float32)
@@ -2195,11 +2583,13 @@ def _build_ocean_archipelago_canvas(
         melt_w = 180.0
         # Smooth radial melt centered on the central campfire (1200, 1200): lush green inside, frosty snow rim outside!
         snow_alpha = np.clip((dist - (melt_r - melt_w * 0.5)) / melt_w, 0.0, 1.0)[..., None]
-        blended = base_f * (1.0 - snow_alpha) + snow_f * snow_alpha
-        return Image.fromarray(np.clip(blended, 0, 255).astype(np.uint8))
+        blended = np.clip(base_f * (1.0 - snow_alpha) + snow_f * snow_alpha, 0, 255).astype(np.uint8)
+        return Image.fromarray(_erase_static_backdrop_foam(blended, raw_era=re_name, is_snowy=(snow_mode == "day2_melt")))
     if re_name in ("Cyber Age", "Space Age"):
-        return Image.fromarray(_load_ocean_archipelago_array("space").copy())
-    return Image.fromarray(_load_ocean_archipelago_array("base").copy())
+        arr = _load_ocean_archipelago_array("space").copy()
+        return Image.fromarray(_erase_static_backdrop_foam(arr, raw_era=re_name, is_snowy=False))
+    arr = _load_ocean_archipelago_array("base").copy()
+    return Image.fromarray(_erase_static_backdrop_foam(arr, raw_era=re_name, is_snowy=False))
 
 
 def _build_terrain_base(
@@ -3611,7 +4001,7 @@ def _draw_ocean_archipelago_frame(
         shall_pts = [(px + shift_x * 16, py + shift_y * 14) if (0 < px < WORLD_SIZE or (shift_y != 0 and py < WORLD_SIZE)) else (px, py) for px, py in poly]
         deep_pts = [(px - shift_x * 65, py - shift_y * 55) if (0 < px < WORLD_SIZE or (shift_y != 0 and py < WORLD_SIZE)) else (px, py) for px, py in poly]
         draw.polygon(beach_pts, fill=sand_col, outline=cliff_col, width=6)
-        draw.polygon(shall_pts, fill=sea_shallow, outline=foam_c, width=7)
+        draw.polygon(shall_pts, fill=sea_shallow)
         draw.polygon(poly, fill=sea_mid)
         draw.polygon(deep_pts, fill=sea_deep)
 
@@ -3623,8 +4013,8 @@ def _draw_ocean_archipelago_frame(
     # Twin charming bridged satellite islets (West & East coves) — classic Ocean Archipelago silhouette!
     grass_top = (228, 238, 244) if is_snowy else tuple(pal.get("grass_light", (118, 178, 72)))
     for side, (ix, iy) in ((-1, (148, 860)), (1, (WORLD_SIZE - 148, 860))):
-        # Shallow halo & surf foam around islet
-        draw.ellipse((ix - 122, iy - 88, ix + 122, iy + 96), fill=sea_shallow, outline=foam_c, width=5)
+        # Soft shallow turquoise halo around islet (animated surf renders live per frame)
+        draw.ellipse((ix - 122, iy - 88, ix + 122, iy + 96), fill=sea_shallow)
         draw.ellipse((ix - 104, iy - 70, ix + 104, iy + 80), fill=sand_col, outline=outline_ink, width=3)
         draw.ellipse((ix - 92, iy - 56, ix + 92, iy + 68), fill=cliff_col, outline=outline_ink, width=3)
         draw.ellipse((ix - 90, iy - 66, ix + 90, iy + 52), fill=grass_top, outline=outline_ink, width=3)
@@ -5350,6 +5740,7 @@ def bake_world_canvas(
                     continue
                 if not _is_on_archipelago_land(land_mask, cx_p, cy_p):
                     off_island_pts.append((cx_p, cy_p, 64.0, 46.0))
+        cluster_bridges: list[tuple[float, float, float, float]] = []
         upd_land, upd_water = _build_and_draw_clustered_mini_islands(
             draw,
             off_island_pts,
@@ -5358,12 +5749,20 @@ def bake_world_canvas(
             day=day,
             raw_era=era,
             is_snowy=is_snow_pad,
+            out_bridges=cluster_bridges,
         )
         land_mask = upd_land
         if out_masks is not None:
             out_masks["land"] = upd_land
             if upd_water is not None:
                 out_masks["water"] = upd_water
+            s_dist, b_mask = _build_unified_shore_distance_480(
+                day=day,
+                off_island_pts=off_island_pts,
+                cluster_bridges=cluster_bridges,
+            )
+            out_masks["shore_dist"] = s_dist
+            out_masks["bridge_mask"] = b_mask
 
     for d in districts:
         _draw_district(draw, d, pal, c_era)
@@ -9858,6 +10257,10 @@ def render_episode(
         active_land_mask = baked_masks["land"]
     if "water" in baked_masks:
         active_water_mask = baked_masks["water"]
+    active_shore_dist: np.ndarray | None = baked_masks.get("shore_dist")
+    active_bridge_mask: np.ndarray | None = baked_masks.get("bridge_mask")
+    if use_archipelago_art and active_shore_dist is None:
+        active_shore_dist = _get_base_shore_distance_480()
     bridge_sprite: Image.Image | None = (
         _make_river_bridge_sprite(pal, era)
         if (has_huts and (not use_archipelago_art) and season_name in ("Earth", "Frostpunk Ice Age"))
@@ -10254,9 +10657,19 @@ def render_episode(
                         draw.ellipse((csx - crx, csy - cry, csx + crx, csy + cry), fill=(12, 20, 14, 15))
                         draw.ellipse((csx - crx * 0.65, csy - cry * 0.62, csx + crx * 0.65, csy + cry * 0.62), fill=(12, 20, 14, 11))
 
-            # 1. Lively animated ocean waves, pulsing shoreline surf foam, twinkling glints & sea-ice ripples!
+            # 1. Living ocean: real inward-rolling breaking waves hitting EVERY island edge + swell glints & sea-ice!
             if season_name not in ("Mars Colony", "Moon Base", "Sky Islands") or era_index >= 4:
                 if use_archipelago_art:
+                    if active_shore_dist is not None:
+                        _apply_live_ocean_shader(
+                            frame,
+                            t_s,
+                            x0, y0, x1, y1,
+                            shore_dist_480=active_shore_dist,
+                            bridge_mask_480=active_bridge_mask,
+                            raw_era=era,
+                            is_snowy=(is_ice_age_active or day == 1),
+                        )
                     _draw_animated_ocean_waves(
                         draw, to_screen, zoom, t_s, x0, y0, x1, y1,
                         day=day,

@@ -1484,6 +1484,46 @@ class TestCommentCivilization(unittest.TestCase):
         sizes = sorted(len(c) for c in clusters)
         self.assertEqual(sizes, [1, 3])
 
+        # 8. Static painted white surf foam is erased across all 3 backdrops (base, snow, space)
+        #    and the live ocean shader produces animated waves strictly on water/shorelines (zero inland bleed!).
+        if render_video._has_ocean_archipelago_backdrops():
+            import numpy as np
+            from PIL import Image
+            solid_480 = render_video._get_base_solid_island_480()
+            self.assertEqual(solid_480.shape, (480, 480))
+            self.assertTrue(bool(solid_480[1200 // 5, 1200 // 5]))   # main island center is solid
+            self.assertTrue(bool(solid_480[495 // 5, 553 // 5]))     # NW islet is solid
+            self.assertTrue(bool(solid_480[495 // 5, 1847 // 5]))    # NE islet is solid
+            self.assertFalse(bool(solid_480[100 // 5, 100 // 5]))    # deep ocean corner is water
+
+            s_dist, b_mask = render_video._build_unified_shore_distance_480(day=1)
+            self.assertEqual(s_dist.shape, (480, 480))
+            self.assertEqual(b_mask.shape, (480, 480))
+            self.assertEqual(float(s_dist[1200 // 5, 1200 // 5]), 0.0)
+            self.assertGreater(float(s_dist[100 // 5, 100 // 5]), 120.0)
+
+            # Verify white static surf pixels in outer coastal ring (12px..120px) are eliminated on all 3 variants.
+            d_2400 = np.asarray(Image.fromarray(s_dist).resize((2400, 2400), Image.Resampling.BILINEAR), dtype=np.float32)
+            ring = (d_2400 >= 12.0) & (d_2400 <= 120.0)
+            for variant, raw_era, snowy in (("base", "Medieval Age", False), ("snow", "Cave Era", True), ("space", "Space Age", False)):
+                raw_arr = render_video._load_ocean_archipelago_array(variant)
+                cleaned = render_video._erase_static_backdrop_foam(raw_arr, raw_era=raw_era, is_snowy=snowy)
+                white_cleaned = int(np.sum((cleaned[..., 0] > 200) & (cleaned[..., 1] > 215) & (cleaned[..., 2] > 215) & ring))
+                self.assertEqual(white_cleaned, 0, f"Static painted white foam leaked in {variant}: {white_cleaned} px")
+
+            # Verify live ocean shader visibly animates shoreline water between t=0.0 and t=1.2 while leaving island interior untouched.
+            base_im = Image.new("RGB", (render_video.OUT_W, render_video.OUT_H), (20, 120, 140))
+            f0 = base_im.copy()
+            f1 = base_im.copy()
+            render_video._apply_live_ocean_shader(f0, 0.0, 200.0, 200.0, 2200.0, 2200.0, shore_dist_480=s_dist, bridge_mask_480=b_mask, raw_era="Cave Era", is_snowy=True)
+            render_video._apply_live_ocean_shader(f1, 1.2, 200.0, 200.0, 2200.0, 2200.0, shore_dist_480=s_dist, bridge_mask_480=b_mask, raw_era="Cave Era", is_snowy=True)
+            a0 = np.asarray(f0, dtype=np.int16)
+            a1 = np.asarray(f1, dtype=np.int16)
+            self.assertGreater(int(np.abs(a1 - a0).max()), 60)
+            # Dead center maps to (1200, 1200) inland dry island -> must be 100% unchanged!
+            self.assertEqual(tuple(int(v) for v in a0[render_video.OUT_H // 2, render_video.OUT_W // 2]), (20, 120, 140))
+            self.assertEqual(tuple(int(v) for v in a1[render_video.OUT_H // 2, render_video.OUT_W // 2]), (20, 120, 140))
+
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
         import render_video
