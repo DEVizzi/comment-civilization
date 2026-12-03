@@ -1566,18 +1566,18 @@ def simulate_day(
     # Tailored high-retention 4-beat voiceover scripts (~62-74 words -> 22.5-26.5s at +15%, +2Hz).
     # Spoken scripts use "O G" for crisp TTS pronunciation; burned-in captions & banners merge to "OG".
     if is_empty_launch:
-        beat1 = "This freezing cave is completely empty. Zero humans. Zero fire."
+        beat1 = "This freezing cave is completely empty, zero humans, zero fire!"
         beat2 = (
-            "I'm Izzi, the Timekeeper! Over the next 70 days, we're jumping through human history, "
-            "from 10,000 BC to the Space Age, and your comments bring this world to life."
+            "I'm Izzi, the Timekeeper, jumping through 70 days of history "
+            "from 10,000 BC to the Space Age powered by your comments!"
         )
         beat3 = (
             "One strict rule: nothing spawns before its era. "
-            "Ask for fire or huts in the Cave Era? Done! Ask for a rocket? Denied until 1961!"
+            "Ask for fire, done! Ask for a rocket? Denied until 1961!"
         )
         beat4 = (
-            "Comment right now to become Citizen Number 1 and claim the permanent O G badge. "
-            "Follow so you don't miss yourself spawn tomorrow!"
+            "Comment now to become Citizen Number 1 and claim the permanent O G badge. "
+            "Follow to watch yourself spawn tomorrow!"
         )
         hook_toast, hook_icon = "DAY 1: THE EMPTY CAVE", "spark"
         spawn_toast = "MEET IZZI • THE TIMEKEEPER"
