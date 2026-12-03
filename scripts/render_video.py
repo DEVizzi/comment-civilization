@@ -104,6 +104,25 @@ DEFAULT_SNAPSHOT_DIR = ROOT_DIR / "state" / "snapshots"
 DEFAULT_TIMELAPSE_DIR = ROOT_DIR / "state" / "timelapse"
 DEFAULT_RECAP_PATH = ROOT_DIR / "output" / "season_recap.mp4"
 SFX_DIR = ROOT_DIR / "assets" / "sfx"
+MASCOT_DIR = ROOT_DIR / "assets" / "mascot"
+MASCOT_ERA_DIRS: tuple[str, ...] = (
+    "era_0_cave",
+    "era_1_bronze",
+    "era_2_classical",
+    "era_3_medieval",
+    "era_4_renaissance",
+    "era_5_industrial",
+    "era_6_modern",
+    "era_7_cyber",
+    "era_8_solarpunk",
+    "era_9_space",
+)
+MASCOT_MOOD_COLORS: dict[str, tuple[int, int, int]] = {
+    "idle": (255, 213, 79),      # warm gold
+    "talking": (255, 218, 92),   # bright lively gold
+    "smug": (255, 96, 62),       # cheeky denial red-orange
+    "shocked": (86, 216, 255),   # dramatic crisis ice-cyan
+}
 
 WORLD_SIZE = 2400
 PLAZA_X = 1200
@@ -4173,7 +4192,232 @@ def _draw_hud(
         draw.text((start_x + icon_slot, (ty0 + ty1) * 0.5), callout, fill=(255, 248, 220), font=fonts["banner"], anchor="lm")
 
 
-def _draw_captions(draw: ImageDraw.ImageDraw, t_s: float, chunks: list[dict[str, Any]], fonts: dict[str, Any]) -> None:
+def _build_framed_mascot_medallion(
+    portrait_rgba: Image.Image,
+    mood_rgb: tuple[int, int, int],
+    *,
+    diameter: int = 132,
+    pad: int = 24,
+    speaking: bool = False,
+) -> Image.Image:
+    """Pre-bakes a crisp 2x-supersampled circular narrator medallion with soft outer glow & drop shadow."""
+    ss = 2
+    canvas_d = (diameter + pad * 2) * ss
+    c = canvas_d // 2
+    r = (diameter * ss) // 2
+    card = Image.new("RGBA", (canvas_d, canvas_d), (0, 0, 0, 0))
+
+    # 1. Soft dark drop shadow underneath the medallion.
+    shadow = Image.new("RGBA", (canvas_d, canvas_d), (0, 0, 0, 0))
+    sd = ImageDraw.Draw(shadow, "RGBA")
+    s_off_y = 6 * ss
+    s_pad = 4 * ss
+    sd.ellipse((c - r - s_pad, c - r - s_pad + s_off_y, c + r + s_pad, c + r + s_pad + s_off_y), fill=(6, 8, 14, 175))
+    shadow = shadow.filter(ImageFilter.GaussianBlur(radius=6 * ss))
+    card.alpha_composite(shadow)
+
+    # 2. Animated mood-tinted outer halo glow (stronger while actively speaking).
+    glow = Image.new("RGBA", (canvas_d, canvas_d), (0, 0, 0, 0))
+    gd = ImageDraw.Draw(glow, "RGBA")
+    g_expand = (11 if speaking else 6) * ss
+    g_alpha = 185 if speaking else 95
+    gd.ellipse((c - r - g_expand, c - r - g_expand, c + r + g_expand, c + r + g_expand), fill=(*mood_rgb, g_alpha))
+    glow = glow.filter(ImageFilter.GaussianBlur(radius=(9 if speaking else 6) * ss))
+    card.alpha_composite(glow)
+
+    # 3. Solid dark backing disc & outer crisp chocolate outline ring.
+    draw = ImageDraw.Draw(card, "RGBA")
+    outer_w = 5 * ss
+    draw.ellipse((c - r - outer_w, c - r - outer_w, c + r + outer_w, c + r + outer_w), fill=(22, 16, 12, 248))
+
+    # 4. Circular anti-aliased portrait clipped inside the inner border.
+    inner_d = (diameter - 6) * ss
+    inner_r = inner_d // 2
+    face = portrait_rgba.convert("RGBA").resize((inner_d, inner_d), Image.Resampling.LANCZOS)
+    mask = Image.new("L", (inner_d, inner_d), 0)
+    ImageDraw.Draw(mask).ellipse((0, 0, inner_d - 1, inner_d - 1), fill=255)
+    # Intersect existing alpha with circular clip so edges are pristine.
+    src_a = face.getchannel("A")
+    combined_a = Image.fromarray(np.minimum(np.asarray(src_a), np.asarray(mask)), mode="L")
+    face.putalpha(combined_a)
+    card.paste(face, (c - inner_r, c - inner_r), face)
+
+    # 5. Crisp vibrant mood ring + delicate inner warm highlight.
+    ring_col = tuple(min(255, int(ch * (1.06 if speaking else 0.92))) for ch in mood_rgb)
+    draw.ellipse((c - r, c - r, c + r, c + r), outline=(*ring_col, 255), width=4 * ss)
+    draw.ellipse(
+        (c - inner_r, c - inner_r, c + inner_r, c + inner_r),
+        outline=(255, 248, 224, 105 if speaking else 55),
+        width=max(1, ss),
+    )
+
+    out_size = diameter + pad * 2
+    return card.resize((out_size, out_size), Image.Resampling.LANCZOS)
+
+
+def load_mascot_pack(era_index: int, *, diameter: int = 132, pad: int = 24) -> dict[str, Any] | None:
+    """Loads era-matched Milo portrait sprites (`idle/talking/smug/shocked`), falling back to earlier eras."""
+    if not MASCOT_DIR.is_dir():
+        return None
+    clamped = max(0, min(len(MASCOT_ERA_DIRS) - 1, int(era_index)))
+    chosen_dir: Path | None = None
+    chosen_key = MASCOT_ERA_DIRS[0]
+    for idx in range(clamped, -1, -1):
+        cand_key = MASCOT_ERA_DIRS[idx]
+        cand_dir = _safe_path(MASCOT_DIR / cand_key)
+        if (cand_dir / "idle.png").is_file() and (cand_dir / "talking.png").is_file():
+            chosen_dir = cand_dir
+            chosen_key = cand_key
+            break
+    if chosen_dir is None:
+        return None
+
+    raw_faces: dict[str, Image.Image] = {}
+    for mood in ("idle", "talking", "smug", "shocked"):
+        p = _safe_path(chosen_dir / f"{mood}.png")
+        if p.is_file():
+            with Image.open(p) as im:
+                raw_faces[mood] = im.convert("RGBA")
+    if "idle" not in raw_faces or "talking" not in raw_faces:
+        return None
+    raw_faces.setdefault("smug", raw_faces["idle"])
+    raw_faces.setdefault("shocked", raw_faces["talking"])
+
+    active_medals: dict[str, Image.Image] = {}
+    rest_medals: dict[str, Image.Image] = {}
+    for mood, face_img in raw_faces.items():
+        col = MASCOT_MOOD_COLORS.get(mood, GOLD_HIGHLIGHT)
+        active_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=True)
+        rest_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=False)
+
+    return {
+        "era_key": chosen_key,
+        "diameter": diameter,
+        "pad": pad,
+        "active": active_medals,
+        "rest": rest_medals,
+    }
+
+
+def _resolve_mascot_state(
+    t_s: float,
+    speech_dur: float,
+    word_events: list[dict[str, Any]],
+    mood_cues: list[dict[str, Any]],
+) -> tuple[str, str, bool]:
+    """Returns `(sprite_mood, ring_mood, is_speaking)` synced to word timestamps and beat mood cues."""
+    t_norm = _clamp(t_s / max(0.5, speech_dur), 0.0, 1.0)
+    base_mood = "talking"
+    for cue in mood_cues or ():
+        if float(cue.get("t_norm", 0.0)) <= t_norm <= float(cue.get("t_end_norm", 1.0)) + 1e-6:
+            cand = str(cue.get("mood") or "talking").lower()
+            if cand in MASCOT_MOOD_COLORS:
+                base_mood = cand
+            break
+
+    is_speaking = False
+    mouth_open = False
+    for w in word_events or ():
+        ws = float(w.get("start", 0.0))
+        we = float(w.get("end", ws))
+        if ws - 0.025 <= t_s <= we + 0.035:
+            is_speaking = True
+            wdur = max(0.08, we - ws)
+            if wdur <= 0.24:
+                # Short crisp word: mouth open across core of word, closes at edges.
+                u = (t_s - ws) / wdur
+                mouth_open = 0.05 <= u <= 0.88
+            else:
+                # Multi-syllable word: natural ~6.5Hz syllable oscillation.
+                mouth_open = math.sin((t_s - ws) * 20.5 + 0.45) > -0.28
+            break
+        if ws > t_s + 0.05:
+            break
+
+    if base_mood == "shocked":
+        return ("shocked", "shocked", is_speaking)
+    if base_mood == "smug":
+        return ("smug", "smug", is_speaking)
+    if is_speaking and mouth_open:
+        return ("talking", "talking", True)
+    return ("idle", "talking" if is_speaking else "idle", is_speaking)
+
+
+def _draw_narrator_badge(
+    frame: Image.Image,
+    draw_ui: ImageDraw.ImageDraw,
+    t_s: float,
+    speech_dur: float,
+    word_events: list[dict[str, Any]],
+    mood_cues: list[dict[str, Any]],
+    mascot_pack: dict[str, Any],
+    fonts: dict[str, Any],
+    narrator_name: str = "MILO",
+) -> None:
+    """Composites Milo's compact talking medallion cleanly in the lower-left beside burned-in captions."""
+    sprite_mood, ring_mood, is_speaking = _resolve_mascot_state(t_s, speech_dur, word_events, mood_cues)
+    medallion = (mascot_pack["active"] if is_speaking else mascot_pack["rest"]).get(sprite_mood)
+    if medallion is None:
+        return
+
+    diameter = int(mascot_pack["diameter"])
+    pad = int(mascot_pack["pad"])
+    cx = 112.0
+    # Subtle natural speech bounce only while actively speaking (0px when silent).
+    bob_y = -4.2 * abs(math.sin(t_s * 14.5)) if is_speaking else 0.0
+    # Smooth entrance slide-up in the first 0.24s.
+    if t_s < 0.24:
+        ent = _ease_in_out_cubic(_clamp(t_s / 0.24, 0.0, 1.0))
+        bob_y += (1.0 - ent) * 26.0
+    cy = 1344.0 + bob_y
+
+    half_card = (diameter + pad * 2) * 0.5
+    px = int(round(cx - half_card))
+    py = int(round(cy - half_card))
+    frame.paste(medallion, (px, py), medallion)
+
+    # Compact name + live 3-bar audio equalizer pill tucked onto the bottom rim of the medallion.
+    accent = MASCOT_MOOD_COLORS.get(ring_mood, GOLD_HIGHLIGHT)
+    pill_w = 104.0
+    pill_h = 26.0
+    px0 = cx - pill_w * 0.5
+    py0 = cy + diameter * 0.5 - 11.0
+    draw_ui.rounded_rectangle(
+        (px0, py0, px0 + pill_w, py0 + pill_h),
+        radius=13,
+        fill=(14, 16, 22, 238),
+        outline=(*accent, 245 if is_speaking else 175),
+        width=2,
+    )
+    label_txt = _ascii_safe_ui(str(narrator_name or "MILO").upper())[:8]
+    draw_ui.text(
+        (px0 + 13.0, py0 + pill_h * 0.5 + 0.5),
+        label_txt,
+        fill=(255, 248, 224, 255),
+        font=fonts["mascot_name"],
+        anchor="lm",
+    )
+    # Three tiny equalizer bars pulsing strictly while Milo is speaking.
+    bar_x0 = px0 + pill_w - 25.0
+    bar_mid_y = py0 + pill_h * 0.5
+    for bi, phase in enumerate((0.0, 1.7, 3.3)):
+        bh = (3.5 + 6.5 * abs(math.sin(t_s * 18.0 + phase))) if is_speaking else 2.2
+        bx = bar_x0 + bi * 6.0
+        draw_ui.rounded_rectangle(
+            (bx, bar_mid_y - bh, bx + 3.4, bar_mid_y + bh),
+            radius=2,
+            fill=(*accent, 255 if is_speaking else 145),
+        )
+
+
+def _draw_captions(
+    draw: ImageDraw.ImageDraw,
+    t_s: float,
+    chunks: list[dict[str, Any]],
+    fonts: dict[str, Any],
+    *,
+    mascot_active: bool = False,
+) -> None:
     """Phrase-aware pop-in captions (0.92 -> 1.00 over 3 frames) with #FFD54F gold active highlight."""
     active_chunk = None
     for ch in chunks:
@@ -4191,25 +4435,41 @@ def _draw_captions(draw: ImageDraw.ImageDraw, t_s: float, chunks: list[dict[str,
     font_hi = fonts["cap_hi_steps"][scale_idx]
     cy = 1350 + (6 - scale_idx * 3)
 
-    space_w = 22.0 * (0.92 + 0.04 * scale_idx)
-    rendered: list[tuple[str, Any, float, bool]] = []
-    total_w = 0.0
-    for idx, w in enumerate(words):
-        txt = _ascii_safe_ui(str(w["text"]).upper())
-        is_active = w["start"] - 0.02 <= t_s <= w["end"] + 0.04
-        fnt = font_hi if is_active else font_norm
-        ww, _ = _measure_text(draw, txt, fnt)
-        rendered.append((txt, fnt, ww, is_active))
-        total_w += ww + (space_w if idx > 0 else 0.0)
+    min_x = 198.0 if mascot_active else 48.0
+    max_x = 936.0 if mascot_active else 932.0
+    max_w = max_x - min_x
 
-    # Stay safely clear of right-side YT/IG action icons (~920px max x).
-    center_x = OUT_W * 0.48
-    cursor_x = max(48.0, min(center_x - total_w * 0.5, 932.0 - total_w))
+    def _layout_words(fn_norm: Any, fn_hi: Any, sp_base: float) -> tuple[list[tuple[str, Any, float, bool]], float, float]:
+        sp_w = sp_base * (0.92 + 0.04 * scale_idx)
+        items: list[tuple[str, Any, float, bool]] = []
+        tot = 0.0
+        for idx, w in enumerate(words):
+            txt = _ascii_safe_ui(str(w["text"]).upper())
+            is_active = w["start"] - 0.02 <= t_s <= w["end"] + 0.04
+            fnt = fn_hi if is_active else fn_norm
+            ww, _ = _measure_text(draw, txt, fnt)
+            items.append((txt, fnt, ww, is_active))
+            tot += ww + (sp_w if idx > 0 else 0.0)
+        return items, tot, sp_w
+
+    rendered, total_w, space_w = _layout_words(font_norm, font_hi, 22.0)
+    stroke_w = 8
+    if mascot_active and total_w > max_w and "cap_norm_sm_steps" in fonts and "cap_hi_sm_steps" in fonts:
+        rendered, total_w, space_w = _layout_words(
+            fonts["cap_norm_sm_steps"][scale_idx],
+            fonts["cap_hi_sm_steps"][scale_idx],
+            16.0,
+        )
+        stroke_w = 7
+
+    # Stay safely clear of Milo's medallion on the left and YT/IG action icons on the right (~936px max x).
+    center_x = (min_x + max_x) * 0.5 if mascot_active else OUT_W * 0.48
+    cursor_x = max(min_x, min(center_x - total_w * 0.5, max_x - total_w))
     for txt, fnt, ww, is_active in rendered:
         wy = cy - (5 if is_active else 0)
         draw.text((cursor_x + 4, wy + 7), txt, fill=(0, 0, 0, 185), font=fnt, anchor="lm")
         fill_col = GOLD_HIGHLIGHT if is_active else (255, 255, 255)
-        draw.text((cursor_x, wy), txt, fill=fill_col, font=fnt, anchor="lm", stroke_width=8, stroke_fill=(10, 12, 16))
+        draw.text((cursor_x, wy), txt, fill=fill_col, font=fnt, anchor="lm", stroke_width=stroke_w, stroke_fill=(10, 12, 16))
         cursor_x += ww + space_w
 
 
@@ -7166,7 +7426,19 @@ def render_episode(
         # 3-frame pop-in caption font steps: 0.92 -> 0.96 -> 1.00
         "cap_norm_steps": (_load_font(57), _load_font(60), _load_font(62)),
         "cap_hi_steps": (_load_font(63), _load_font(66), _load_font(68)),
+        # Compact fallback caption steps so wide phrases never collide with Milo's left medallion.
+        "cap_norm_sm_steps": (_load_font(45), _load_font(47), _load_font(49)),
+        "cap_hi_sm_steps": (_load_font(50), _load_font(52), _load_font(54)),
+        "mascot_name": _load_font(15),
     }
+
+    narrator_meta = plan.get("narrator") if isinstance(plan.get("narrator"), dict) else {}
+    narrator_name = str(narrator_meta.get("name") or "Milo").strip() or "Milo"
+    narrator_mood_cues = list(narrator_meta.get("mood_cues") or [])
+    speech_end_s = max((float(w.get("end", 0.0)) for w in word_events), default=voice_dur) or voice_dur
+    mascot_pack = load_mascot_pack(era_index, diameter=132, pad=24)
+    if mascot_pack is not None:
+        print(f"[RENDER] Loaded narrator medallion: {narrator_name} ({mascot_pack['era_key']})")
 
     # Always include spotlight/focus, Top 3, and Great Work citizens in walkers even when pop > 120.
     walker_source: list[dict[str, Any]] = []
@@ -8146,7 +8418,19 @@ def render_episode(
                         draw_ui.text((cx_r + arrow_w * 0.5, cy_r), "→", fill=(*GOLD_HIGHLIGHT, int(235 * fade_r)), font=f_step, anchor="mm")
                         cx_r += arrow_w
             _draw_hud(draw_ui, plan, pal, wp, t_s, fonts)
-            _draw_captions(draw_ui, t_s, chunks, fonts)
+            if mascot_pack is not None:
+                _draw_narrator_badge(
+                    frame,
+                    draw_ui,
+                    t_s,
+                    speech_end_s,
+                    word_events,
+                    narrator_mood_cues,
+                    mascot_pack,
+                    fonts,
+                    narrator_name=narrator_name,
+                )
+            _draw_captions(draw_ui, t_s, chunks, fonts, mascot_active=(mascot_pack is not None))
 
             proc.stdin.write(frame.tobytes())
 

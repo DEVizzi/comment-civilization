@@ -864,7 +864,12 @@ def _unlock_tech(unlocked: list[str], tech: str) -> bool:
     return False
 
 
-def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any]:
+def simulate_day(
+    state: dict[str, Any],
+    events: dict[str, Any],
+    *,
+    enable_timekeeper_gemini: bool = False,
+) -> dict[str, Any]:
     """Advances one episode day in the multi-season timeline (70d Earth -> 35d Moon Base -> 49d Mars+)."""
     _ensure_prestige_fields(state)
 
@@ -1561,15 +1566,24 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
     # Tailored high-retention 4-beat voiceover scripts (~62-74 words -> 22.5-26.5s at +15%, +2Hz).
     # Spoken scripts use "O G" for crisp TTS pronunciation; burned-in captions & banners merge to "OG".
     if is_empty_launch:
-        beat1 = "Day 1 of human history—and this freezing cave is completely empty. Zero humans. Zero fire. Zero homes."
-        beat2 = "Every comment on this video spawns a real person into this world tomorrow."
-        beat3 = "Comment your name right now to become Citizen Number 1, earn the permanent O G badge, and decide who sparks fire on Day 2."
-        beat4 = "Follow so you don't miss yourself spawn!"
+        beat1 = "This freezing cave is completely empty. Zero humans. Zero fire."
+        beat2 = (
+            "I'm Milo, the Timekeeper! Over the next 70 days, we're jumping through human history, "
+            "from 10,000 BC to the Space Age, and your comments bring this world to life."
+        )
+        beat3 = (
+            "One strict rule: nothing spawns before its era. "
+            "Ask for fire or huts in the Cave Era? Done! Ask for a rocket? Denied until 2086!"
+        )
+        beat4 = (
+            "Comment right now to become Citizen Number 1 and claim the permanent O G badge. "
+            "Follow so you don't miss yourself spawn tomorrow!"
+        )
         hook_toast, hook_icon = "DAY 1: THE EMPTY CAVE", "spark"
-        spawn_toast = "0 HUMANS • 0 FIRE • 0 HOMES"
-        up_toast = "EVERY COMMENT SPAWNS A HUMAN!"
-        gw_toast = "WEEK 1 UNLOCK ROADMAP"
-        vote_toast = "CLAIM PERMANENT [OG] BADGE!"
+        spawn_toast = "MEET MILO • THE TIMEKEEPER"
+        up_toast = "70 DAYS • 10,000 BC TO SPACE"
+        gw_toast = "RULE: ERA ACCURACY ONLY!"
+        vote_toast = "NO ROCKETS UNTIL 2086!"
     elif day == 1:
         if rollover_info:
             beat1 = f"Season {season} has begun on {season_name}, and {pop} {'legend' if pop == 1 else 'legends'} just landed!"
@@ -1848,6 +1862,47 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
             beat3 = f"{beat3} {rej_line}"
             script = f"{beat1} {beat2} {beat3} {beat4}"
 
+    # Bounded Timekeeper agent ("Milo"): optional Gemini narration polish + persistent memory + expression mood cues.
+    import timekeeper_agent as _tk
+
+    _tk_res = _tk.craft_narration_and_moods(
+        state=state,
+        day=day,
+        season=season,
+        season_name=season_name,
+        era=era,
+        era_index=era_idx,
+        year_label=format_year_label(year),
+        pop=pop,
+        is_empty_launch=is_empty_launch,
+        fallback_beats={"hook": beat1, "citizens": beat2, "landmark": beat3, "cta": beat4},
+        new_custom_resources=new_custom_resources,
+        featured_rejection=featured_rejection,
+        disaster=disaster,
+        epidemic_name=epidemic_name,
+        battle=battle,
+        has_warning=bool(is_ice_age_warning or is_flood_warning or is_plague_crisis or is_solar_flare_day),
+        enable_gemini=enable_timekeeper_gemini,
+    )
+    beat1 = _tk_res["beats"]["hook"]
+    beat2 = _tk_res["beats"]["citizens"]
+    beat3 = _tk_res["beats"]["landmark"]
+    beat4 = _tk_res["beats"]["cta"]
+    script = _tk_res["script"]
+    narrator_meta = _tk_res["narrator"]
+    _tk.record_day_memory(
+        state,
+        day=day,
+        era=era,
+        year_label=format_year_label(year),
+        pop=pop,
+        new_custom_resources=new_custom_resources,
+        featured_rejection=featured_rejection,
+        disaster=disaster,
+        epidemic_name=epidemic_name,
+        engine=_tk_res["engine"],
+    )
+
     # Build 6 smooth camera waypoints targeting empty launch trailer, bare cave (Days 1-3), or city (Days 4-49).
     citizens_by_id = {int(c["id"]): c for c in citizens.values() if isinstance(c, dict) and "id" in c}
     leader_id = int(top3_summary[0]["id"]) if top3_summary else -1
@@ -2039,10 +2094,10 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         f"{hist_desc_line}"
         f"{req_desc_line}"
         f"{cleanup_desc_line}"
-        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days.\n\n"
+        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days — guided by Milo, the Timekeeper!\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
-        f"- Ask to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse', 'plant cherry blossoms') — valid era-matching ideas get built automatically!\n"
+        f"- Ask Milo to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse') — ONLY era-accurate ideas can spawn (no rockets in the Cave Era!).\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
         f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
@@ -2110,6 +2165,7 @@ def simulate_day(state: dict[str, Any], events: dict[str, Any]) -> dict[str, Any
         "script": script,
         "word_count": len(script.split()),
         "beats": {"hook": beat1, "citizens": beat2, "landmark": beat3, "cta": beat4},
+        "narrator": narrator_meta,
         "waypoints": waypoints,
         "sfx_cues": sfx_cues,
         "new_citizen_ids": [int(n["id"]) for n in new_list],
@@ -2152,6 +2208,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH), help="Path to world_state.json")
     parser.add_argument("--events", default=str(DEFAULT_EVENTS_PATH), help="Path to daily_events.json")
     parser.add_argument("--plan-out", default=str(DEFAULT_PLAN_PATH), help="Path to write episode_plan.json")
+    parser.add_argument("--no-gemini", action="store_true", help="Disable Timekeeper Gemini narration polish")
     args = parser.parse_args(argv)
 
     state_path = Path(args.state)
@@ -2165,15 +2222,17 @@ def main(argv: list[str] | None = None) -> int:
     else:
         print("[INFO] tmp/daily_events.json not found; simulating quiet day with existing citizens.")
 
-    plan = simulate_day(state, events)
+    plan = simulate_day(state, events, enable_timekeeper_gemini=not args.no_gemini)
     save_json_atomic(state_path, state)
     save_json_atomic(plan_path, plan)
 
     s_len = int(plan.get("season_length") or season_length_for_season(int(plan.get("season", 1))))
+    n_meta = plan.get("narrator") or {}
     print(
         f"[OK] Simulated S{plan['season']} ({plan['season_name']}) Day {plan['day']}/{s_len} "
         f"({plan['year_label']}, {plan['era']}): techs={plan['unlocked_techs']}, "
         f"pop={plan['total_population']}, words={plan['word_count']}, "
+        f"narrator={n_meta.get('name', 'Milo')}({n_meta.get('engine', 'template')}), "
         f"disaster={plan['disaster']['name'] if plan['disaster'] else 'none'}."
     )
     print(f"[SCRIPT] {plan['script']}")

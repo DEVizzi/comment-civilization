@@ -1352,6 +1352,108 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertIn("abandoned", p_bd["resource_cleanup"]["spoken_line"])
         _assert_natural_tts_script(self, p_bd["script"], "Black Death Cleanup Day 28")
 
+    def test_timekeeper_milo_day1_guardrails_memory_and_mascot_pack(self):
+        import timekeeper_agent as tk
+        from unittest import mock
+
+        # 1. Day 1 empty launch introduces Milo (never mentions AI), explains jumps + era rule, sets mood cues.
+        state = _fresh_day0_state()
+        p1 = sim_engine.simulate_day(state, {})
+        self.assertIn("Milo", p1["script"])
+        self.assertIn("Timekeeper", p1["script"])
+        self.assertIn("70 days", p1["script"])
+        self.assertIn("before its era", p1["script"])
+        self.assertIsNone(tk._AI_LEAK_RE.search(p1["script"]))
+        self.assertEqual(p1["narrator"]["name"], "Milo")
+        self.assertEqual(p1["narrator"]["engine"], "day1_crafted")
+        self.assertEqual(p1["narrator"]["era_key"], "era_0_cave")
+        cue_moods = [c["mood"] for c in p1["narrator"]["mood_cues"]]
+        self.assertEqual(cue_moods[0], "shocked")
+        self.assertIn("smug", cue_moods)
+        self.assertIn("talking", cue_moods)
+        self.assertEqual(len(state["agent_memory"]["recent_days"]), 1)
+
+        # 2. Gemini guardrail rejects AI terminology leaks and falls back cleanly.
+        draft = {
+            "hook": "Fire cracked the darkness across the valley today.",
+            "citizens": "Welcome Rahul and Maya to the freezing cave tribe!",
+            "landmark": "We built Rahul's Berry Grove! Sorry Maya, a rocket in 9,500 BC must wait until the Space Age!",
+            "cta": "Comment right now to become Citizen Number 3 and claim the permanent O G badge!",
+        }
+        leak_resp = mock.MagicMock(status_code=200)
+        leak_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": json.dumps({
+                "hook": "Hey I am Milo your AI assistant watching fire burn in the cave today!",
+                "citizens": "Welcome Rahul and Maya into our growing freezing cave tribe right now!",
+                "landmark": "We built Rahul's Berry Grove, and Maya asked for a rocket which is denied!",
+                "cta": "Drop a comment right now to join the tribe and grab your permanent OG badge!",
+            })}]}}]
+        }
+        with mock.patch.object(tk.requests, "post", return_value=leak_resp):
+            res_leak = tk.craft_narration_and_moods(
+                state=state, day=2, season=1, season_name="Earth", era="Cave Era", era_index=0,
+                year_label="9,500 BC", pop=2, is_empty_launch=False, fallback_beats=draft,
+                new_custom_resources=[{"requested_by": "Rahul", "display_name": "Berry Grove"}],
+                featured_rejection={"status": "rejected_era", "requested_by": "Maya", "item_label": "rocket", "spoken_line": "Sorry Maya, a rocket in 9,500 BC must wait until the Space Age!"},
+                disaster=None, enable_gemini=True, gemini_api_key="AIzaSyFakeTestKey1234567890",
+            )
+        self.assertEqual(res_leak["engine"], "deterministic_template")
+        self.assertIsNone(tk._AI_LEAK_RE.search(res_leak["script"]))
+
+        # 3. Valid in-character Gemini rewrite passes, normalizes OG -> O G, and tracks repeat denials.
+        ok_resp = mock.MagicMock(status_code=200)
+        ok_resp.json.return_value = {
+            "candidates": [{"content": {"parts": [{"text": json.dumps({
+                "hook": "Golden flames finally roar inside our freezing valley cave tonight!",
+                "citizens": "I'm Milo, welcoming Rahul and Maya as our very first fearless founders around the warm fire!",
+                "landmark": "Rahul earned a fresh Berry Grove beside the river. Nice try Maya, no rockets allowed in nine thousand five hundred BC!",
+                "cta": "Comment your name now to become Citizen Number 3 and lock in your permanent OG badge!",
+                "moods": {"hook": "talking", "citizens": "talking", "landmark": "smug", "cta": "talking"},
+            })}]}}]
+        }
+        with mock.patch.object(tk.requests, "post", return_value=ok_resp):
+            res_ok = tk.craft_narration_and_moods(
+                state=state, day=2, season=1, season_name="Earth", era="Cave Era", era_index=0,
+                year_label="9,500 BC", pop=2, is_empty_launch=False, fallback_beats=draft,
+                new_custom_resources=[{"requested_by": "Rahul", "display_name": "Berry Grove"}],
+                featured_rejection={"status": "rejected_era", "requested_by": "Maya", "item_label": "rocket", "spoken_line": ""},
+                disaster=None, enable_gemini=True, gemini_api_key="AIzaSyFakeTestKey1234567890",
+            )
+        self.assertEqual(res_ok["engine"], "gemini_timekeeper")
+        self.assertIn("O G badge", res_ok["script"])
+        self.assertEqual(res_ok["beat_moods"]["landmark"], "smug")
+        tk.record_day_memory(
+            state, day=2, era="Cave Era", year_label="9,500 BC", pop=2,
+            new_custom_resources=[],
+            featured_rejection={"status": "rejected_era", "requested_by": "Maya", "item_label": "rocket"},
+            disaster=None, engine="gemini_timekeeper",
+        )
+        self.assertEqual(state["agent_memory"]["repeat_denials"]["maya"]["count"], 1)
+
+        # 4. Mascot sprite pack loads Cave Era (and falls back gracefully for future eras).
+        pack0 = render_video.load_mascot_pack(0)
+        self.assertIsNotNone(pack0)
+        self.assertEqual(pack0["era_key"], "era_0_cave")
+        for m in ("idle", "talking", "smug", "shocked"):
+            self.assertIn(m, pack0["active"])
+            self.assertIn(m, pack0["rest"])
+            self.assertEqual(pack0["active"][m].mode, "RGBA")
+        pack9 = render_video.load_mascot_pack(9)
+        self.assertIsNotNone(pack9)
+        self.assertEqual(pack9["era_key"], "era_0_cave")
+
+        # 5. Mascot state resolver flips moods accurately against word boundaries and mood cues.
+        we = [{"text": "Hello", "start": 0.5, "end": 0.7}, {"text": "world", "start": 5.0, "end": 5.2}]
+        cues = [
+            {"t_norm": 0.0, "t_end_norm": 0.2, "mood": "shocked"},
+            {"t_norm": 0.2, "t_end_norm": 0.6, "mood": "talking"},
+            {"t_norm": 0.6, "t_end_norm": 1.0, "mood": "smug"},
+        ]
+        self.assertEqual(render_video._resolve_mascot_state(0.6, 10.0, we, cues)[0], "shocked")
+        self.assertEqual(render_video._resolve_mascot_state(5.1, 10.0, we, cues), ("talking", "talking", True))
+        self.assertEqual(render_video._resolve_mascot_state(4.0, 10.0, we, cues), ("idle", "idle", False))
+        self.assertEqual(render_video._resolve_mascot_state(7.5, 10.0, we, cues)[0], "smug")
+
 
 if __name__ == "__main__":
     unittest.main()

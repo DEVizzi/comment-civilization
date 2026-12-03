@@ -87,7 +87,7 @@ jobs:
               echo "[PREVIEW] Pre-simulating mock step $i / $SIMULATE_DAYS..."
               python scripts/fetch_comments.py --mock
               python scripts/analyze_requests.py --no-gemini
-              python scripts/sim_engine.py
+              python scripts/sim_engine.py --no-gemini
               if [ "$i" -eq 1 ]; then
                 python - <<'PY'
           import json, math, random, sys
