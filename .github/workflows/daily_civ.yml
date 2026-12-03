@@ -2,8 +2,8 @@ name: Daily Comment Civilization
 
 on:
   schedule:
-    # Daily at 13:30 UTC (7:00 PM IST)
-    - cron: "30 13 * * *"
+    # Daily at 12:30 UTC (6:00 PM IST)
+    - cron: "30 12 * * *"
 
   workflow_dispatch:
     inputs:
@@ -156,8 +156,26 @@ jobs:
           print(f"[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0]['codec_name']}+{a[0]['codec_name']}")
           PY
 
+      - name: Stage direct HTTPS video_url for Instagram Reels (temp GitHub Release)
+        if: env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          STAGING_TAG="ig-staging-tmp"
+          gh release delete "$STAGING_TAG" --yes --cleanup-tag 2>/dev/null || true
+          gh release create "$STAGING_TAG" output/short.mp4 \
+            --prerelease --title "Temporary IG staging asset" --notes "Auto-deleted immediately after publish."
+          echo "IG_VIDEO_URL=https://github.com/${GITHUB_REPOSITORY}/releases/download/${STAGING_TAG}/short.mp4" >> "$GITHUB_ENV"
+          echo "[OK] Staged temporary HTTPS video_url for Instagram Reels."
+
       - name: Publish episode
         run: python scripts/publish.py
+
+      - name: Clean up temporary Instagram staging release
+        if: always() && env.DRY_RUN != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh release delete "ig-staging-tmp" --yes --cleanup-tag 2>/dev/null || true
 
       - name: Upload rendered Short artifact
         if: always()

@@ -225,57 +225,80 @@ def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
     safe_video = _safe_path(video_path)
     file_size = safe_video.stat().st_size
     auth_header = {"Authorization": f"Bearer {token}"}
+    direct_video_url = (os.environ.get("IG_VIDEO_URL") or "").strip()
 
     try:
-        # Step 1: Initialize resumable REELS container (no external public video URL required).
-        init_resp = requests.post(
-            f"{IG_GRAPH_BASE}/{ig_user_id}/media",
-            headers=auth_header,
-            data={
-                "media_type": "REELS",
-                "upload_type": "resumable",
-                "share_to_feed": "true",
-                "caption": caption[:2100],
-            },
-            timeout=30,
-        )
-        init_data = init_resp.json()
-        container_id = str(init_data.get("id") or "").strip()
-        upload_url = str(init_data.get("uri") or "").strip()
-        if not init_resp.ok or not container_id or not upload_url.startswith("https://"):
-            msg = f"container init HTTP {init_resp.status_code}: {_redact(init_data)}"
-            print(f"[WARN] Instagram {msg}")
-            return "", msg
-
-        # Step 2: Upload binary MP4 payload with explicit headers required by rupload.facebook.com.
-        with safe_video.open("rb") as fh:
-            up_resp = requests.post(
-                upload_url,
-                headers={
-                    "Authorization": f"OAuth {token}",
-                    "offset": "0",
-                    "file_size": str(file_size),
-                    "Content-Type": "application/octet-stream",
-                    "Content-Length": str(file_size),
+        container_id = ""
+        if direct_video_url.startswith("https://github.com/"):
+            # Preferred reliable path: Meta pulls MP4 directly over HTTPS (bypasses flaky rupload.facebook.com).
+            print("[IG] Initializing REELS container via direct HTTPS video_url...")
+            init_resp = requests.post(
+                f"{IG_GRAPH_BASE}/{ig_user_id}/media",
+                headers=auth_header,
+                data={
+                    "media_type": "REELS",
+                    "video_url": direct_video_url,
+                    "share_to_feed": "true",
+                    "caption": caption[:2100],
                 },
-                data=fh,
-                timeout=240,
+                timeout=30,
             )
-        if not up_resp.ok:
-            err_body = _redact(up_resp.text[:500])
-            msg = f"binary upload HTTP {up_resp.status_code}: {err_body}"
-            print(f"[WARN] Instagram {msg}")
-            try:
-                st_chk = requests.get(
-                    f"{IG_GRAPH_BASE}/{container_id}",
-                    headers=auth_header,
-                    params={"fields": "status_code,status"},
-                    timeout=15,
-                ).json()
-                print(f"[WARN] Instagram container {container_id} diagnostics: {_redact(st_chk)}")
-            except Exception:
-                pass
-            return "", msg
+            init_data = init_resp.json()
+            container_id = str(init_data.get("id") or "").strip()
+            if not init_resp.ok or not container_id:
+                msg = f"video_url container init HTTP {init_resp.status_code}: {_redact(init_data)}"
+                print(f"[WARN] Instagram {msg}")
+                return "", msg
+            print(f"[IG] Container {container_id} initialized via video_url; polling processing status...")
+        else:
+            # Fallback: resumable binary upload via rupload.facebook.com (when no IG_VIDEO_URL is staged).
+            init_resp = requests.post(
+                f"{IG_GRAPH_BASE}/{ig_user_id}/media",
+                headers=auth_header,
+                data={
+                    "media_type": "REELS",
+                    "upload_type": "resumable",
+                    "share_to_feed": "true",
+                    "caption": caption[:2100],
+                },
+                timeout=30,
+            )
+            init_data = init_resp.json()
+            container_id = str(init_data.get("id") or "").strip()
+            upload_url = str(init_data.get("uri") or "").strip()
+            if not init_resp.ok or not container_id or not upload_url.startswith("https://"):
+                msg = f"container init HTTP {init_resp.status_code}: {_redact(init_data)}"
+                print(f"[WARN] Instagram {msg}")
+                return "", msg
+
+            with safe_video.open("rb") as fh:
+                up_resp = requests.post(
+                    upload_url,
+                    headers={
+                        "Authorization": f"OAuth {token}",
+                        "offset": "0",
+                        "file_size": str(file_size),
+                        "Content-Type": "application/octet-stream",
+                        "Content-Length": str(file_size),
+                    },
+                    data=fh,
+                    timeout=240,
+                )
+            if not up_resp.ok:
+                err_body = _redact(up_resp.text[:500])
+                msg = f"binary upload HTTP {up_resp.status_code}: {err_body}"
+                print(f"[WARN] Instagram {msg}")
+                try:
+                    st_chk = requests.get(
+                        f"{IG_GRAPH_BASE}/{container_id}",
+                        headers=auth_header,
+                        params={"fields": "status_code,status"},
+                        timeout=15,
+                    ).json()
+                    print(f"[WARN] Instagram container {container_id} diagnostics: {_redact(st_chk)}")
+                except Exception:
+                    pass
+                return "", msg
 
         # Step 3: Poll container until FINISHED (up to 150s).
         for _ in range(30):

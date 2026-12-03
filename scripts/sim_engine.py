@@ -1922,6 +1922,41 @@ def simulate_day(
     beat4 = _tk_res["beats"]["cta"]
     script = _tk_res["script"]
     narrator_meta = _tk_res["narrator"]
+
+    # Post-strip digits from citizen handles even if live Gemini restored raw usernames (e.g. `ijju246's` -> `ijju's`).
+    import re as _re_spk
+    _handle_pool: list[str] = []
+    for _c_v in citizens.values():
+        if isinstance(_c_v, dict) and _c_v.get("display_name"):
+            _handle_pool.append(str(_c_v["display_name"]).strip())
+    if isinstance(featured_rejection, dict) and featured_rejection.get("requester"):
+        _handle_pool.append(str(featured_rejection["requester"]).strip())
+    for _cr_v in (new_custom_resources or ()):
+        if isinstance(_cr_v, dict) and _cr_v.get("requester"):
+            _handle_pool.append(str(_cr_v["requester"]).strip())
+    _digit_pairs: list[tuple[str, str]] = []
+    _seen_hp: set[str] = set()
+    for _raw_h in sorted(_handle_pool, key=len, reverse=True):
+        _rl = _raw_h.lower()
+        if not _raw_h or _rl in _seen_hp or not any(ch.isdigit() for ch in _raw_h):
+            continue
+        _seen_hp.add(_rl)
+        _spk_h = _fc_sim.spoken_citizen_name(_raw_h)
+        if _spk_h and _spk_h.lower() != _rl:
+            _digit_pairs.append((_raw_h, _spk_h))
+
+    def _strip_handles(txt: str) -> str:
+        out_t = str(txt or "")
+        for _rh, _sh in _digit_pairs:
+            out_t = _re_spk.sub(rf"(?<![A-Za-z0-9]){_re_spk.escape(_rh)}(?![A-Za-z0-9])", _sh, out_t, flags=_re_spk.IGNORECASE)
+        return out_t
+
+    if _digit_pairs:
+        beat1 = _strip_handles(beat1)
+        beat2 = _strip_handles(beat2)
+        beat3 = _strip_handles(beat3)
+        beat4 = _strip_handles(beat4)
+        script = _strip_handles(script)
     _tk.record_day_memory(
         state,
         day=day,

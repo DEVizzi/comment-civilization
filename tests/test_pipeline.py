@@ -1657,6 +1657,29 @@ class TestCommentCivilization(unittest.TestCase):
             render_video._draw_chibi_citizen(dr, 70 + gi * 90, 180, 2.48, w_t, "Cave Era", 5, 1.0, 1, has_clothes=False, is_waving=(gi == 1), show_spotlight_ring=(gi == 1))
             render_video._draw_chibi_citizen(dr, 70 + gi * 90, 290, 2.48, w_t, "Bronze Age", 5, 1.0, 1, has_clothes=True)
 
+        # 13. Direct HTTPS video_url staging inside stage_instagram_reel bypasses rupload.facebook.com when IG_VIDEO_URL is set.
+        seen_posts: list[tuple[str, dict]] = []
+        class _FakeIgResp:
+            def __init__(self, payload):
+                self.ok = True
+                self.status_code = 200
+                self._p = payload
+                self.text = json.dumps(payload)
+            def json(self):
+                return self._p
+        def _fake_ig_post(url, headers=None, data=None, timeout=30):
+            seen_posts.append((url, dict(data or {})))
+            return _FakeIgResp({"id": "CONT_VURL"})
+        def _fake_ig_get(url, headers=None, params=None, timeout=25):
+            return _FakeIgResp({"status_code": "FINISHED"})
+        with mock.patch.dict(os.environ, {**env_both, "IG_VIDEO_URL": "https://github.com/DEVizzi/comment-civilization/releases/download/ig-staging-tmp/short.mp4"}, clear=False), \
+             mock.patch.object(pub_mod, "requests", types.SimpleNamespace(post=_fake_ig_post, get=_fake_ig_get)):
+            cid_v, err_v = pub_mod.stage_instagram_reel(dummy_vid, "caption")
+        self.assertEqual((cid_v, err_v), ("CONT_VURL", ""))
+        self.assertEqual(len(seen_posts), 1)
+        self.assertIn("video_url", seen_posts[0][1])
+        self.assertNotIn("upload_type", seen_posts[0][1])
+
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
         import render_video
