@@ -27,7 +27,7 @@ try:
 except Exception:  # pragma: no cover
     requests = None  # type: ignore[assignment]
 
-NARRATOR_NAME = "Milo"
+NARRATOR_NAME = "Izzi"
 NARRATOR_TITLE = "The Timekeeper"
 
 MASCOT_ERA_KEYS: tuple[str, ...] = (

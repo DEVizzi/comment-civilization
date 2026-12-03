@@ -671,16 +671,33 @@ def probe_audio_duration(audio_path: Path) -> float:
 # ---------------------------------------------------------------------------
 # Voiceover & Phrase-Aware Caption Alignment
 # ---------------------------------------------------------------------------
-async def _synthesize_edge_tts(script: str, voice: str, out_mp3: Path) -> list[dict[str, Any]]:
+NARRATOR_VOICES = ("en-US-AndrewMultilingualNeural", "en-US-AndrewNeural", "en-US-ChristopherNeural", "en-GB-RyanNeural")
+IZZI_VOICES = ("en-US-AvaMultilingualNeural", "en-US-EmmaMultilingualNeural", "en-US-JennyNeural")
+NARRATOR_TTS_RATE = "+12%"
+NARRATOR_TTS_PITCH = "-2Hz"
+IZZI_TTS_RATE = "+12%"
+IZZI_TTS_PITCH = "+3Hz"
+
+
+async def _synthesize_edge_tts(
+    script: str,
+    voice: str,
+    out_mp3: Path,
+    *,
+    rate: str | None = None,
+    pitch: str | None = None,
+) -> list[dict[str, Any]]:
     import edge_tts
 
+    use_rate = rate if rate is not None else TTS_RATE
+    use_pitch = pitch if pitch is not None else TTS_PITCH
     try:
-        comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE, pitch=TTS_PITCH, boundary="WordBoundary")
+        comm = edge_tts.Communicate(script, voice=voice, rate=use_rate, pitch=use_pitch, boundary="WordBoundary")
     except TypeError:
         try:
-            comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE, pitch=TTS_PITCH)
+            comm = edge_tts.Communicate(script, voice=voice, rate=use_rate, pitch=use_pitch)
         except TypeError:
-            comm = edge_tts.Communicate(script, voice=voice, rate=TTS_RATE)
+            comm = edge_tts.Communicate(script, voice=voice, rate=use_rate)
 
     word_events: list[dict[str, Any]] = []
     out_mp3.parent.mkdir(parents=True, exist_ok=True)
@@ -726,6 +743,7 @@ def _fallback_word_timings(script: str, duration_s: float) -> list[dict[str, Any
 
 
 _TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
+    (re.compile(r"\bIzzi\b", re.IGNORECASE), "Izzy"),
     (re.compile(r"\bSolarpunk\b", re.IGNORECASE), "Solar Punk"),
     (re.compile(r"\barcologies\b", re.IGNORECASE), "eco towers"),
     (re.compile(r"\barcology\b", re.IGNORECASE), "eco tower"),
@@ -734,7 +752,7 @@ _TTS_PHONETIC_RULES: tuple[tuple[re.Pattern[str], str], ...] = (
 
 
 def sanitize_tts_phonetics(script: str) -> str:
-    """Applies phonetic substitutions strictly before `edge-tts` so tricky terms pronounce naturally."""
+    """Applies phonetic substitutions strictly before `edge-tts` so tricky terms & `Izzi` pronounce naturally."""
     out = str(script or "")
     for pat, repl in _TTS_PHONETIC_RULES:
         out = pat.sub(repl, out)
@@ -742,7 +760,7 @@ def sanitize_tts_phonetics(script: str) -> str:
 
 
 def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Merges spoken `Solar` + `Punk` back into `Solarpunk` for crisp burned-in captions."""
+    """Restores spoken phonetic overrides (`Solar`+`Punk` -> `Solarpunk`, `Izzy` -> `Izzi`) while preserving speaker tags."""
     out: list[dict[str, Any]] = []
     i = 0
     n = len(events)
@@ -751,39 +769,126 @@ def _restore_caption_phonetics(events: list[dict[str, Any]]) -> list[dict[str, A
         t0 = _norm_tok(cur.get("text", ""))
         if i + 1 < n and t0 == "solar" and _norm_tok(events[i + 1].get("text", "")) == "punk":
             nxt = events[i + 1]
-            out.append({
-                "text": "Solarpunk",
-                "start": float(cur.get("start", 0.0)),
-                "end": float(nxt.get("end", cur.get("end", 0.0))),
-            })
+            merged = dict(cur)
+            merged["text"] = "Solarpunk"
+            merged["start"] = float(cur.get("start", 0.0))
+            merged["end"] = float(nxt.get("end", cur.get("end", 0.0)))
+            out.append(merged)
             i += 2
             continue
-        out.append(dict(cur))
+        item = dict(cur)
+        if t0 == "izzy":
+            item["text"] = re.sub(r"izzy", "Izzi", str(cur.get("text") or "Izzi"), flags=re.IGNORECASE)
+        out.append(item)
         i += 1
     return out
 
 
-def generate_voiceover(script: str, out_mp3: Path) -> tuple[float, list[dict[str, Any]]]:
-    """Generates `tmp/voice.mp3` via `edge-tts` (+15% rate, +2Hz pitch) with voice fallback."""
-    safe_mp3 = _safe_path(out_mp3)
-    spoken_script = sanitize_tts_phonetics(script)
+def _synthesize_turn_with_fallback(
+    text: str,
+    out_path: Path,
+    voices: tuple[str, ...],
+    *,
+    rate: str,
+    pitch: str,
+) -> tuple[float, list[dict[str, Any]], str]:
+    spoken = sanitize_tts_phonetics(text)
     last_err: Exception | None = None
-    for voice in VOICES:
+    for voice in voices:
         for attempt in (1, 2):
             try:
-                events = asyncio.run(_synthesize_edge_tts(spoken_script, voice, safe_mp3))
-                if safe_mp3.is_file() and safe_mp3.stat().st_size > 4000:
-                    dur = probe_audio_duration(safe_mp3)
-                    if len(events) < max(4, len(spoken_script.split()) // 3):
-                        events = _fallback_word_timings(spoken_script, dur)
-                    events = _restore_caption_phonetics(events)
-                    print(f"[TTS] Generated {safe_mp3.name} ({dur:.2f}s, {len(events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
-                    return dur, events
+                events = asyncio.run(_synthesize_edge_tts(spoken, voice, out_path, rate=rate, pitch=pitch))
+                if out_path.is_file() and out_path.stat().st_size > 1200:
+                    dur = probe_audio_duration(out_path)
+                    if len(events) < max(2, len(spoken.split()) // 3):
+                        events = _fallback_word_timings(spoken, dur)
+                    return dur, _restore_caption_phonetics(events), voice
             except Exception as exc:
                 last_err = exc
                 print(f"[WARN] edge-tts ({voice}, try {attempt}) failed: {str(exc)[:140]}")
-                time.sleep(1.5)
-    raise RuntimeError(f"Failed to synthesize voiceover via edge-tts: {last_err}")
+                time.sleep(1.0)
+    raise RuntimeError(f"Failed to synthesize TTS turn: {last_err}")
+
+
+def generate_voiceover(
+    script: str,
+    out_mp3: Path,
+    *,
+    dialogue_turns: list[dict[str, Any]] | None = None,
+) -> tuple[float, list[dict[str, Any]]]:
+    """Generates `tmp/voice.mp3` via `edge-tts` — supports dual-voice narrator + Izzi stitching when `dialogue_turns` is given."""
+    safe_mp3 = _safe_path(out_mp3)
+    valid_turns = [
+        {"speaker": str(t.get("speaker") or "narrator").lower(), "text": str(t.get("text") or "").strip()}
+        for t in (dialogue_turns or [])
+        if isinstance(t, dict) and str(t.get("text") or "").strip()
+    ]
+    ffmpeg = shutil.which("ffmpeg")
+    if len(valid_turns) >= 2 and ffmpeg:
+        turn_files: list[Path] = []
+        turn_meta: list[tuple[str, float, list[dict[str, Any]], str]] = []
+        gap_s = 0.09
+        try:
+            for ti, turn in enumerate(valid_turns):
+                spk = "mascot" if turn["speaker"] == "mascot" else "narrator"
+                v_pool = IZZI_VOICES if spk == "mascot" else NARRATOR_VOICES
+                v_rate = IZZI_TTS_RATE if spk == "mascot" else NARRATOR_TTS_RATE
+                v_pitch = IZZI_TTS_PITCH if spk == "mascot" else NARRATOR_TTS_PITCH
+                tf = _safe_path(safe_mp3.parent / f"_tts_turn_{ti}_{os.getpid()}.mp3")
+                turn_files.append(tf)
+                tdur, tevents, chosen_v = _synthesize_turn_with_fallback(
+                    turn["text"], tf, v_pool, rate=v_rate, pitch=v_pitch,
+                )
+                turn_meta.append((spk, tdur, tevents, chosen_v))
+
+            # Concatenate all speaker turns with crisp 0.09s natural breathing gaps via FFmpeg.
+            cmd: list[str] = [ffmpeg, "-y", "-hide_banner", "-loglevel", "error"]
+            for tf in turn_files:
+                cmd += ["-i", str(tf)]
+            f_parts: list[str] = []
+            concat_refs: list[str] = []
+            for ti in range(len(turn_files)):
+                f_parts.append(f"[{ti}:a]aresample=44100,aformat=channel_layouts=stereo[t{ti}]")
+                concat_refs.append(f"[t{ti}]")
+                if ti < len(turn_files) - 1:
+                    f_parts.append(f"anullsrc=r=44100:cl=stereo:d={gap_s:.3f}[g{ti}]")
+                    concat_refs.append(f"[g{ti}]")
+            f_parts.append(f"{''.join(concat_refs)}concat=n={len(concat_refs)}:v=0:a=1[aout]")
+            cmd += [
+                "-filter_complex", ";".join(f_parts),
+                "-map", "[aout]",
+                "-c:a", "libmp3lame", "-b:a", "160k", "-ar", "44100",
+                str(safe_mp3),
+            ]
+            subprocess.run(cmd, check=True, timeout=90)
+            all_events: list[dict[str, Any]] = []
+            cursor = 0.0
+            for ti, (spk, tdur, tevents, _) in enumerate(turn_meta):
+                for ev in tevents:
+                    all_events.append({
+                        "text": ev["text"],
+                        "start": float(ev["start"]) + cursor,
+                        "end": float(ev["end"]) + cursor,
+                        "speaker": spk,
+                    })
+                cursor += tdur + (gap_s if ti < len(turn_meta) - 1 else 0.0)
+            total_dur = probe_audio_duration(safe_mp3)
+            v_summary = ", ".join(f"{s}:{v.split('-')[-1]}" for s, _, _, v in turn_meta)
+            print(f"[TTS] Dual-voice {safe_mp3.name} ({total_dur:.2f}s, {len(all_events)} words, {len(turn_meta)} turns: {v_summary}).")
+            return total_dur, all_events
+        except Exception as exc:
+            print(f"[WARN] Dual-voice stitch failed ({str(exc)[:140]}); falling back to single-voice TTS.")
+        finally:
+            for tf in turn_files:
+                try:
+                    if tf.is_file():
+                        tf.unlink()
+                except OSError:
+                    pass
+
+    dur, events, voice = _synthesize_turn_with_fallback(script, safe_mp3, VOICES, rate=TTS_RATE, pitch=TTS_PITCH)
+    print(f"[TTS] Generated {safe_mp3.name} ({dur:.2f}s, {len(events)} word timings, voice={voice}, rate={TTS_RATE}, pitch={TTS_PITCH}).")
+    return dur, events
 
 
 def _norm_tok(s: str) -> str:
@@ -1165,12 +1270,12 @@ _ARCHIPELAGO_BASE_RAW_LAND: np.ndarray | None = None
 
 # Progressive era-expanded satellite islands: (unlock_day, cx, cy, rx, ry, bridge_main_x, bridge_main_y, bridge_isl_x, bridge_isl_y)
 _ARCHIPELAGO_EXPANSIONS: tuple[tuple[int, float, float, float, float, float, float, float, float], ...] = (
-    (8,  435.0, 1185.0, 200.0, 185.0,  735.0, 1185.0,  615.0, 1185.0),  # West Meadow Isle (Bronze+)
-    (8, 1965.0, 1185.0, 200.0, 185.0, 1665.0, 1185.0, 1785.0, 1185.0),  # East Market Isle (Bronze+)
-    (22, 475.0, 1665.0, 180.0, 140.0,  725.0, 1545.0,  615.0, 1615.0),  # SW Harbor Isle (Medieval+)
-    (22, 1925.0, 1665.0, 180.0, 140.0, 1675.0, 1545.0, 1785.0, 1615.0), # SE Atoll Isle (Medieval+)
-    (36, 1200.0, 395.0, 275.0, 130.0, 1200.0,  730.0, 1200.0,  515.0),  # North Citadel Isle (Industrial+)
-    (50, 1200.0, 2245.0, 275.0, 110.0, 1405.0, 1945.0, 1320.0, 2145.0), # South Reef Isle (Cyber/Solarpunk/Space+)
+    (8,  435.0, 1185.0, 200.0, 185.0,  775.0, 1185.0,  585.0, 1185.0),  # West Meadow Isle (Bronze+)
+    (8, 1965.0, 1185.0, 200.0, 185.0, 1625.0, 1185.0, 1815.0, 1185.0),  # East Market Isle (Bronze+)
+    (22, 475.0, 1665.0, 180.0, 140.0,  765.0, 1525.0,  585.0, 1625.0),  # SW Harbor Isle (Medieval+)
+    (22, 1925.0, 1665.0, 180.0, 140.0, 1635.0, 1525.0, 1815.0, 1625.0), # SE Atoll Isle (Medieval+)
+    (36, 1200.0, 395.0, 275.0, 130.0, 1200.0,  765.0, 1200.0,  485.0),  # North Citadel Isle (Industrial+)
+    (50, 1200.0, 2245.0, 275.0, 110.0, 1815.0, 1745.0, 1405.0, 2225.0), # South Reef Isle (Cyber/Solarpunk/Space+, clear of lighthouse!)
 )
 
 
@@ -1443,6 +1548,293 @@ def _draw_mini_island_pad_screen(
         draw.arc((sx - rx_s + 2, cy - ry_s + 2, sx + rx_s - 2, cy + ry_s + 3), 12, 168, fill=(*c["neon"], 210), width=max(1, int(2.0 * zoom)))
 
 
+def _draw_archipelago_bridge_span(
+    draw: ImageDraw.ImageDraw,
+    bx0: float,
+    by0: float,
+    bx1: float,
+    by1: float,
+    *,
+    raw_era: str,
+    is_snowy: bool,
+    width_half: float = 24.0,
+    draw_lanterns: bool = True,
+) -> None:
+    """Draws an era-styled arched causeway bridge with side parapets, planks/cobbles, shore abutments & warm lanterns."""
+    re_name = str(raw_era or "Cave Era").strip()
+    c = _archipelago_terrain_colors(re_name, is_snowy)
+    is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
+    if is_fut:
+        br_deck, br_rail, br_trim, post_c = (88, 114, 134), (42, 58, 76), c["neon"], (68, 236, 255)
+    elif re_name in ("Modern Age", "Solarpunk Age"):
+        br_deck, br_rail, br_trim = (212, 218, 222), (118, 128, 136), (112, 218, 148) if re_name == "Solarpunk Age" else (246, 206, 78)
+        post_c = (94, 108, 118)
+    elif re_name == "Industrial Age":
+        br_deck, br_rail, br_trim, post_c = (128, 118, 108), (68, 62, 58), (186, 146, 86), (52, 52, 58)
+    elif re_name in ("Medieval Age", "Renaissance"):
+        br_deck, br_rail, br_trim, post_c = (212, 198, 174), (124, 112, 96), (188, 168, 138), (146, 134, 114)
+    else:
+        br_deck, br_rail, br_trim, post_c = (196, 146, 88), (112, 74, 38), (222, 182, 124), (102, 66, 32)
+
+    dx, dy = bx1 - bx0, by1 - by0
+    ln = max(1.0, math.hypot(dx, dy))
+    nx, ny = -dy / ln, dx / ln
+    w_h = float(width_half)
+    # Soft underwater drop shadow
+    draw.polygon(
+        [
+            (bx0 + nx * (w_h + 6), by0 + ny * (w_h + 6) + 13),
+            (bx1 + nx * (w_h + 6), by1 + ny * (w_h + 6) + 13),
+            (bx1 - nx * (w_h + 6), by1 - ny * (w_h + 6) + 13),
+            (bx0 - nx * (w_h + 6), by0 - ny * (w_h + 6) + 13),
+        ],
+        fill=(10, 44, 58, 86),
+    )
+    # Side parapet wall thickness + deck surface
+    draw.polygon(
+        [
+            (bx0 + nx * (w_h + 4), by0 + ny * (w_h + 4)),
+            (bx1 + nx * (w_h + 4), by1 + ny * (w_h + 4)),
+            (bx1 - nx * (w_h + 4), by1 - ny * (w_h + 4)),
+            (bx0 - nx * (w_h + 4), by0 - ny * (w_h + 4)),
+        ],
+        fill=br_rail, outline=c["rim"], width=3,
+    )
+    draw.polygon(
+        [
+            (bx0 + nx * (w_h - 4), by0 + ny * (w_h - 4)),
+            (bx1 + nx * (w_h - 4), by1 + ny * (w_h - 4)),
+            (bx1 - nx * (w_h - 4), by1 - ny * (w_h - 4)),
+            (bx0 - nx * (w_h - 4), by0 - ny * (w_h - 4)),
+        ],
+        fill=br_deck,
+    )
+    draw.line((bx0, by0, bx1, by1), fill=(*br_trim, 190), width=3)
+    steps_b = max(3, int(ln / 22.0))
+    for kb in range(1, steps_b):
+        fb = kb / float(steps_b)
+        px_b, py_b = bx0 + dx * fb, by0 + dy * fb
+        draw.line((px_b - nx * (w_h - 5), py_b - ny * (w_h - 5), px_b + nx * (w_h - 5), py_b + ny * (w_h - 5)), fill=(*c["rim"], 72), width=2)
+    # Intermediate railing posts along long bridges
+    for post_f in (0.25, 0.50, 0.75) if ln >= 140.0 else (0.50,):
+        px_p, py_p = bx0 + dx * post_f, by0 + dy * post_f
+        for sgn in (-1.0, 1.0):
+            ex, ey = px_p + sgn * nx * (w_h + 1), py_p + sgn * ny * (w_h + 1)
+            draw.ellipse((ex - 4.5, ey - 4.5, ex + 4.5, ey + 4.5), fill=post_c, outline=c["rim"], width=2)
+    if draw_lanterns:
+        # Solid corner stone/timber shore abutment pillars + warm glowing lantern orbs at both bridge entrances!
+        lamp_c = (118, 250, 255, 250) if is_fut else (255, 228, 120, 245)
+        for ex_b, ey_b in ((bx0 + dx * 0.08, by0 + dy * 0.08), (bx1 - dx * 0.08, by1 - dy * 0.08)):
+            for sgn in (-1.0, 1.0):
+                px_l, py_l = ex_b + sgn * nx * (w_h + 3), ey_b + sgn * ny * (w_h + 3)
+                draw.ellipse((px_l - 7, py_l - 7, px_l + 7, py_l + 7), fill=post_c, outline=c["rim"], width=2)
+                draw.ellipse((px_l - 3.2, py_l - 3.2, px_l + 3.2, py_l + 3.2), fill=lamp_c)
+
+
+def _cluster_off_island_points(
+    pts: list[tuple[float, float, float, float]],
+    *,
+    link_dist: float = 175.0,
+) -> list[list[tuple[float, float, float, float]]]:
+    """Single-linkage BFS spatial clustering grouping nearby off-island structures into cohesive mini-island clusters."""
+    n = len(pts)
+    visited = [False] * n
+    clusters: list[list[tuple[float, float, float, float]]] = []
+    d2_max = link_dist * link_dist
+    for i in range(n):
+        if visited[i]:
+            continue
+        comp: list[tuple[float, float, float, float]] = []
+        queue = [i]
+        visited[i] = True
+        while queue:
+            cur = queue.pop()
+            comp.append(pts[cur])
+            cx, cy = pts[cur][0], pts[cur][1]
+            for j in range(n):
+                if visited[j]:
+                    continue
+                dx = pts[j][0] - cx
+                dy = pts[j][1] - cy
+                if dx * dx + dy * dy <= d2_max:
+                    visited[j] = True
+                    queue.append(j)
+        clusters.append(comp)
+    return clusters
+
+
+def _build_and_draw_clustered_mini_islands(
+    draw: ImageDraw.ImageDraw,
+    off_island_pts: list[tuple[float, float, float, float]],
+    *,
+    base_land_mask: np.ndarray,
+    base_water_mask: np.ndarray | None,
+    day: int,
+    raw_era: str,
+    is_snowy: bool,
+    link_dist: float = 175.0,
+) -> tuple[np.ndarray, np.ndarray | None]:
+    """Renders nearby off-island homes (`cluster >= 2`) as unified lush organic grassy mini-islands with merged
+    shorelines, cozy internal footpaths, wildflowers & grounded arched bridges; isolated single homes (`== 1`)
+    get a clean slim grassy rock islet (never polka-dot brown soil discs!). Returns updated `(land_mask, water_mask)`."""
+    upd_land = base_land_mask.copy()
+    upd_water = base_water_mask.copy() if base_water_mask is not None else None
+    if not off_island_pts:
+        return upd_land, upd_water
+
+    re_name = str(raw_era or "Cave Era").strip()
+    c = _archipelago_terrain_colors(re_name, is_snowy)
+    is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
+    clusters = _cluster_off_island_points(off_island_pts, link_dist=link_dist)
+
+    yy, xx = np.mgrid[0:240, 0:240].astype(np.float32)
+    wx_g = xx * 10.0 + 5.0
+    wy_g = yy * 10.0 + 5.0
+
+    # Collect pre-existing dry shore anchors for automatic short footbridges from each cluster island.
+    base_ys, base_xs = np.where(base_land_mask)
+    shore_pts_x = base_xs.astype(np.float32) * 10.0 + 5.0
+    shore_pts_y = base_ys.astype(np.float32) * 10.0 + 5.0
+
+    bridge_spans_to_draw: list[tuple[float, float, float, float]] = []
+
+    for c_idx, comp in enumerate(clusters):
+        if len(comp) == 1:
+            # Truly ISOLATED single home (zero nearby neighbors within 175px): clean slim grassy rock islet!
+            x, y, rx, ry = comp[0]
+            srx = max(46.0, rx * 0.84)
+            sry = max(32.0, ry * 0.82)
+            cy = y + 6.0
+            draw.ellipse((x - srx - 18, cy - sry - 12, x + srx + 18, cy + sry + 22), fill=(*c["shallow"], 115))
+            draw.ellipse((x - srx - 10, cy - sry - 6, x + srx + 10, cy + sry + 15), outline=(*c["foam"], 215), width=3)
+            # Soft thin sandy rim + subtle cliff bevel (no ugly thick brown ring!)
+            draw.ellipse((x - srx - 4, cy - sry - 1, x + srx + 4, cy + sry + 11), fill=c["sand"], outline=c["rim"], width=2)
+            draw.ellipse((x - srx, cy - sry + 5, x + srx, cy + sry + 7), fill=c["cliff_a"], outline=c["rim"], width=2)
+            draw.ellipse((x - srx, cy - sry, x + srx, cy + sry), fill=c["grass_b"], outline=c["rim"], width=2)
+            draw.ellipse((x - srx * 0.86, cy - sry * 0.84, x + srx * 0.82, cy + sry * 0.74), fill=c["grass_a"])
+            if upd_water is not None:
+                upd_water &= (((wx_g - x) / (srx + 26.0)) ** 2 + ((wy_g - cy) / (sry + 28.0)) ** 2 > 1.0)
+            continue
+
+        # CLUSTER OF >= 2 NEARBY HOMES -> ONE UNIFIED, SEAMLESS, LUSH ORGANIC MINI-ISLAND!
+        # Find neighbor links inside cluster so adjacent homes merge with smooth organic curved land necks.
+        edges: list[tuple[tuple[float, float, float, float], tuple[float, float, float, float]]] = []
+        for i in range(len(comp)):
+            for j in range(i + 1, len(comp)):
+                d_ij = math.hypot(comp[i][0] - comp[j][0], comp[i][1] - comp[j][1])
+                if d_ij <= link_dist:
+                    edges.append((comp[i], comp[j]))
+
+        # Layer 1: Unified shallow turquoise lagoon halo
+        for x, y, rx, ry in comp:
+            cy = y + 8.0
+            draw.ellipse((x - rx - 38, cy - ry - 28, x + rx + 38, cy + ry + 48), fill=(*c["shallow"], 118))
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=(*c["shallow"], 118), width=118)
+
+        # Layer 2: Unified outer curling white surf foam ring (drawn across ALL blobs before sand hides interior rings!)
+        for x, y, rx, ry in comp:
+            cy = y + 8.0
+            draw.ellipse((x - rx - 21, cy - ry - 14, x + rx + 21, cy + ry + 32), fill=(*c["foam"], 215))
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=(*c["foam"], 215), width=88)
+
+        # Layer 3: Unified warm golden sandy beach rim (no interior seams!)
+        for x, y, rx, ry in comp:
+            cy = y + 8.0
+            draw.ellipse((x - rx - 10, cy - ry - 5, x + rx + 10, cy + ry + 22), fill=c["sand"])
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 8, p2[0], p2[1] + 8), fill=c["sand"], width=74)
+
+        # Layer 4: Unified chunky 2.5D earthen/titanium cliff wall drop skirt
+        for x, y, rx, ry in comp:
+            cy = y + 8.0
+            draw.ellipse((x - rx - 2, cy - ry + 11, x + rx + 2, cy + ry + 16), fill=c["cliff_b"])
+            draw.ellipse((x - rx, cy - ry + 6, x + rx, cy + ry + 12), fill=c["cliff_a"])
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 18, p2[0], p2[1] + 18), fill=c["cliff_b"], width=66)
+            draw.line((p1[0], p1[1] + 13, p2[0], p2[1] + 13), fill=c["cliff_a"], width=64)
+
+        # Layer 5: Dark ink outer meadow contour + ONE seamless continuous sunlit emerald meadow!
+        for x, y, rx, ry in comp:
+            cy = y + 6.0
+            draw.ellipse((x - rx - 2, cy - ry - 2, x + rx + 2, cy + ry + 2), fill=c["rim"])
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 6, p2[0], p2[1] + 6), fill=c["rim"], width=64)
+        for x, y, rx, ry in comp:
+            cy = y + 6.0
+            draw.ellipse((x - rx, cy - ry, x + rx, cy + ry), fill=c["grass_b"])
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 6, p2[0], p2[1] + 6), fill=c["grass_b"], width=60)
+        for x, y, rx, ry in comp:
+            cy = y + 4.0
+            draw.ellipse((x - rx * 0.88, cy - ry * 0.86, x + rx * 0.84, cy + ry * 0.78), fill=c["grass_a"])
+        for p1, p2 in edges:
+            draw.line((p1[0], p1[1] + 4, p2[0], p2[1] + 4), fill=c["grass_a"], width=48)
+        if is_fut:
+            for x, y, rx, ry in comp:
+                draw.arc((x - rx + 2, y + 6 - ry + 2, x + rx - 2, y + 6 + ry + 2), 12, 168, fill=(*c["neon"], 165), width=2)
+
+        # Layer 6: Cozy internal curved stone/sand footpaths linking clustered homes + wildflowers/grass tufts!
+        path_col = (106, 178, 198, 145) if is_fut else ((206, 224, 238, 145) if is_snowy else (228, 212, 172, 155))
+        for p1, p2 in edges:
+            if math.hypot(p1[0] - p2[0], p1[1] - p2[1]) <= 145.0:
+                draw.line((p1[0], p1[1] + 10, p2[0], p2[1] + 10), fill=path_col, width=10)
+        flower_cols = ((255, 248, 220), (255, 214, 76), (255, 148, 162))
+        for k_p, (x, y, rx, ry) in enumerate(comp[::max(1, len(comp) // 6)]):
+            tx_f = x + (-1 if k_p % 2 == 0 else 1) * rx * 0.56
+            ty_f = y + 4.0 + (-1 if (k_p + c_idx) % 2 == 0 else 1) * ry * 0.42
+            draw.line((tx_f, ty_f, tx_f - 3, ty_f - 6), fill=c["tuft"], width=2)
+            draw.line((tx_f, ty_f, tx_f + 3, ty_f - 5), fill=c["tuft"], width=2)
+            if not is_snowy and not is_fut:
+                fc = flower_cols[(k_p + c_idx) % len(flower_cols)]
+                draw.ellipse((tx_f + 4, ty_f - 4, tx_f + 9, ty_f + 1), fill=fc)
+
+        # Update land & water masks so ocean waves stay off the cluster island AND cluster neighbors can stroll together!
+        for x, y, rx, ry in comp:
+            cy = y + 6.0
+            upd_land |= (((wx_g - x) / max(24.0, rx - 14.0)) ** 2 + ((wy_g - cy) / max(18.0, ry - 12.0)) ** 2 <= 1.0)
+            if upd_water is not None:
+                upd_water &= (((wx_g - x) / (rx + 30.0)) ** 2 + ((wy_g - cy) / (ry + 36.0)) ** 2 > 1.0)
+        for p1, p2 in edges:
+            vx, vy = p2[0] - p1[0], p2[1] - p1[1]
+            s2 = max(1.0, vx * vx + vy * vy)
+            pr = np.clip(((wx_g - p1[0]) * vx + (wy_g - (p1[1] + 6)) * vy) / s2, 0.0, 1.0)
+            dist_e = np.hypot(wx_g - (p1[0] + pr * vx), wy_g - (p1[1] + 6 + pr * vy))
+            upd_land |= (dist_e <= 20.0)
+            if upd_water is not None:
+                upd_water &= (dist_e > 48.0)
+
+        # Queue 1 clean short arched footbridge connecting this cluster mini-island to the nearest dry shore!
+        if len(shore_pts_x) > 0:
+            best_d = 1e9
+            best_pair: tuple[float, float, float, float] | None = None
+            for px_c, py_c, *_ in comp:
+                d2_arr = (shore_pts_x - px_c) ** 2 + (shore_pts_y - py_c) ** 2
+                mi = int(np.argmin(d2_arr))
+                d_val = float(math.sqrt(float(d2_arr[mi])))
+                if d_val < best_d:
+                    best_d = d_val
+                    best_pair = (float(shore_pts_x[mi]), float(shore_pts_y[mi]), px_c, py_c)
+            if best_pair is not None and 52.0 <= best_d <= 255.0:
+                sx0, sy0, sx1, sy1 = best_pair
+                mid_x, mid_y = 0.5 * (sx0 + sx1), 0.5 * (sy0 + sy1)
+                # Keep the south harbor & lighthouse bay pristine!
+                if not (940.0 <= mid_x <= 1465.0 and 1690.0 <= mid_y <= 2030.0):
+                    bridge_spans_to_draw.append(best_pair)
+
+    # Draw queued cluster footbridges solidly anchored on top of both grass shores (capped at 6 so water stays open).
+    for sx0, sy0, sx1, sy1 in bridge_spans_to_draw[:6]:
+        _draw_archipelago_bridge_span(draw, sx0, sy0, sx1, sy1, raw_era=re_name, is_snowy=is_snowy, width_half=14.0, draw_lanterns=False)
+        if upd_water is not None:
+            vx, vy = sx1 - sx0, sy1 - sy0
+            s2 = max(1.0, vx * vx + vy * vy)
+            pr = np.clip(((wx_g - sx0) * vx + (wy_g - sy0) * vy) / s2, 0.0, 1.0)
+            upd_water &= (np.hypot(wx_g - (sx0 + pr * vx), wy_g - (sy0 + pr * vy)) > 26.0)
+
+    return upd_land, upd_water
+
+
 def _draw_expansion_islands_and_bridges(
     draw: ImageDraw.ImageDraw,
     *,
@@ -1458,75 +1850,18 @@ def _draw_expansion_islands_and_bridges(
     c = _archipelago_terrain_colors(re_name, is_snowy)
     is_fut = (not is_snowy) and re_name in ("Cyber Age", "Space Age")
 
-    # 1. Shallow turquoise water halos & curling double white surf foam rings first (underneath bridges!).
+    # 1. Shallow turquoise water halos & curling double white surf foam rings first.
     for _, icx, icy, irx, iry, *_ in islands:
         draw.ellipse((icx - irx - 58, icy - iry - 44, icx + irx + 58, icy + iry + 68), fill=(*c["shallow"], 88))
         draw.ellipse((icx - irx - 38, icy - iry - 26, icx + irx + 38, icy + iry + 52), fill=(*c["shallow"], 145))
         draw.ellipse((icx - irx - 28, icy - iry - 18, icx + irx + 28, icy + iry + 44), outline=(*c["foam"], 165), width=4)
         draw.ellipse((icx - irx - 18, icy - iry - 11, icx + irx + 18, icy + iry + 35), outline=(*c["foam"], 235), width=5)
 
-    # 2. Era-styled connecting causeway bridges joining each new expansion island cleanly to the main island.
-    if is_fut:
-        br_deck, br_rail, br_trim = (88, 114, 134), (42, 58, 76), c["neon"]
-    elif re_name in ("Modern Age", "Solarpunk Age"):
-        br_deck, br_rail, br_trim = (212, 218, 222), (118, 128, 136), (112, 218, 148) if re_name == "Solarpunk Age" else (246, 206, 78)
-    elif re_name == "Industrial Age":
-        br_deck, br_rail, br_trim = (128, 118, 108), (68, 62, 58), (186, 146, 86)
-    elif re_name in ("Medieval Age", "Renaissance"):
-        br_deck, br_rail, br_trim = (212, 198, 174), (124, 112, 96), (188, 168, 138)
-    else:
-        br_deck, br_rail, br_trim = (196, 146, 88), (112, 74, 38), (222, 182, 124)
-
-    for _, _, _, _, _, bx0, by0, bx1, by1 in islands:
-        dx, dy = bx1 - bx0, by1 - by0
-        ln = max(1.0, math.hypot(dx, dy))
-        nx, ny = -dy / ln, dx / ln
-        w_h = 26.0
-        # Water shadow under bridge
-        draw.polygon(
-            [
-                (bx0 + nx * (w_h + 6), by0 + ny * (w_h + 6) + 14),
-                (bx1 + nx * (w_h + 6), by1 + ny * (w_h + 6) + 14),
-                (bx1 - nx * (w_h + 6), by1 - ny * (w_h + 6) + 14),
-                (bx0 - nx * (w_h + 6), by0 - ny * (w_h + 6) + 14),
-            ],
-            fill=(10, 44, 58, 92),
-        )
-        # Main bridge deck + side parapets
-        draw.polygon(
-            [
-                (bx0 + nx * (w_h + 4), by0 + ny * (w_h + 4)),
-                (bx1 + nx * (w_h + 4), by1 + ny * (w_h + 4)),
-                (bx1 - nx * (w_h + 4), by1 - ny * (w_h + 4)),
-                (bx0 - nx * (w_h + 4), by0 - ny * (w_h + 4)),
-            ],
-            fill=br_rail, outline=c["rim"], width=3,
-        )
-        draw.polygon(
-            [
-                (bx0 + nx * (w_h - 4), by0 + ny * (w_h - 4)),
-                (bx1 + nx * (w_h - 4), by1 + ny * (w_h - 4)),
-                (bx1 - nx * (w_h - 4), by1 - ny * (w_h - 4)),
-                (bx0 - nx * (w_h - 4), by0 - ny * (w_h - 4)),
-            ],
-            fill=br_deck,
-        )
-        # Subtle plank / cobble / neon center trim
-        draw.line((bx0, by0, bx1, by1), fill=(*br_trim, 195), width=3)
-        steps_b = max(3, int(ln / 22.0))
-        for kb in range(1, steps_b):
-            fb = kb / float(steps_b)
-            px_b, py_b = bx0 + dx * fb, by0 + dy * fb
-            draw.line((px_b - nx * (w_h - 6), py_b - ny * (w_h - 6), px_b + nx * (w_h - 6), py_b + ny * (w_h - 6)), fill=(*c["rim"], 75), width=2)
-
-    # 3. Sculpted sandy beach, chunky 2.5D earthen cliff wall, and sunlit grass top for every unlocked island!
+    # 2. Sculpted sandy beach, chunky 2.5D earthen cliff wall, and sunlit grass top for every unlocked island!
     for idx_i, (_, icx, icy, irx, iry, *_) in enumerate(islands):
-        # Golden sandy beach apron
         draw.ellipse((icx - irx - 12, icy - iry - 4, icx + irx + 12, icy + iry + 30), fill=c["sand"], outline=c["rim"], width=3)
-        # 2.5D vertical cliff drop skirt
         draw.ellipse((icx - irx, icy - iry + 20, icx + irx, icy + iry + 24), fill=c["cliff_b"], outline=c["rim"], width=3)
         draw.rectangle((icx - irx, icy, icx + irx, icy + 20), fill=c["cliff_a"])
-        # Vertical hand-inked rock fracture shading stripes along the southern cliff face
         for k_cl in range(-4, 5):
             cl_x = icx + k_cl * (irx * 0.19)
             frac_x = (cl_x - icx) / max(1.0, irx)
@@ -1536,12 +1871,10 @@ def _draw_expansion_islands_and_bridges(
             draw.line((cl_x, cl_y - 2, cl_x, cl_y + 19), fill=(*c["rim"], 125), width=2)
             if is_snowy and k_cl % 2 == 0:
                 draw.polygon([(cl_x - 5, cl_y), (cl_x + 5, cl_y), (cl_x, cl_y + 13)], fill=(238, 248, 255), outline=c["rim"], width=1)
-        # Flat lush green grass top (smooth sunlit upper-left gradient highlight)
         draw.ellipse((icx - irx, icy - iry, icx + irx, icy + iry), fill=c["grass_b"], outline=c["rim"], width=3)
         draw.ellipse((icx - irx * 0.86, icy - iry * 0.86, icx + irx * 0.78, icy + iry * 0.76), fill=c["grass_a"])
         if is_fut:
             draw.arc((icx - irx + 3, icy - iry + 4, icx + irx - 3, icy + iry + 8), 8, 172, fill=(*c["neon"], 225), width=4)
-        # Subtle hand-inked grass tufts matching ocean_archipelago_base.jpg
         for k_t in range(7):
             ang_t = (idx_i * 1.3 + k_t * 0.92) % (2.0 * math.pi)
             rr_t = 0.35 + (k_t % 3) * 0.19
@@ -1550,6 +1883,10 @@ def _draw_expansion_islands_and_bridges(
             draw.line((tx_i, ty_i, tx_i - 4, ty_i - 7), fill=c["tuft"], width=2)
             draw.line((tx_i, ty_i, tx_i, ty_i - 8), fill=c["tuft"], width=2)
             draw.line((tx_i, ty_i, tx_i + 4, ty_i - 6), fill=c["tuft"], width=2)
+
+    # 3. Grounded era-styled connecting bridges anchored solidly ON TOP of both grass rims with stone abutments & warm lanterns!
+    for _, _, _, _, _, bx0, by0, bx1, by1 in islands:
+        _draw_archipelago_bridge_span(draw, bx0, by0, bx1, by1, raw_era=re_name, is_snowy=is_snowy, width_half=24.0, draw_lanterns=True)
 
 
 def _draw_archipelago_harbor_dock(
@@ -1560,74 +1897,104 @@ def _draw_archipelago_harbor_dock(
     is_snowy: bool = False,
     is_flooded: bool = False,
 ) -> None:
-    """Draws a crisply proportioned, hand-inked harbor pier anchored flush onto the painted southern sandy cove
-    `(1038, 1748..1822)` + compact secondary jetty `(1268, 1742..1782)` + moored era ship (clear of lighthouse at 1376, 1918)."""
+    """Draws a grounded, chibi-proportioned hand-inked harbor port anchored flush onto the painted southern sandy beach
+    with a promenade walkway to the south road, era-evolving boathouse shed, mooring bollards & vessel."""
     re_name = str(raw_era or "Cave Era").strip()
     a = 185 if is_flooded else 255
     ink = (30, 27, 24, a)
-    px, py = 1038.0, 1748.0  # Left golden sandy crescent beach anchor
-    jx, jy = 1268.0, 1742.0  # Right sandy jetty anchor
+    px, py = 1038.0, 1720.0  # Anchored squarely on dry golden sandy beach (extends out to y=1818)
+    jx, jy = 1268.0, 1720.0  # Right sandy jetty anchored flush on dry sand (clear of lighthouse at 1376, 1918)
 
     if re_name == "Cave Era":
-        # Compact cluster of flat mossy/snowy stepping rocks + wooden mooring stake along the cove beach
         rock_c = (196, 214, 228, a) if is_snowy else (136, 130, 118, a)
         rock_d = (146, 168, 186, a) if is_snowy else (104, 98, 88, a)
-        for ox, oy, rx, ry in ((-18, 10, 16, 9), (4, 18, 20, 11), (24, 14, 14, 8), (-4, 30, 13, 7)):
+        for ox, oy, rx, ry in ((-18, 30, 16, 9), (4, 38, 20, 11), (24, 34, 14, 8), (-4, 50, 13, 7)):
             draw.ellipse((px + ox - rx, py + oy - ry, px + ox + rx, py + oy + ry), fill=rock_c, outline=ink, width=2)
             draw.ellipse((px + ox - rx * 0.7, py + oy - ry * 0.4, px + ox + rx * 0.6, py + oy + ry * 0.7), fill=rock_d)
-        draw.line((px + 14, py + 22, px + 14, py + 4), fill=(116, 76, 40, a), width=4)
-        for ox, oy, rx, ry in ((-10, 10, 13, 7), (10, 14, 14, 8)):
+        draw.line((px + 14, py + 42, px + 14, py + 22), fill=(116, 76, 40, a), width=4)
+        for ox, oy, rx, ry in ((-10, 30, 13, 7), (10, 34, 14, 8)):
             draw.ellipse((jx + ox - rx, jy + oy - ry, jx + ox + rx, jy + oy + ry), fill=rock_c, outline=ink, width=2)
         return
 
-    # Subtle white water-foam ripples lapping around pier pilings
-    draw.ellipse((px - 34, py + 44, px + 34, py + 84), outline=(240, 252, 255, 190), width=2)
-    draw.ellipse((jx - 22, jy + 22, jx + 22, jy + 48), outline=(240, 252, 255, 175), width=2)
-
     if re_name in ("Bronze Age", "Classical Age"):
-        deck_c, side_c, post_c = (182, 132, 76, a), (124, 84, 44, a), (102, 68, 34, a)
+        deck_c, side_c, post_c, path_c = (186, 136, 80, a), (124, 84, 44, a), (102, 68, 34, a), (214, 188, 136, 215)
+        shed_wall, shed_roof = (218, 194, 148, a), (186, 114, 62, a)
     elif re_name in ("Medieval Age", "Renaissance"):
-        deck_c, side_c, post_c = (196, 184, 162, a), (132, 120, 104, a), (108, 76, 42, a)
+        deck_c, side_c, post_c, path_c = (198, 186, 164, a), (132, 120, 104, a), (108, 76, 42, a), (196, 188, 170, 225)
+        shed_wall, shed_roof = (224, 212, 186, a), (168, 62, 52, a)
     elif re_name == "Industrial Age":
-        deck_c, side_c, post_c = (146, 108, 86, a), (88, 62, 52, a), (58, 60, 66, a)
+        deck_c, side_c, post_c, path_c = (146, 108, 86, a), (88, 62, 52, a), (58, 60, 66, a), (156, 146, 134, 225)
+        shed_wall, shed_roof = (162, 86, 72, a), (66, 70, 78, a)
     elif re_name == "Modern Age":
-        deck_c, side_c, post_c = (210, 216, 222, a), (136, 144, 152, a), (218, 68, 56, a)
+        deck_c, side_c, post_c, path_c = (214, 220, 226, a), (136, 144, 152, a), (218, 68, 56, a), (188, 194, 200, 225)
+        shed_wall, shed_roof = (242, 246, 250, a), (38, 128, 210, a)
     else:
-        deck_c, side_c, post_c = (206, 238, 246, a), (48, 92, 118, a), (76, 242, 255, a)
+        deck_c, side_c, post_c, path_c = (206, 238, 246, a), (48, 92, 118, a), (76, 242, 255, a), (124, 198, 216, 215)
+        shed_wall, shed_roof = (224, 244, 250, a), (48, 178, 206, a)
 
-    # Underwater piling drop shadow + pilings (main compact pier: 56px wide x 72px long!)
-    draw.rounded_rectangle((px - 26, py + 6, px + 30, py + 80), radius=6, fill=(10, 48, 62, 82))
+    # Connecting sandy/cobble harbor boardwalk promenade linking both piers cleanly back up to the main island avenue!
+    draw.line([(px, py + 4), (1095, 1662), (1200, 1626)], fill=(36, 28, 22, 130), width=28)
+    draw.line([(px, py + 4), (1095, 1662), (1200, 1626)], fill=path_c, width=22)
+    draw.line([(jx, jy + 4), (1248, 1664), (1200, 1626)], fill=(36, 28, 22, 120), width=20)
+    draw.line([(jx, jy + 4), (1248, 1664), (1200, 1626)], fill=path_c, width=14)
+    # Stone/timber quay retaining seawall apron right along the beach connecting the foot of the main pier
+    draw.rounded_rectangle((px - 58, py - 6, px + 44, py + 16), radius=6, fill=side_c, outline=ink, width=2)
+    draw.rounded_rectangle((px - 56, py - 10, px + 42, py + 10), radius=5, fill=deck_c, outline=ink, width=2)
+
+    # Subtle white water-foam ripples lapping around pier pilings
+    draw.ellipse((px - 34, py + 70, px + 34, py + 112), outline=(240, 252, 255, 190), width=2)
+    draw.ellipse((jx - 22, jy + 44, jx + 22, jy + 72), outline=(240, 252, 255, 175), width=2)
+
+    # Main compact pier (56px wide, anchored at dry sand y=1720 -> water edge y=1818!)
+    draw.rounded_rectangle((px - 26, py + 16, px + 30, py + 106), radius=6, fill=(10, 48, 62, 82))
     for plx in (px - 22, px, px + 22):
-        draw.rectangle((plx - 3, py + 62, plx + 3, py + 79), fill=side_c, outline=ink, width=1)
-    # Pier side wall thickness (2.5D bevel) + top deck
-    draw.rounded_rectangle((px - 28, py, px + 28, py + 74), radius=5, fill=side_c, outline=ink, width=2)
-    draw.rounded_rectangle((px - 28, py - 4, px + 28, py + 66), radius=5, fill=deck_c, outline=ink, width=2)
-    for row_y in range(int(py) + 6, int(py) + 62, 11):
+        draw.rectangle((plx - 3, py + 88, plx + 3, py + 105), fill=side_c, outline=ink, width=1)
+    draw.rounded_rectangle((px - 28, py + 4, px + 28, py + 100), radius=5, fill=side_c, outline=ink, width=2)
+    draw.rounded_rectangle((px - 28, py, px + 28, py + 92), radius=5, fill=deck_c, outline=ink, width=2)
+    for row_y in range(int(py) + 10, int(py) + 88, 11):
         draw.line((px - 25, row_y, px + 25, row_y), fill=(30, 27, 24, 72), width=1)
-    # Corner mooring bollards / glowing neon pylons
-    for bx_p, by_p in ((px - 23, py + 4), (px + 23, py + 4), (px - 23, py + 58), (px + 23, py + 58)):
-        draw.ellipse((bx_p - 4.5, by_p - 4.5, bx_p + 4.5, by_p + 4.5), fill=post_c, outline=ink, width=2)
-    # Tiny stacked cargo props (amphorae / barrels / crates / neon beacon box)
-    if re_name in ("Bronze Age", "Classical Age"):
-        draw.ellipse((px - 16, py + 12, px - 6, py + 24), fill=(198, 112, 68, a), outline=ink, width=1)
-        draw.ellipse((px - 8, py + 15, px + 1, py + 25), fill=(176, 94, 54, a), outline=ink, width=1)
-    elif re_name in ("Medieval Age", "Renaissance", "Industrial Age"):
-        draw.rounded_rectangle((px - 19, py + 12, px - 7, py + 24), radius=2, fill=(166, 116, 62, a), outline=ink, width=2)
-        draw.ellipse((px - 6, py + 14, px + 3, py + 24), fill=(138, 88, 44, a), outline=ink, width=1)
-    elif re_name in ("Cyber Age", "Solarpunk Age", "Space Age"):
-        draw.line((px - 24, py - 1, px - 24, py + 62), fill=(82, 246, 255, 220), width=2)
-        draw.line((px + 24, py - 1, px + 24, py + 62), fill=(82, 246, 255, 220), width=2)
+    # Corner mooring bollards + tiny golden lantern posts at pier entrance
+    for bx_p, by_p in ((px - 23, py + 8), (px + 23, py + 8), (px - 23, py + 48), (px + 23, py + 48), (px - 23, py + 84), (px + 23, py + 84)):
+        draw.ellipse((bx_p - 4.2, by_p - 4.2, bx_p + 4.2, by_p + 4.2), fill=post_c, outline=ink, width=2)
+    for lx_p in (px - 23, px + 23):
+        draw.ellipse((lx_p - 2.6, py + 5.4, lx_p + 2.6, py + 10.6), fill=(255, 226, 112, 245))
+    # Cute miniature era-evolving Harbor Master's Boathouse shed resting solidly on the sandy quay at `(986, 1708)`!
+    sx_h, sy_h = px - 52.0, py - 6.0
+    draw.ellipse((sx_h - 24, sy_h + 2, sx_h + 24, sy_h + 15), fill=(20, 26, 18, 72))
+    draw.rounded_rectangle((sx_h - 19, sy_h - 18, sx_h + 19, sy_h + 8), radius=3, fill=shed_wall, outline=ink, width=2)
+    draw.polygon([(sx_h - 23, sy_h - 16), (sx_h, sy_h - 32), (sx_h + 23, sy_h - 16)], fill=shed_roof, outline=ink, width=2)
+    draw.rounded_rectangle((sx_h - 5, sy_h - 4, sx_h + 5, sy_h + 8), radius=2, fill=(92, 62, 34, a), outline=ink, width=1)
+    draw.rectangle((sx_h + 8, sy_h - 10, sx_h + 15, sy_h - 3), fill=(255, 224, 116, a), outline=ink, width=1)
 
-    # Compact secondary right jetty (34px wide x 40px long — well clear of lighthouse headland!)
-    draw.rounded_rectangle((jx - 17, jy, jx + 17, jy + 42), radius=4, fill=side_c, outline=ink, width=2)
-    draw.rounded_rectangle((jx - 17, jy - 3, jx + 17, jy + 36), radius=4, fill=deck_c, outline=ink, width=2)
-    for row_y in range(int(jy) + 6, int(jy) + 34, 10):
+    # Tiny stacked cargo props (amphorae / barrels / crates / mini crane / neon trim)
+    if re_name in ("Bronze Age", "Classical Age"):
+        draw.ellipse((px - 16, py + 24, px - 6, py + 36), fill=(198, 112, 68, a), outline=ink, width=1)
+        draw.ellipse((px - 8, py + 27, px + 1, py + 37), fill=(176, 94, 54, a), outline=ink, width=1)
+    elif re_name in ("Medieval Age", "Renaissance", "Industrial Age"):
+        draw.rounded_rectangle((px - 19, py + 24, px - 7, py + 36), radius=2, fill=(166, 116, 62, a), outline=ink, width=2)
+        draw.ellipse((px - 6, py + 26, px + 3, py + 36), fill=(138, 88, 44, a), outline=ink, width=1)
+        # Miniature dockside loading boom crane
+        cr_c = (72, 74, 82, a) if re_name == "Industrial Age" else (112, 74, 38, a)
+        draw.line((px + 14, py + 44, px + 14, py + 20), fill=cr_c, width=4)
+        draw.line((px + 14, py + 22, px + 28, py + 30), fill=cr_c, width=3)
+        draw.line((px + 27, py + 30, px + 27, py + 42), fill=ink, width=1)
+    elif re_name in ("Cyber Age", "Solarpunk Age", "Space Age"):
+        draw.line((px - 24, py + 4, px - 24, py + 88), fill=(82, 246, 255, 220), width=2)
+        draw.line((px + 24, py + 4, px + 24, py + 88), fill=(82, 246, 255, 220), width=2)
+
+    # Compact secondary right jetty anchored flush on dry sand (34px wide x 64px long — well clear of lighthouse!)
+    draw.rounded_rectangle((jx - 22, jy - 4, jx + 22, jy + 10), radius=4, fill=deck_c, outline=ink, width=2)
+    draw.rounded_rectangle((jx - 17, jy + 2, jx + 17, jy + 68), radius=4, fill=side_c, outline=ink, width=2)
+    draw.rounded_rectangle((jx - 17, jy, jx + 17, jy + 62), radius=4, fill=deck_c, outline=ink, width=2)
+    for row_y in range(int(jy) + 10, int(jy) + 60, 10):
         draw.line((jx - 14, row_y, jx + 14, row_y), fill=(30, 27, 24, 68), width=1)
     for bx_j in (jx - 13, jx + 13):
-        draw.ellipse((bx_j - 3.5, jy + 30 - 3.5, bx_j + 3.5, jy + 30 + 3.5), fill=post_c, outline=ink, width=1)
+        draw.ellipse((bx_j - 3.5, jy + 56 - 3.5, bx_j + 3.5, jy + 56 + 3.5), fill=post_c, outline=ink, width=1)
 
     # Crisply proportioned moored era vessel tucked right alongside the east side of the main pier `(1092, 1806)`!
-    mx, my = px + 54.0, py + 58.0
+    mx, my = px + 54.0, py + 84.0
+    # Taut rope mooring line tying bow of boat to the pier bollard!
+    draw.line((px + 23, py + 84, mx - 21, my + 2), fill=(196, 172, 128, 225), width=2)
     draw.ellipse((mx - 28, my - 4, mx + 28, my + 16), outline=(240, 252, 255, 200), width=2)
     if re_name in ("Bronze Age", "Classical Age"):
         draw.polygon([(mx - 24, my), (mx + 24, my), (mx + 16, my + 12), (mx - 16, my + 12)], fill=(154, 102, 52, a), outline=ink, width=2)
@@ -1761,7 +2128,7 @@ def _draw_animated_ocean_waves(
             (sx + hl * 0.42, sy + 4 * zoom - arch_h),
             (sx + hl, sy + 4 * zoom),
         ]
-        draw.line(pts_sh, fill=(*trough_rgb, int(92 * phase_a)), width=max(2, int(3.4 * zoom)), joint="curve")
+        draw.line(pts_sh, fill=(*trough_rgb, int(92 * phase_a)), width=max(2, int(3.2 * zoom)))
         # Crisp rolling creamy-white / cyan double-bump ocean swell crest!
         pts_w = [
             (sx - hl, sy),
@@ -1770,7 +2137,7 @@ def _draw_animated_ocean_waves(
             (sx + hl * 0.42, sy - arch_h),
             (sx + hl, sy),
         ]
-        draw.line(pts_w, fill=(*crest_rgb, int(175 * phase_a)), width=max(2, int(2.8 * zoom)), joint="curve")
+        draw.line(pts_w, fill=(*crest_rgb, int(175 * phase_a)), width=max(2, int(2.6 * zoom)))
         # Occasional sunlit 4-point diamond glint riding the wave peak
         if phase_a > 0.74:
             sp_a = int(225 * ((phase_a - 0.74) / 0.26))
@@ -3534,9 +3901,23 @@ def _draw_era_road_traffic(
                 draw.ellipse((sx + wx_o - 3 * s, sy + hh * 0.4 - 3 * s, sx + wx_o + 3 * s, sy + hh * 0.4 + 3 * s), fill=(72, 48, 24), outline=outline, width=1)
 
 
-def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str) -> None:
+def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str, *, on_archipelago: bool = False) -> None:
     raw = str(era or "Cave Era").strip()
     c_era = _canonical_era(raw)
+    if on_archipelago:
+        # Subtle soft sunlit garden/contact shadow skirt so homes blend seamlessly into the emerald island meadow!
+        rw = 36 + level * 4
+        rd = 20 + level * 3
+        if raw == "Cyber Age":
+            draw.ellipse((x - rw, y - rd + 2, x + rw, y + rd + 2), fill=(36, 26, 68, 92), outline=(236, 78, 224, 95), width=2)
+        elif raw == "Space Age":
+            draw.ellipse((x - rw, y - rd + 2, x + rw, y + rd + 2), fill=(46, 76, 104, 88), outline=(88, 232, 255, 95), width=2)
+        elif raw == "Solarpunk Age":
+            draw.ellipse((x - rw, y - rd + 2, x + rw, y + rd + 2), fill=(214, 240, 206, 68), outline=(72, 182, 112, 76), width=1)
+        else:
+            draw.ellipse((x - rw, y - rd + 4, x + rw, y + rd + 4), fill=(52, 82, 28, 48))
+            draw.ellipse((x - rw * 0.72, y - rd * 0.65 + 3, x + rw * 0.72, y + rd * 0.65 + 3), fill=(192, 182, 148, 52))
+        return
     pad_w = 48 + level * 5
     pad_d = 28 + level * 4
     if c_era == "Stone Age":
@@ -4740,6 +5121,7 @@ def bake_world_canvas(
     is_ice_age_active: bool | None = None,
     out_trees: list[tuple[float, float, float, int]] | None = None,
     disaster_name_override: str | None = None,
+    out_masks: dict[str, np.ndarray] | None = None,
 ) -> Image.Image:
     """Pre-bakes the 2400x2400 progressive 10-era & multi-planet biome world canvas."""
     era = str(state.get("era") or "Cave Era")
@@ -5013,34 +5395,55 @@ def bake_world_canvas(
     for cr in custom_resources:
         avoid.append((float(cr["x"]), float(cr["y"]), 96.0))
 
-    is_snow_pad = bool(ice_active or snow_mode in ("day1_snow", "ice_age"))
-    for d in districts:
-        dx_d, dy_d = float(d["x"]), float(d["y"])
-        if land_mask is not None and not _is_on_archipelago_land(land_mask, dx_d, dy_d):
-            _draw_mini_island_pad(draw, dx_d, dy_d, raw_era=era, is_snowy=is_snow_pad, rx=104.0, ry=68.0)
-        _draw_district(draw, d, pal, c_era)
+    def _in_harbor_keepout(px_k: float, py_k: float) -> bool:
+        return land_mask is not None and (940.0 <= px_k <= 1465.0 and 1690.0 <= py_k <= 2015.0)
 
+    is_snow_pad = bool(ice_active or snow_mode in ("day1_snow", "ice_age"))
     if land_mask is not None:
+        off_island_pts: list[tuple[float, float, float, float]] = []
+        for d in districts:
+            dx_d, dy_d = float(d["x"]), float(d["y"])
+            if not _is_on_archipelago_land(land_mask, dx_d, dy_d):
+                off_island_pts.append((dx_d, dy_d, 108.0, 74.0))
         for m in monuments:
             rmx, rmy = _resolve_monument_pos(m)
             if not _is_on_archipelago_land(land_mask, rmx, rmy):
-                _draw_mini_island_pad(draw, rmx, rmy, raw_era=era, is_snowy=is_snow_pad, rx=78.0, ry=52.0)
+                off_island_pts.append((rmx, rmy, 82.0, 58.0))
         for cr in custom_resources:
             crx, cry = float(cr["x"]), float(cr["y"])
             if not _is_on_archipelago_land(land_mask, crx, cry):
-                _draw_mini_island_pad(draw, crx, cry, raw_era=era, is_snowy=is_snow_pad, rx=64.0, ry=42.0)
+                off_island_pts.append((crx, cry, 68.0, 48.0))
+        if has_huts:
+            for c in (state.get("citizens") or {}).values():
+                cx_p, cy_p = float(c["x"]), float(c["y"])
+                if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0 or _in_harbor_keepout(cx_p, cy_p):
+                    continue
+                if not _is_on_archipelago_land(land_mask, cx_p, cy_p):
+                    off_island_pts.append((cx_p, cy_p, 64.0, 46.0))
+        upd_land, upd_water = _build_and_draw_clustered_mini_islands(
+            draw,
+            off_island_pts,
+            base_land_mask=land_mask,
+            base_water_mask=_get_archipelago_water_mask(day=day),
+            day=day,
+            raw_era=era,
+            is_snowy=is_snow_pad,
+        )
+        land_mask = upd_land
+        if out_masks is not None:
+            out_masks["land"] = upd_land
+            if upd_water is not None:
+                out_masks["water"] = upd_water
 
-    def _in_harbor_keepout(px_k: float, py_k: float) -> bool:
-        return land_mask is not None and (940.0 <= px_k <= 1465.0 and 1690.0 <= py_k <= 2015.0)
+    for d in districts:
+        _draw_district(draw, d, pal, c_era)
 
     if has_huts:
         for c in baked_citizens:
             cx_p, cy_p = float(c["x"]), float(c["y"])
             if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0 or _in_harbor_keepout(cx_p, cy_p):
                 continue
-            if land_mask is not None and not _is_on_archipelago_land(land_mask, cx_p, cy_p):
-                _draw_mini_island_pad(draw, cx_p, cy_p, raw_era=era, is_snowy=is_snow_pad, rx=56.0, ry=38.0)
-            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era)
+            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era, on_archipelago=(land_mask is not None))
 
     rng = random.Random(2026 + season * 17)
     render_queue: list[tuple[float, str, Any]] = []
@@ -5888,43 +6291,247 @@ def _build_framed_mascot_medallion(
     return card.resize((out_size, out_size), Image.Resampling.LANCZOS)
 
 
+_IZZI_MASTER_PATH = MASCOT_DIR / "izzi_master.png"
+_NARRATOR_SHOCK_WORDS = frozenset({
+    "empty", "zero", "freezing", "ice", "volcano", "eruption", "war", "clash", "battle",
+    "meteor", "plague", "death", "flood", "storm", "superstorm", "flare", "solar",
+    "fallen", "dead", "blast", "rocket", "launch", "moon", "burning", "fire", "crisis",
+    "raiders", "attack", "smoke", "smog", "panic", "chaos", "collapse", "shattered",
+})
+_NARRATOR_SMUG_WORDS = frozenset({
+    "king", "queen", "emperor", "leader", "crown", "richest", "gold", "wealth", "throne",
+    "empire", "denied", "rejected", "blocked", "rule", "strict", "ahead", "rivalry",
+    "victory", "won", "legend", "legends", "champion", "power", "billion", "million",
+})
+_IZZI_ACTIVE_TEAL = (78, 236, 255)
+
+
+def _apply_izzi_era_flair(face: Image.Image, era_index: int) -> None:
+    """Adds subtle, tasteful hand-inked era accessories onto Izzi's 256x256 portrait across all 10 eras."""
+    w, h = face.size
+    d = ImageDraw.Draw(face, "RGBA")
+    ink = (30, 22, 18, 240)
+    if era_index == 1:
+        # Bronze Age: warm hammered gold headband arc tucked above bangs
+        d.arc((w * 0.27, h * 0.16, w * 0.78, h * 0.44), 196, 336, fill=(238, 178, 52, 245), width=max(4, int(w * 0.026)))
+        d.arc((w * 0.27, h * 0.16, w * 0.78, h * 0.44), 200, 332, fill=(255, 234, 138, 210), width=max(2, int(w * 0.009)))
+    elif era_index == 2:
+        # Classical Age: golden laurel leaf wreath perched across crown
+        for ang_d in range(208, 336, 18):
+            a = math.radians(ang_d)
+            lx = w * 0.53 + math.cos(a) * w * 0.24
+            ly = h * 0.30 + math.sin(a) * h * 0.14
+            d.ellipse((lx - w * 0.032, ly - h * 0.017, lx + w * 0.032, ly + h * 0.017), fill=(246, 202, 62, 245), outline=ink, width=2)
+    elif era_index == 3:
+        # Medieval Age: cute tiny royal gold crown tilted jauntily on her head
+        pts = [
+            (w * 0.46, h * 0.22), (w * 0.44, h * 0.11), (w * 0.52, h * 0.17),
+            (w * 0.58, h * 0.08), (w * 0.63, h * 0.17), (w * 0.70, h * 0.12),
+            (w * 0.67, h * 0.23),
+        ]
+        d.polygon(pts, fill=(250, 206, 56, 250), outline=ink, width=3)
+        d.ellipse((w * 0.555, h * 0.175, w * 0.595, h * 0.215), fill=(224, 46, 58, 255), outline=ink, width=1)
+    elif era_index == 4:
+        # Renaissance: regal crimson & gold feather plume tucked beside her hourglass clip
+        d.polygon([(w * 0.37, h * 0.31), (w * 0.22, h * 0.12), (w * 0.33, h * 0.15), (w * 0.41, h * 0.28)], fill=(208, 42, 66, 245), outline=ink, width=2)
+        d.line((w * 0.38, h * 0.29, w * 0.24, h * 0.14), fill=(255, 224, 118, 235), width=2)
+    elif era_index == 5:
+        # Industrial Age: gleaming brass steampunk goggles resting on her forehead hair
+        for gx, gy in ((w * 0.48, h * 0.24), (w * 0.65, h * 0.26)):
+            r_g = w * 0.068
+            d.ellipse((gx - r_g, gy - r_g * 0.85, gx + r_g, gy + r_g * 0.85), fill=(198, 148, 56, 250), outline=ink, width=3)
+            d.ellipse((gx - r_g * 0.66, gy - r_g * 0.56, gx + r_g * 0.66, gy + r_g * 0.56), fill=(116, 222, 242, 235), outline=ink, width=2)
+            d.ellipse((gx - r_g * 0.38, gy - r_g * 0.34, gx - r_g * 0.10, gy - r_g * 0.08), fill=(255, 255, 255, 215))
+    elif era_index == 6:
+        # Modern Age: sleek matte-dark creator headset boom mic curving gently near cheek
+        d.arc((w * 0.24, h * 0.14, w * 0.78, h * 0.62), 182, 250, fill=(38, 44, 54, 240), width=max(5, int(w * 0.028)))
+        d.rounded_rectangle((w * 0.29, h * 0.46, w * 0.36, h * 0.60), radius=6, fill=(42, 48, 60, 245), outline=(78, 236, 255, 240), width=2)
+        d.arc((w * 0.31, h * 0.54, w * 0.52, h * 0.67), 45, 165, fill=(38, 44, 54, 235), width=3)
+    elif era_index == 7:
+        # Cyber Age: sleek glowing translucent cyan-magenta visor glasses across eyes
+        d.rounded_rectangle((w * 0.41, h * 0.41, w * 0.76, h * 0.54), radius=10, fill=(48, 218, 255, 76), outline=(244, 78, 228, 238), width=3)
+        d.line((w * 0.45, h * 0.44, w * 0.54, h * 0.44), fill=(255, 255, 255, 185), width=2)
+    elif era_index == 8:
+        # Solarpunk Age: blooming cream-gold botanical flower & emerald leaves in her hair
+        fx, fy = w * 0.67, h * 0.24
+        for ang_l in (155, 205, 335, 25):
+            a = math.radians(ang_l)
+            d.ellipse((fx + math.cos(a) * 18 - 10, fy + math.sin(a) * 14 - 6, fx + math.cos(a) * 18 + 10, fy + math.sin(a) * 14 + 6), fill=(58, 178, 92, 245), outline=ink, width=2)
+        for k_p in range(5):
+            a = math.radians(k_p * 72)
+            px_f, py_f = fx + math.cos(a) * 11, fy + math.sin(a) * 11
+            d.ellipse((px_f - 8, py_f - 8, px_f + 8, py_f + 8), fill=(252, 248, 236, 250), outline=ink, width=1)
+        d.ellipse((fx - 6, fy - 6, fx + 6, fy + 6), fill=(255, 212, 62, 255), outline=ink, width=1)
+    elif era_index >= 9:
+        # Space Age: translucent holographic space-helmet glass rim + specular highlight + mini stars
+        d.ellipse((w * 0.08, h * 0.06, w * 0.92, h * 0.90), fill=(62, 216, 255, 28), outline=(112, 244, 255, 225), width=4)
+        d.arc((w * 0.14, h * 0.12, w * 0.86, h * 0.84), 205, 260, fill=(235, 253, 255, 175), width=6)
+
+
+def _render_izzi_expression_face(master: Image.Image, expr: str, era_index: int) -> Image.Image:
+    """Synthesizes pixel-accurate expression & lip-sync viseme frames directly on Izzi's 256x256 master portrait."""
+    img = master.copy().convert("RGBA")
+    w, h = img.size
+    d = ImageDraw.Draw(img, "RGBA")
+    skin = (254, 200, 162, 255)
+    skin_soft = (252, 194, 158, 230)
+    blush = (244, 128, 130, 96)
+    ink = (42, 20, 16, 250)
+    mouth_dark = (88, 22, 28, 255)
+    tongue = (242, 124, 136, 255)
+    teeth = (255, 250, 244, 255)
+
+    # Exact measured mouth center on izzi_master.png (`izzi_concept_b`): x=0.586, y=0.604.
+    mx, my = w * 0.586, h * 0.604
+
+    def _clear_smirk() -> None:
+        # Cleanly mask out the original closed smirk line with exact flat warm cel-shaded cheek peach.
+        d.ellipse((w * 0.520, h * 0.580, w * 0.654, h * 0.632), fill=skin)
+        d.ellipse((w * 0.512, h * 0.584, w * 0.660, h * 0.630), fill=skin_soft)
+        d.ellipse((w * 0.526, h * 0.584, w * 0.648, h * 0.626), fill=skin)
+
+    if expr == "smug":
+        # Preserve Izzi's iconic original cheeky closed-mouth smirk + add a subtle golden sparkle!
+        sx_s, sy_s = w * 0.80, h * 0.25
+        sr = w * 0.055
+        d.line((sx_s - sr, sy_s, sx_s + sr, sy_s), fill=(255, 232, 118, 245), width=3)
+        d.line((sx_s, sy_s - sr, sx_s, sy_s + sr), fill=(255, 232, 118, 245), width=3)
+        d.ellipse((sx_s - 4, sy_s - 4, sx_s + 4, sy_s + 4), fill=(255, 252, 232, 255))
+    elif expr == "idle":
+        # Warm gentle relaxed closed-mouth smile (listening quietly to the narrator).
+        _clear_smirk()
+        d.arc((mx - w * 0.048, my - h * 0.018, mx + w * 0.048, my + h * 0.018), 16, 162, fill=ink, width=max(3, int(w * 0.013)))
+        # Tiny lower-lip highlight shadow
+        d.arc((mx - w * 0.020, my + h * 0.012, mx + w * 0.020, my + h * 0.024), 18, 162, fill=(232, 154, 132, 145), width=2)
+    elif expr == "idle_blink":
+        # Gentle closed-mouth smile + soft natural eye blink arcs (`︶ ︶`).
+        _clear_smirk()
+        d.arc((mx - w * 0.048, my - h * 0.018, mx + w * 0.048, my + h * 0.018), 16, 162, fill=ink, width=max(3, int(w * 0.013)))
+        for ex0, ey0, ex1, ey1 in ((0.445, 0.435, 0.562, 0.538), (0.630, 0.435, 0.722, 0.532)):
+            d.ellipse((w * ex0, h * ey0, w * ex1, h * ey1), fill=skin)
+            d.arc((w * (ex0 + 0.008), h * (ey0 + 0.036), w * (ex1 - 0.006), h * (ey1 - 0.018)), 16, 164, fill=ink, width=max(4, int(w * 0.019)))
+    elif expr == "shocked":
+        # SILENT reaction to narrator's dramatic line: mouth stays strictly CLOSED in a tiny tense gasp + bright comic `!` spark!
+        _clear_smirk()
+        d.ellipse((mx - w * 0.022, my - h * 0.010, mx + w * 0.022, my + h * 0.012), fill=(218, 126, 124, 210), outline=ink, width=max(3, int(w * 0.012)))
+        # Heightened alarmed rosy blush & sparkling alert glint inside eyes
+        d.ellipse((w * 0.43, h * 0.53, w * 0.52, h * 0.57), fill=blush)
+        d.ellipse((w * 0.65, h * 0.52, w * 0.72, h * 0.56), fill=blush)
+        d.ellipse((w * 0.475, h * 0.452, w * 0.502, h * 0.479), fill=(255, 255, 255, 245))
+        d.ellipse((w * 0.658, h * 0.450, w * 0.680, h * 0.472), fill=(255, 255, 255, 245))
+        # Crisp amber-cyan comic exclamation mark in top-right dark teal space
+        d.rounded_rectangle((w * 0.785, h * 0.145, w * 0.835, h * 0.275), radius=5, fill=(255, 214, 72, 250), outline=ink, width=3)
+        d.ellipse((w * 0.785, h * 0.295, w * 0.835, h * 0.345), fill=(255, 214, 72, 250), outline=ink, width=3)
+    elif expr == "talk_half":
+        # Mid-syllable lively open smile
+        _clear_smirk()
+        rx, ry = w * 0.048, h * 0.024
+        d.pieslice((mx - rx, my - ry * 0.9, mx + rx, my + ry * 1.15), 0, 180, fill=mouth_dark, outline=ink, width=max(3, int(w * 0.012)))
+        d.ellipse((mx - rx * 0.55, my + ry * 0.25, mx + rx * 0.55, my + ry * 1.0), fill=tongue)
+        d.line((mx - rx * 0.72, my + ry * 0.12, mx + rx * 0.72, my + ry * 0.12), fill=teeth, width=max(2, int(w * 0.011)))
+    elif expr in ("talk_wide", "talking"):
+        # Wide open enthusiastic happy talking mouth with upper teeth & cheerful tongue
+        _clear_smirk()
+        rx, ry = w * 0.058, h * 0.040
+        d.pieslice((mx - rx, my - ry * 0.68, mx + rx, my + ry * 1.15), 0, 180, fill=mouth_dark, outline=ink, width=max(3, int(w * 0.013)))
+        d.ellipse((mx - rx * 0.58, my + ry * 0.30, mx + rx * 0.58, my + ry * 1.02), fill=tongue)
+        d.rectangle((mx - rx * 0.78, my + 1, mx + rx * 0.78, my + max(4, int(h * 0.016))), fill=teeth)
+        d.arc((mx - rx, my - ry * 0.68, mx + rx, my + ry * 1.15), 0, 180, fill=ink, width=max(3, int(w * 0.013)))
+        d.line((mx - rx, my + 1, mx + rx, my + 1), fill=ink, width=max(3, int(w * 0.012)))
+    elif expr == "talk_o":
+        # Rounded expressive "O / U" vowel shape for lifelike varied lip-sync!
+        _clear_smirk()
+        rx, ry = w * 0.032, h * 0.030
+        d.ellipse((mx - rx, my - ry * 0.60, mx + rx, my + ry * 1.10), fill=mouth_dark, outline=ink, width=max(3, int(w * 0.013)))
+        d.ellipse((mx - rx * 0.56, my + ry * 0.25, mx + rx * 0.56, my + ry * 0.96), fill=tongue)
+    elif expr == "smug_talk":
+        # Cheeky confident lopsided open grin (`DENIED!` / rivalry line!) + sparkle
+        _clear_smirk()
+        pts_m = [
+            (mx - w * 0.056, my + h * 0.002),
+            (mx + w * 0.056, my - h * 0.010),
+            (mx + w * 0.038, my + h * 0.030),
+            (mx - w * 0.030, my + h * 0.028),
+        ]
+        d.polygon(pts_m, fill=mouth_dark, outline=ink, width=max(3, int(w * 0.012)))
+        d.line((mx - w * 0.044, my + h * 0.005, mx + w * 0.044, my - h * 0.004), fill=teeth, width=max(3, int(w * 0.015)))
+        d.ellipse((mx - w * 0.022, my + h * 0.012, mx + w * 0.026, my + h * 0.028), fill=tongue)
+        sx_s, sy_s = w * 0.80, h * 0.25
+        sr = w * 0.060
+        d.line((sx_s - sr, sy_s, sx_s + sr, sy_s), fill=(255, 232, 118, 250), width=3)
+        d.line((sx_s, sy_s - sr, sx_s, sy_s + sr), fill=(255, 232, 118, 250), width=3)
+    elif expr == "shocked_talk":
+        # Wide excited/startled open exclamation mouth + bright `!` comic mark!
+        _clear_smirk()
+        rx, ry = w * 0.050, h * 0.042
+        d.ellipse((mx - rx, my - ry * 0.55, mx + rx, my + ry * 1.12), fill=mouth_dark, outline=ink, width=max(3, int(w * 0.013)))
+        d.ellipse((mx - rx * 0.56, my + ry * 0.30, mx + rx * 0.56, my + ry * 1.00), fill=tongue)
+        d.line((mx - rx * 0.62, my - ry * 0.32, mx + rx * 0.62, my - ry * 0.32), fill=teeth, width=max(3, int(w * 0.013)))
+        d.ellipse((w * 0.43, h * 0.53, w * 0.52, h * 0.57), fill=blush)
+        d.ellipse((w * 0.65, h * 0.52, w * 0.72, h * 0.56), fill=blush)
+        d.rounded_rectangle((w * 0.785, h * 0.145, w * 0.835, h * 0.275), radius=5, fill=(255, 92, 92, 250), outline=ink, width=3)
+        d.ellipse((w * 0.785, h * 0.295, w * 0.835, h * 0.345), fill=(255, 92, 92, 250), outline=ink, width=3)
+
+    _apply_izzi_era_flair(img, era_index)
+    return img
+
+
 def load_mascot_pack(era_index: int, *, diameter: int = 132, pad: int = 24) -> dict[str, Any] | None:
-    """Loads era-matched Milo portrait sprites (`idle/talking/smug/shocked`), falling back to earlier eras."""
+    """Loads chibi Timekeeper Izzi expression & lip-sync medallion sprites for the given era (`0..9`)."""
     if not MASCOT_DIR.is_dir():
         return None
     clamped = max(0, min(len(MASCOT_ERA_DIRS) - 1, int(era_index)))
-    chosen_dir: Path | None = None
-    chosen_key = MASCOT_ERA_DIRS[0]
-    for idx in range(clamped, -1, -1):
-        cand_key = MASCOT_ERA_DIRS[idx]
-        cand_dir = _safe_path(MASCOT_DIR / cand_key)
-        if (cand_dir / "idle.png").is_file() and (cand_dir / "talking.png").is_file():
-            chosen_dir = cand_dir
-            chosen_key = cand_key
-            break
-    if chosen_dir is None:
-        return None
+    chosen_key = MASCOT_ERA_DIRS[clamped]
 
     raw_faces: dict[str, Image.Image] = {}
-    for mood in ("idle", "talking", "smug", "shocked"):
-        p = _safe_path(chosen_dir / f"{mood}.png")
-        if p.is_file():
-            with Image.open(p) as im:
-                raw_faces[mood] = im.convert("RGBA")
-    if "idle" not in raw_faces or "talking" not in raw_faces:
-        return None
-    raw_faces.setdefault("smug", raw_faces["idle"])
-    raw_faces.setdefault("shocked", raw_faces["talking"])
+    if _IZZI_MASTER_PATH.is_file():
+        with Image.open(_IZZI_MASTER_PATH) as im:
+            master = im.convert("RGBA")
+        master_framed = master.resize((256, 256), Image.Resampling.LANCZOS)
+        all_exprs = (
+            "idle", "idle_blink", "smug", "shocked",
+            "talking", "talk_half", "talk_wide", "talk_o", "smug_talk", "shocked_talk",
+        )
+        for ex in all_exprs:
+            raw_faces[ex] = _render_izzi_expression_face(master_framed, ex, clamped)
+    else:
+        chosen_dir: Path | None = None
+        for idx in range(clamped, -1, -1):
+            cand_key = MASCOT_ERA_DIRS[idx]
+            cand_dir = _safe_path(MASCOT_DIR / cand_key)
+            if (cand_dir / "idle.png").is_file() and (cand_dir / "talking.png").is_file():
+                chosen_dir = cand_dir
+                chosen_key = cand_key
+                break
+        if chosen_dir is None:
+            return None
+        for mood in ("idle", "talking", "smug", "shocked"):
+            p = _safe_path(chosen_dir / f"{mood}.png")
+            if p.is_file():
+                with Image.open(p) as im:
+                    raw_faces[mood] = im.convert("RGBA")
+        if "idle" not in raw_faces or "talking" not in raw_faces:
+            return None
+        raw_faces.setdefault("smug", raw_faces["idle"])
+        raw_faces.setdefault("shocked", raw_faces["talking"])
 
     active_medals: dict[str, Image.Image] = {}
     rest_medals: dict[str, Image.Image] = {}
     for mood, face_img in raw_faces.items():
-        col = MASCOT_MOOD_COLORS.get(mood, GOLD_HIGHLIGHT)
+        if mood in ("talking", "talk_half", "talk_wide", "talk_o"):
+            col = _IZZI_ACTIVE_TEAL
+        elif mood in ("smug", "smug_talk"):
+            col = MASCOT_MOOD_COLORS.get("smug", (255, 198, 72))
+        elif mood in ("shocked", "shocked_talk"):
+            col = MASCOT_MOOD_COLORS.get("shocked", (255, 92, 92))
+        else:
+            col = MASCOT_MOOD_COLORS.get("idle", (128, 178, 198))
         active_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=True)
         rest_medals[mood] = _build_framed_mascot_medallion(face_img, col, diameter=diameter, pad=pad, speaking=False)
 
     return {
         "era_key": chosen_key,
+        "character": "izzi" if _IZZI_MASTER_PATH.is_file() else "legacy",
         "diameter": diameter,
         "pad": pad,
         "active": active_medals,
@@ -5938,7 +6545,13 @@ def _resolve_mascot_state(
     word_events: list[dict[str, Any]],
     mood_cues: list[dict[str, Any]],
 ) -> tuple[str, str, bool]:
-    """Returns `(sprite_mood, ring_mood, is_speaking)` synced to word timestamps and beat mood cues."""
+    """Returns `(sprite_mood, ring_mood, is_speaking)` synced to dual-voice speaker tags & exact syllable timestamps.
+
+    - During **Narrator** lines (`speaker == "narrator"`): `is_speaking` is strictly `False` (mouth stays CLOSED!),
+      while Izzi's face reacts live with closed-mouth `shocked`, `smug`, `idle`, and natural `idle_blink` expressions.
+    - During **Izzi** lines (`speaker == "mascot"` or legacy untagged tracks): `is_speaking` is `True` and lips animate
+      smoothly across `talk_half` / `talk_wide` / `talk_o` / `smug_talk` / `shocked_talk`, snapping closed on pauses.
+    """
     t_norm = _clamp(t_s / max(0.5, speech_dur), 0.0, 1.0)
     base_mood = "talking"
     for cue in mood_cues or ():
@@ -5948,32 +6561,71 @@ def _resolve_mascot_state(
                 base_mood = cand
             break
 
-    is_speaking = False
-    mouth_open = False
+    active_word: dict[str, Any] | None = None
+    last_word: dict[str, Any] | None = None
     for w in word_events or ():
         ws = float(w.get("start", 0.0))
         we = float(w.get("end", ws))
-        if ws - 0.025 <= t_s <= we + 0.035:
-            is_speaking = True
-            wdur = max(0.08, we - ws)
-            if wdur <= 0.24:
-                # Short crisp word: mouth open across core of word, closes at edges.
-                u = (t_s - ws) / wdur
-                mouth_open = 0.05 <= u <= 0.88
-            else:
-                # Multi-syllable word: natural ~6.5Hz syllable oscillation.
-                mouth_open = math.sin((t_s - ws) * 20.5 + 0.45) > -0.28
+        if ws <= t_s + 0.025:
+            last_word = w
+        if ws - 0.022 <= t_s <= we + 0.028:
+            active_word = w
             break
         if ws > t_s + 0.05:
             break
 
-    if base_mood == "shocked":
-        return ("shocked", "shocked", is_speaking)
+    has_speaker_tags = any("speaker" in w for w in (word_events or ()))
+    cur_ref = active_word or last_word
+    # Respect `speaker == "narrator"` explicitly; legacy untagged word events default to mascot speaking.
+    is_narrator_turn = bool(has_speaker_tags and cur_ref is not None and str(cur_ref.get("speaker") or "") == "narrator")
+
+    # Gentle natural eye blink (~0.13s every ~3.4s) when closed-mouth neutral
+    in_blink = (t_s > 0.6) and ((t_s % 3.45) < 0.13)
+
+    if is_narrator_turn:
+        # SILENT REACTION MODE: mouth stays strictly CLOSED while face reacts to narrator's spoken words!
+        tok = re.sub(r"[^a-z]", "", str((cur_ref or {}).get("text") or "").lower())
+        if tok in _NARRATOR_SHOCK_WORDS or base_mood == "shocked":
+            return ("shocked", "shocked", False)
+        if tok in _NARRATOR_SMUG_WORDS or base_mood == "smug":
+            return ("smug", "smug", False)
+        return ("idle_blink" if in_blink else "idle", "idle", False)
+
+    if active_word is None:
+        # Micro-pause between Izzi's words -> mouth snaps cleanly SHUT matching current mood!
+        if base_mood == "shocked":
+            return ("shocked", "shocked", False)
+        if base_mood == "smug":
+            return ("smug", "smug", False)
+        return ("idle_blink" if in_blink else "idle", "idle", False)
+
+    # IZZI IS ACTIVELY SPEAKING: move lips cleanly across syllables + vowel shapes!
+    ws = float(active_word.get("start", 0.0))
+    we = float(active_word.get("end", ws))
+    wdur = max(0.08, we - ws)
+    u = _clamp((t_s - ws) / wdur, 0.0, 1.0)
+    raw_txt = str(active_word.get("text") or "").lower()
+    tok_clean = re.sub(r"[^a-z]", "", raw_txt)
+
+    if wdur <= 0.22:
+        mouth_open = 0.06 <= u <= 0.88
+        vis_idx = 1 if ("o" in tok_clean or "u" in tok_clean) else 0
+    else:
+        wave = math.sin((t_s - ws) * 22.0 + 0.4)
+        mouth_open = wave > -0.32
+        vis_idx = int((t_s - ws) * 10.5) % 3
+
+    if tok_clean in ("denied", "rejected", "blocked"):
+        return ("smug_talk" if mouth_open else "smug", "smug", True)
+    if base_mood == "shocked" or tok_clean in ("blast", "boom", "meteor", "volcano", "war"):
+        return ("shocked_talk" if mouth_open else "shocked", "shocked", True)
     if base_mood == "smug":
-        return ("smug", "smug", is_speaking)
-    if is_speaking and mouth_open:
-        return ("talking", "talking", True)
-    return ("idle", "talking" if is_speaking else "idle", is_speaking)
+        return ("smug_talk" if mouth_open else "smug", "smug", True)
+    if not mouth_open:
+        return ("idle", "talking", True)
+    if vis_idx == 1 and ("o" in tok_clean or "u" in tok_clean or "w" in tok_clean):
+        return ("talk_o", "talking", True)
+    return ("talk_wide" if (vis_idx == 2 or len(tok_clean) >= 5) else "talk_half", "talking", True)
 
 
 def _draw_narrator_badge(
@@ -5985,11 +6637,15 @@ def _draw_narrator_badge(
     mood_cues: list[dict[str, Any]],
     mascot_pack: dict[str, Any],
     fonts: dict[str, Any],
-    narrator_name: str = "MILO",
+    narrator_name: str = "IZZI",
 ) -> None:
-    """Composites Milo's compact talking medallion in the upper-right safe zone below `@CommentCiv` & event banner."""
+    """Composites Izzi's compact expressive lip-synced medallion in the upper-right safe zone below `@CommentCiv`."""
     sprite_mood, ring_mood, is_speaking = _resolve_mascot_state(t_s, speech_dur, word_events, mood_cues)
-    medallion = (mascot_pack["active"] if is_speaking else mascot_pack["rest"]).get(sprite_mood)
+    bank = mascot_pack["active"] if is_speaking else mascot_pack["rest"]
+    medallion = bank.get(sprite_mood)
+    if medallion is None:
+        fallback_key = "talking" if is_speaking else ("shocked" if "shocked" in sprite_mood else ("smug" if "smug" in sprite_mood else "idle"))
+        medallion = bank.get(fallback_key) or bank.get("idle")
     if medallion is None:
         return
 
@@ -5998,8 +6654,10 @@ def _draw_narrator_badge(
     # Docked cleanly in upper-right (OUT_W - 102, 434) — completely clear of bottom Shorts/Reels UI, captions,
     # the upper-left Day 1 Flashback PiP (x=42..282), and the upper-left RPG Shoutout Card (x=42..368)!
     cx = float(OUT_W - 102)
-    # Subtle natural speech bounce only while actively speaking (0px when silent).
-    bob_y = -4.2 * abs(math.sin(t_s * 14.5)) if is_speaking else 0.0
+    # Subtle energetic speech bounce strictly while Izzi is speaking (tiny 0px calm pose while narrator speaks).
+    bob_y = -4.2 * abs(math.sin(t_s * 14.5)) if is_speaking else (
+        -2.2 * abs(math.sin(t_s * 7.0)) if ring_mood == "shocked" else 0.0
+    )
     # Smooth entrance slide-down in the first 0.24s.
     if t_s < 0.24:
         ent = _ease_in_out_cubic(_clamp(t_s / 0.24, 0.0, 1.0))
@@ -6012,7 +6670,7 @@ def _draw_narrator_badge(
     frame.paste(medallion, (px, py), medallion)
 
     # Compact name + live 3-bar audio equalizer pill tucked onto the bottom rim of the medallion.
-    accent = MASCOT_MOOD_COLORS.get(ring_mood, GOLD_HIGHLIGHT)
+    accent = _IZZI_ACTIVE_TEAL if (is_speaking and ring_mood == "talking") else MASCOT_MOOD_COLORS.get(ring_mood, GOLD_HIGHLIGHT)
     pill_w = 104.0
     pill_h = 26.0
     px0 = cx - pill_w * 0.5
@@ -6020,28 +6678,28 @@ def _draw_narrator_badge(
     draw_ui.rounded_rectangle(
         (px0, py0, px0 + pill_w, py0 + pill_h),
         radius=13,
-        fill=(14, 16, 22, 238),
-        outline=(*accent, 245 if is_speaking else 175),
+        fill=(14, 18, 26, 240),
+        outline=(*accent, 250 if is_speaking else 155),
         width=2,
     )
-    label_txt = _ascii_safe_ui(str(narrator_name or "MILO").upper())[:8]
+    label_txt = _ascii_safe_ui(str(narrator_name or "IZZI").upper())[:8]
     draw_ui.text(
-        (px0 + 13.0, py0 + pill_h * 0.5 + 0.5),
+        (px0 + 15.0, py0 + pill_h * 0.5 + 0.5),
         label_txt,
-        fill=(255, 248, 224, 255),
+        fill=(255, 252, 240, 255) if is_speaking else (210, 224, 232, 220),
         font=fonts["mascot_name"],
         anchor="lm",
     )
-    # Three tiny equalizer bars pulsing strictly while Milo is speaking.
-    bar_x0 = px0 + pill_w - 25.0
+    # Three tiny equalizer bars pulsing strictly while Izzi is speaking (flat quiet dots during narrator turns!).
+    bar_x0 = px0 + pill_w - 27.0
     bar_mid_y = py0 + pill_h * 0.5
     for bi, phase in enumerate((0.0, 1.7, 3.3)):
-        bh = (3.5 + 6.5 * abs(math.sin(t_s * 18.0 + phase))) if is_speaking else 2.2
+        bh = (3.5 + 6.5 * abs(math.sin(t_s * 18.0 + phase))) if is_speaking else 1.8
         bx = bar_x0 + bi * 6.0
         draw_ui.rounded_rectangle(
             (bx, bar_mid_y - bh, bx + 3.4, bar_mid_y + bh),
             radius=2,
-            fill=(*accent, 255 if is_speaking else 145),
+            fill=(*accent, 255 if is_speaking else 115),
         )
 
 
@@ -6197,14 +6855,15 @@ def _draw_captions(
 
     def _layout_words(fn_norm: Any, fn_hi: Any, sp_base: float) -> tuple[list[tuple[str, Any, float, bool]], float, float]:
         sp_w = sp_base * (0.92 + 0.04 * scale_idx)
-        items: list[tuple[str, Any, float, bool]] = []
+        items: list[tuple[str, Any, float, bool, str]] = []
         tot = 0.0
         for idx, w in enumerate(words):
             txt = _ascii_safe_ui(str(w["text"]).upper())
             is_active = w["start"] - 0.02 <= t_s <= w["end"] + 0.04
+            spk = str(w.get("speaker") or "narrator")
             fnt = fn_hi if is_active else fn_norm
             ww, _ = _measure_text(draw, txt, fnt)
-            items.append((txt, fnt, ww, is_active))
+            items.append((txt, fnt, ww, is_active, spk))
             tot += ww + (sp_w if idx > 0 else 0.0)
         return items, tot, sp_w
 
@@ -6221,10 +6880,13 @@ def _draw_captions(
     # Stay safely clear of YT/IG right-hand action icons (~936px max x).
     center_x = OUT_W * 0.48
     cursor_x = max(min_x, min(center_x - total_w * 0.5, max_x - total_w))
-    for txt, fnt, ww, is_active in rendered:
+    for txt, fnt, ww, is_active, spk in rendered:
         wy = cy - (5 if is_active else 0)
         draw.text((cursor_x + 4, wy + 7), txt, fill=(0, 0, 0, 185), font=fnt, anchor="lm")
-        fill_col = GOLD_HIGHLIGHT if is_active else (255, 255, 255)
+        if is_active:
+            fill_col = (114, 244, 255) if spk == "mascot" else GOLD_HIGHLIGHT
+        else:
+            fill_col = (255, 255, 255)
         draw.text((cursor_x, wy), txt, fill=fill_col, font=fnt, anchor="lm", stroke_width=stroke_w, stroke_fill=(10, 12, 16))
         cursor_x += ww + space_w
 
@@ -6767,10 +7429,10 @@ def _draw_chibi_citizen(
             draw.line((cx - torso_hw + 2, body_top + torso_h * 0.48, cx + torso_hw - 2, body_top + torso_h * 0.48), fill=suit_neon, width=max(2, int(round(2.4 * s))))
             draw.ellipse((cx - 2.2 * s, body_top + torso_h * 0.48 - 2.0 * s, cx + 2.2 * s, body_top + torso_h * 0.48 + 2.0 * s), fill=(242, 254, 255))
 
-    # 7. Oversized round chibi head (~50% of total height!)
-    head_rx = 8.4 * s * wx_stretch
-    head_ry = 8.0 * s * wy_stretch
-    head_cy = body_top - head_ry * 0.80
+    # 7. Expressive oversized round chibi head (~52% of total height!) with crisp sunlit shading
+    head_rx = 8.7 * s * wx_stretch
+    head_ry = 8.2 * s * wy_stretch
+    head_cy = body_top - head_ry * 0.78
     head_top = head_cy - head_ry
 
     # Back ponytail / bun silhouette when hair_style == 2 (drawn behind head for natural overlap)
@@ -6779,50 +7441,69 @@ def _draw_chibi_citizen(
     if h_style == 2 and cid % 2 == 1:
         px_b = cx - f * (head_rx + 1.8 * s)
         py_b = head_cy - 1.2 * s
-        pr = 3.8 * s
+        pr = 4.0 * s
         draw.ellipse((px_b - pr, py_b - pr, px_b + pr, py_b + pr), fill=h_col, outline=_CHIBI_OUTLINE, width=ow)
 
+    # Subtle neck/chin contact shadow cast onto collar for 2.5D tabletop depth
+    draw.ellipse((cx - 4.4 * s, body_top - 1.4 * s, cx + 4.4 * s, body_top + 2.4 * s), fill=(24, 18, 14, 72))
     draw.ellipse(
         (cx - head_rx, head_cy - head_ry, cx + head_rx, head_cy + head_ry),
         fill=w["skin"], outline=_CHIBI_OUTLINE, width=ow,
     )
+    # Soft sunlit upper-left cheek/forehead glow for smooth dimensional chibi skin
+    skin_hi = tuple(min(255, int(ch + 16)) for ch in w["skin"])
+    draw.ellipse(
+        (cx - head_rx * 0.72, head_cy - head_ry * 0.74, cx + head_rx * 0.45, head_cy + head_ry * 0.34),
+        fill=(*skin_hi, 115),
+    )
 
-    # Expressive directional eyes (#1A1A1A) — cheerful happy ^ ^ arcs + smile when waving!
-    eye_shift = f * 2.2 * s
-    eye_y = head_cy + 1.0 * s
+    # Expressive directional anime-chibi eyes (#1A1A1A) with double catchlights & cute smile!
+    eye_shift = f * 2.1 * s
+    eye_y = head_cy + 1.1 * s
     if is_waving:
-        arc_rx = max(1.6, 1.95 * s)
-        arc_ry = max(1.4, 1.75 * s)
-        eye_w = max(2, int(round(1.9 * s)))
+        arc_rx = max(1.6, 2.05 * s)
+        arc_ry = max(1.4, 1.85 * s)
+        eye_w = max(2, int(round(2.0 * s)))
         for side in (-1.0, 1.0):
-            ex = cx + eye_shift + side * 2.9 * s
+            ex = cx + eye_shift + side * 3.0 * s
             draw.arc((ex - arc_rx, eye_y - arc_ry * 0.9, ex + arc_rx, eye_y + arc_ry * 1.1), 195, 345, fill=_CHIBI_EYE, width=eye_w)
         # Cheerful open smile cue right between rosy cheeks
         mx = cx + eye_shift
-        my = eye_y + 2.35 * s
-        mrx = max(1.9, 2.35 * s)
-        mry = max(1.3, 1.85 * s)
-        if s >= 1.55:
-            draw.pieslice((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 1.0), 0, 180, fill=(208, 74, 82), outline=_CHIBI_EYE, width=max(1, int(round(1.1 * s))))
+        my = eye_y + 2.4 * s
+        mrx = max(1.9, 2.45 * s)
+        mry = max(1.3, 1.9 * s)
+        if s >= 1.50:
+            draw.pieslice((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 1.0), 0, 180, fill=(214, 78, 88), outline=_CHIBI_EYE, width=max(1, int(round(1.1 * s))))
         else:
             draw.arc((mx - mrx, my - mry * 0.7, mx + mrx, my + mry * 0.95), 15, 165, fill=_CHIBI_EYE, width=max(2, int(round(1.5 * s))))
     else:
-        eye_rx = max(1.2, 1.35 * s)
-        eye_ry = max(1.6, 2.0 * s)
+        eye_rx = max(1.3, 1.52 * s)
+        eye_ry = max(1.7, 2.22 * s)
         for side in (-1.0, 1.0):
-            ex = cx + eye_shift + side * 2.9 * s
+            ex = cx + eye_shift + side * 3.0 * s
             draw.ellipse((ex - eye_rx, eye_y - eye_ry, ex + eye_rx, eye_y + eye_ry), fill=_CHIBI_EYE)
-            hl_r = max(0.85, 0.72 * s)
-            hx_e = ex - 0.35 * s + f * 0.25 * s
-            hy_e = eye_y - 0.75 * s
-            draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 245))
+            # Main shiny upper catchlight + tiny lower iris sparkle dot
+            hl_r = max(0.85, 0.78 * s)
+            hx_e = ex - 0.36 * s + f * 0.24 * s
+            hy_e = eye_y - 0.78 * s
+            draw.ellipse((hx_e - hl_r, hy_e - hl_r, hx_e + hl_r, hy_e + hl_r), fill=(255, 255, 255, 252))
+            if s >= 1.05:
+                hl2 = max(0.55, 0.40 * s)
+                draw.ellipse((ex + 0.45 * s - hl2, eye_y + 0.78 * s - hl2, ex + 0.45 * s + hl2, eye_y + 0.78 * s + hl2), fill=(242, 232, 210, 210))
+        # Cute subtle everyday closed smile arc between the cheeks!
+        if s >= 0.85:
+            mx = cx + eye_shift
+            my = eye_y + 2.55 * s
+            mrx = max(1.4, 1.65 * s)
+            mry = max(0.9, 1.05 * s)
+            draw.arc((mx - mrx, my - mry, mx + mrx, my + mry), 18, 162, fill=(92, 46, 38, 225), width=max(1, int(round(1.25 * s))))
 
-    # Soft rosy cheek blush on all citizens (stronger on spotlighted / waving heroes!)
-    crx, cry = (1.9 * s, 1.2 * s) if is_waving else ((1.65 * s, 1.05 * s) if is_spotlighted else (1.35 * s, 0.85 * s))
-    cy_ck = eye_y + 2.3 * s
-    cheek_a = 168 if is_waving else (138 if is_spotlighted else 86)
+    # Warm rosy cheek blush on all citizens (stronger on spotlighted / waving heroes!)
+    crx, cry = (2.1 * s, 1.3 * s) if is_waving else ((1.85 * s, 1.15 * s) if is_spotlighted else (1.55 * s, 0.95 * s))
+    cy_ck = eye_y + 2.35 * s
+    cheek_a = 182 if is_waving else (152 if is_spotlighted else 112)
     for side in (-1.0, 1.0):
-        ckx = cx + eye_shift + side * 4.5 * s
+        ckx = cx + eye_shift + side * 4.55 * s
         draw.ellipse((ckx - crx, cy_ck - cry, ckx + crx, cy_ck + cry), fill=(242, 114, 122, cheek_a))
 
     # Glowing cyan/magenta visors for Cyber Age & Space Age (plus translucent Space Age helmet rim)
@@ -9179,7 +9860,7 @@ def render_episode(
 
     pal = _resolve_world_palette(era, season_name, era_index)
 
-    voice_dur, word_events = generate_voiceover(script, voice_mp3)
+    voice_dur, word_events = generate_voiceover(script, voice_mp3, dialogue_turns=plan.get("dialogue_turns"))
     # Keep natural breathing tail safely inside the 22–30s target window.
     total_dur = max(voice_dur + 0.55, 22.2)
     total_frames = int(round(total_dur * FPS))
@@ -9325,13 +10006,19 @@ def render_episode(
     print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/{season_len}, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
     t_bake = time.time()
     placed_trees: list[tuple[float, float, float, int]] = []
+    baked_masks: dict[str, np.ndarray] = {}
     world = bake_world_canvas(
         state,
         dynamic_citizen_ids=dynamic_ids,
         is_ice_age_active=is_ice_age_active,
         out_trees=placed_trees,
         disaster_name_override=disaster_name,
+        out_masks=baked_masks,
     )
+    if "land" in baked_masks:
+        active_land_mask = baked_masks["land"]
+    if "water" in baked_masks:
+        active_water_mask = baked_masks["water"]
     bridge_sprite: Image.Image | None = (
         _make_river_bridge_sprite(pal, era)
         if (has_huts and (not use_archipelago_art) and season_name in ("Earth", "Frostpunk Ice Age"))
@@ -9399,7 +10086,7 @@ def render_episode(
     }
 
     narrator_meta = plan.get("narrator") if isinstance(plan.get("narrator"), dict) else {}
-    narrator_name = str(narrator_meta.get("name") or "Milo").strip() or "Milo"
+    narrator_name = str(narrator_meta.get("name") or "Izzi").strip() or "Izzi"
     narrator_mood_cues = list(narrator_meta.get("mood_cues") or [])
     speech_end_s = max((float(w.get("end", 0.0)) for w in word_events), default=voice_dur) or voice_dur
     mascot_pack = load_mascot_pack(era_index, diameter=132, pad=24)
@@ -9662,7 +10349,7 @@ def render_episode(
         "-i", "pipe:0",
         "-i", str(mixed_wav),
         "-map", "0:v:0", "-map", "1:a:0",
-        "-c:v", "libx264", "-preset", "fast", "-crf", "18",
+        "-c:v", "libx264", "-preset", "fast", "-crf", "21",
         "-maxrate", "16M", "-bufsize", "28M",
         "-pix_fmt", "yuv420p", "-r", str(FPS),
         "-movflags", "+faststart",
@@ -10090,13 +10777,6 @@ def render_episode(
                             b_scale = pop_in_scale(dt_s, 0.40)
                         if 0.0 <= dt_s <= 1.10:
                             burst_u = dt_s / 1.10
-
-                    if db.get("needs_island_pad"):
-                        _draw_mini_island_pad_screen(
-                            draw, sx, sy, zoom,
-                            raw_era=era,
-                            is_snowy=(is_ice_age_active or day == 1),
-                        )
 
                     if burst_u >= 0.0:
                         ring_rx = (28.0 + burst_u * 66.0) * zoom

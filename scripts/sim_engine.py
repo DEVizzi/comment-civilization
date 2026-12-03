@@ -1568,7 +1568,7 @@ def simulate_day(
     if is_empty_launch:
         beat1 = "This freezing cave is completely empty. Zero humans. Zero fire."
         beat2 = (
-            "I'm Milo, the Timekeeper! Over the next 70 days, we're jumping through human history, "
+            "I'm Izzi, the Timekeeper! Over the next 70 days, we're jumping through human history, "
             "from 10,000 BC to the Space Age, and your comments bring this world to life."
         )
         beat3 = (
@@ -1580,7 +1580,7 @@ def simulate_day(
             "Follow so you don't miss yourself spawn tomorrow!"
         )
         hook_toast, hook_icon = "DAY 1: THE EMPTY CAVE", "spark"
-        spawn_toast = "MEET MILO • THE TIMEKEEPER"
+        spawn_toast = "MEET IZZI • THE TIMEKEEPER"
         up_toast = "70 DAYS • 10,000 BC TO SPACE"
         gw_toast = "RULE: ERA ACCURACY ONLY!"
         vote_toast = "NO ROCKETS UNTIL 1961!"
@@ -2168,10 +2168,10 @@ def simulate_day(
         f"{hist_desc_line}"
         f"{req_desc_line}"
         f"{cleanup_desc_line}"
-        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days — guided by Milo, the Timekeeper!\n\n"
+        f"Every comment spawns or evolves a real citizen across {num_eras_desc} eras in {season_len} days — guided by Izzi, the Timekeeper!\n\n"
         f"HOW TO PLAY:\n"
         f"- Comment anything to claim Citizen #{next_id} (Days 1-7 unlock permanent [S{season} OG] badge!)\n"
-        f"- Ask Milo to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse') — ONLY era-accurate ideas can spawn (no rockets in the Cave Era!).\n"
+        f"- Ask Izzi to add a resource or landmark (e.g. 'add a pond', 'build a lighthouse') — ONLY era-accurate ideas can spawn (no rockets in the Cave Era!).\n"
         f"- Vote on tomorrow's district: {next_vote['option_a']} or {next_vote['option_b']}\n"
         f"- Fell in a Kings Clash battle? Comment again to REVIVE with +15 BONUS GOLD & a Hero badge!\n"
         f"- Invite a friend to comment 'Invited by @YourName' so YOU earn +25 GOLD (max 2/day, 10/season)!\n"
@@ -2239,6 +2239,12 @@ def simulate_day(
         "script": script,
         "word_count": len(script.split()),
         "beats": {"hook": beat1, "citizens": beat2, "landmark": beat3, "cta": beat4},
+        "dialogue_turns": [
+            {"speaker": "narrator", "beat": "hook", "text": beat1},
+            {"speaker": "mascot", "beat": "citizens", "text": beat2},
+            {"speaker": "mascot" if is_empty_launch else "narrator", "beat": "landmark", "text": beat3},
+            {"speaker": "mascot", "beat": "cta", "text": beat4},
+        ],
         "narrator": narrator_meta,
         "waypoints": waypoints,
         "entity_targets": entity_targets,
@@ -2307,7 +2313,7 @@ def main(argv: list[str] | None = None) -> int:
         f"[OK] Simulated S{plan['season']} ({plan['season_name']}) Day {plan['day']}/{s_len} "
         f"({plan['year_label']}, {plan['era']}): techs={plan['unlocked_techs']}, "
         f"pop={plan['total_population']}, words={plan['word_count']}, "
-        f"narrator={n_meta.get('name', 'Milo')}({n_meta.get('engine', 'template')}), "
+        f"narrator={n_meta.get('name', 'Izzi')}({n_meta.get('engine', 'template')}), "
         f"disaster={plan['disaster']['name'] if plan['disaster'] else 'none'}."
     )
     print(f"[SCRIPT] {plan['script']}")

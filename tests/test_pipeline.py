@@ -1357,17 +1357,23 @@ class TestCommentCivilization(unittest.TestCase):
         import timekeeper_agent as tk
         from unittest import mock
 
-        # 1. Day 1 empty launch introduces Milo (never mentions AI), explains jumps + era rule, sets mood cues.
+        # 1. Day 1 empty launch introduces Izzi (never mentions AI), exports dual-voice dialogue_turns & mood cues.
         state = _fresh_day0_state()
         p1 = sim_engine.simulate_day(state, {})
-        self.assertIn("Milo", p1["script"])
+        self.assertIn("Izzi", p1["script"])
         self.assertIn("Timekeeper", p1["script"])
         self.assertIn("70 days", p1["script"])
         self.assertIn("before its era", p1["script"])
         self.assertIsNone(tk._AI_LEAK_RE.search(p1["script"]))
-        self.assertEqual(p1["narrator"]["name"], "Milo")
+        self.assertEqual(p1["narrator"]["name"], "Izzi")
         self.assertEqual(p1["narrator"]["engine"], "day1_crafted")
         self.assertEqual(p1["narrator"]["era_key"], "era_0_cave")
+        turns = p1.get("dialogue_turns") or []
+        self.assertEqual(len(turns), 4)
+        self.assertEqual(turns[0]["speaker"], "narrator")
+        self.assertEqual(turns[1]["speaker"], "mascot")
+        self.assertEqual(turns[2]["speaker"], "mascot")
+        self.assertEqual(turns[3]["speaker"], "mascot")
         cue_moods = [c["mood"] for c in p1["narrator"]["mood_cues"]]
         self.assertEqual(cue_moods[0], "shocked")
         self.assertIn("smug", cue_moods)
@@ -1384,7 +1390,7 @@ class TestCommentCivilization(unittest.TestCase):
         leak_resp = mock.MagicMock(status_code=200)
         leak_resp.json.return_value = {
             "candidates": [{"content": {"parts": [{"text": json.dumps({
-                "hook": "Hey I am Milo your AI assistant watching fire burn in the cave today!",
+                "hook": "Hey I am Izzi your AI assistant watching fire burn in the cave today!",
                 "citizens": "Welcome Rahul and Maya into our growing freezing cave tribe right now!",
                 "landmark": "We built Rahul's Berry Grove, and Maya asked for a rocket which is denied!",
                 "cta": "Drop a comment right now to join the tribe and grab your permanent OG badge!",
@@ -1406,7 +1412,7 @@ class TestCommentCivilization(unittest.TestCase):
         ok_resp.json.return_value = {
             "candidates": [{"content": {"parts": [{"text": json.dumps({
                 "hook": "Golden flames finally roar inside our freezing valley cave tonight!",
-                "citizens": "I'm Milo, welcoming Rahul and Maya as our very first fearless founders around the warm fire!",
+                "citizens": "I'm Izzi, welcoming Rahul and Maya as our very first fearless founders around the warm fire!",
                 "landmark": "Rahul earned a fresh Berry Grove beside the river. Nice try Maya, no rockets allowed in nine thousand five hundred BC!",
                 "cta": "Comment your name now to become Citizen Number 3 and lock in your permanent OG badge!",
                 "moods": {"hook": "talking", "citizens": "talking", "landmark": "smug", "cta": "talking"},
@@ -1431,27 +1437,59 @@ class TestCommentCivilization(unittest.TestCase):
         )
         self.assertEqual(state["agent_memory"]["repeat_denials"]["maya"]["count"], 1)
 
-        # 4. Mascot sprite packs load dedicated 4-pose RGBA portraits for all 10 eras (0..9).
+        # 4. Izzi sprite packs load all 10 eras (0..9) with expressive closed & open-mouth RGBA medallions.
         for idx_era, expected_key in enumerate(render_video.MASCOT_ERA_DIRS):
             pack = render_video.load_mascot_pack(idx_era)
             self.assertIsNotNone(pack, f"Missing mascot pack for {expected_key}")
             self.assertEqual(pack["era_key"], expected_key)
-            for m in ("idle", "talking", "smug", "shocked"):
+            self.assertEqual(pack.get("character"), "izzi")
+            for m in ("idle", "idle_blink", "talking", "talk_half", "talk_wide", "talk_o", "smug", "smug_talk", "shocked", "shocked_talk"):
                 self.assertIn(m, pack["active"])
                 self.assertIn(m, pack["rest"])
                 self.assertEqual(pack["active"][m].mode, "RGBA")
 
-        # 5. Mascot state resolver flips moods accurately against word boundaries and mood cues.
-        we = [{"text": "Hello", "start": 0.5, "end": 0.7}, {"text": "world", "start": 5.0, "end": 5.2}]
-        cues = [
-            {"t_norm": 0.0, "t_end_norm": 0.2, "mood": "shocked"},
-            {"t_norm": 0.2, "t_end_norm": 0.6, "mood": "talking"},
-            {"t_norm": 0.6, "t_end_norm": 1.0, "mood": "smug"},
+        # 5. Dual-voice mascot state resolver: closed-mouth silent reactions for narrator, animated open-mouth visemes for Izzi.
+        we_dual = [
+            {"text": "freezing", "start": 0.5, "end": 0.8, "speaker": "narrator"},
+            {"text": "gold", "start": 1.2, "end": 1.5, "speaker": "narrator"},
+            {"text": "world", "start": 5.0, "end": 5.2, "speaker": "mascot"},
+            {"text": "Denied", "start": 7.4, "end": 7.7, "speaker": "mascot"},
         ]
-        self.assertEqual(render_video._resolve_mascot_state(0.6, 10.0, we, cues)[0], "shocked")
-        self.assertEqual(render_video._resolve_mascot_state(5.1, 10.0, we, cues), ("talking", "talking", True))
-        self.assertEqual(render_video._resolve_mascot_state(4.0, 10.0, we, cues), ("idle", "idle", False))
-        self.assertEqual(render_video._resolve_mascot_state(7.5, 10.0, we, cues)[0], "smug")
+        cues = [
+            {"t_norm": 0.0, "t_end_norm": 0.3, "mood": "talking"},
+            {"t_norm": 0.3, "t_end_norm": 0.7, "mood": "talking"},
+            {"t_norm": 0.7, "t_end_norm": 1.0, "mood": "smug"},
+        ]
+        # Narrator saying "freezing" -> Izzi silently shocked (is_speaking=False, mouth CLOSED!)
+        self.assertEqual(render_video._resolve_mascot_state(0.6, 10.0, we_dual, cues), ("shocked", "shocked", False))
+        # Narrator saying "gold" -> Izzi silently smug (is_speaking=False, mouth CLOSED!)
+        self.assertEqual(render_video._resolve_mascot_state(1.3, 10.0, we_dual, cues), ("smug", "smug", False))
+        # Izzi saying "world" -> active lip-sync open vowel (`talk_o`, is_speaking=True!)
+        st_w = render_video._resolve_mascot_state(5.1, 10.0, we_dual, cues)
+        self.assertIn(st_w[0], ("talk_o", "talk_half", "talk_wide", "talking"))
+        self.assertTrue(st_w[2])
+        # Izzi pause at 6.0s -> mouth snaps shut (`is_speaking=False`)
+        self.assertFalse(render_video._resolve_mascot_state(6.0, 10.0, we_dual, cues)[2])
+        # Izzi saying "Denied" -> smug_talk / smug with is_speaking=True!
+        st_d = render_video._resolve_mascot_state(7.52, 10.0, we_dual, cues)
+        self.assertIn(st_d[0], ("smug_talk", "smug"))
+        self.assertTrue(st_d[2])
+
+        # 6. Phonetic TTS maps Izzi -> Izzy for natural voice output and restores Izzi in captions (preserving speaker).
+        self.assertIn("Izzy", render_video.sanitize_tts_phonetics("I'm Izzi, the Timekeeper!"))
+        r_izzi = render_video._restore_caption_phonetics([{"text": "Izzy!", "start": 0.2, "end": 0.5, "speaker": "mascot"}])
+        self.assertEqual(r_izzi[0]["text"], "Izzi!")
+        self.assertEqual(r_izzi[0]["speaker"], "mascot")
+
+        # 7. Clustered mini-island helper merges nearby off-island homes and keeps lone homes isolated.
+        clusters = render_video._cluster_off_island_points([
+            (200.0, 200.0, 64.0, 46.0),
+            (310.0, 220.0, 64.0, 46.0),
+            (260.0, 320.0, 64.0, 46.0),
+            (2150.0, 2150.0, 64.0, 46.0),
+        ], link_dist=175.0)
+        sizes = sorted(len(c) for c in clusters)
+        self.assertEqual(sizes, [1, 3])
 
     def test_ocean_archipelago_polish_and_camera_sync(self):
         import math
