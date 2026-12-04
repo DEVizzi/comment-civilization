@@ -1658,6 +1658,7 @@ class TestCommentCivilization(unittest.TestCase):
             render_video._draw_chibi_citizen(dr, 70 + gi * 90, 290, 2.48, w_t, "Bronze Age", 5, 1.0, 1, has_clothes=True)
 
         # 13. Direct HTTPS video_url staging inside stage_instagram_reel bypasses rupload.facebook.com when IG_VIDEO_URL is set.
+        import types
         seen_posts: list[tuple[str, dict]] = []
         class _FakeIgResp:
             def __init__(self, payload):

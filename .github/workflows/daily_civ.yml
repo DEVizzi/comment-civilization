@@ -2,8 +2,18 @@ name: Daily Comment Civilization
 
 on:
   schedule:
-    # Daily at 12:30 UTC (6:00 PM IST)
-    - cron: "30 12 * * *"
+    # Off-peak staggered schedule (avoids congested :00/:30 GitHub Actions cron drops):
+    # - 11:37 UTC (5:07 PM IST): primary early prerender -> holds ready until 5:59:15 PM IST (~6:00 PM IST live!)
+    # - 11:57 UTC (5:27 PM IST): backup prerender #1 if 5:07 PM IST is dropped
+    # - 12:19 UTC (5:49 PM IST): backup prerender #2 if earlier triggers are dropped
+    # - 12:47 UTC (6:17 PM IST): catch-up #1 (publishes immediately if today still unpublished)
+    # - 13:23 UTC (6:53 PM IST): catch-up #2 (final same-day rescue)
+    # Subsequent triggers exit cleanly in ~3s once today's date is recorded in state/world_state.json.
+    - cron: "37 11 * * *"
+    - cron: "57 11 * * *"
+    - cron: "19 12 * * *"
+    - cron: "47 12 * * *"
+    - cron: "23 13 * * *"
 
   workflow_dispatch:
     inputs:
@@ -33,7 +43,8 @@ concurrency:
 jobs:
   daily_episode:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    # Covers ~52 min early prerender hold (5:07 -> 6:00 PM IST) + render (~4 min) + API retries
+    timeout-minutes: 75
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
@@ -57,13 +68,48 @@ jobs:
         with:
           persist-credentials: true
 
+      - name: Check if today's episode was already published (idempotency guard)
+        id: guard
+        run: |
+          python3 - <<'PY'
+          import datetime as dt, json, os
+          from pathlib import Path
+
+          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          out_path = Path(os.environ["GITHUB_OUTPUT"])
+          if event != "schedule":
+              print(f"[GUARD] Manual trigger ({event}); proceeding.")
+              out_path.open("a", encoding="utf-8").write("should_run=true\n")
+              raise SystemExit(0)
+
+          today_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+          state = json.loads(Path("state/world_state.json").read_text(encoding="utf-8"))
+          published = state.get("published_videos") or []
+          done = [
+              p for p in published
+              if isinstance(p, dict)
+              and str(p.get("date") or "") == today_utc
+              and str(p.get("youtube_id") or "").strip()
+              and str(p.get("instagram_id") or "").strip()
+          ]
+          if done:
+              rec = done[-1]
+              print(f"[SKIP] Already published for {today_utc} (Day {rec.get('day')}, YT={rec.get('youtube_id')}, IG={rec.get('instagram_id')}). Exiting cleanly.")
+              out_path.open("a", encoding="utf-8").write("should_run=false\n")
+          else:
+              print(f"[GUARD] No dual-platform publish recorded yet for {today_utc}; starting prerender/publish.")
+              out_path.open("a", encoding="utf-8").write("should_run=true\n")
+          PY
+
       - name: Set up Python 3.11
+        if: steps.guard.outputs.should_run == 'true'
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
 
       - name: Install ffmpeg and Python dependencies
+        if: steps.guard.outputs.should_run == 'true'
         timeout-minutes: 5
         run: |
           if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then
@@ -77,9 +123,11 @@ jobs:
           pip install -r requirements.txt
 
       - name: Run unit tests
+        if: steps.guard.outputs.should_run == 'true'
         run: python -m unittest discover -s tests -v
 
       - name: Fetch comments
+        if: steps.guard.outputs.should_run == 'true'
         run: |
           if [ "$DRY_RUN" = "true" ] && [ "$USE_MOCK_COMMENTS" = "true" ] && [ "${SIMULATE_DAYS:-1}" -gt 1 ]; then
             PRE_DAYS=$((SIMULATE_DAYS - 1))
@@ -131,15 +179,19 @@ jobs:
           fi
 
       - name: Analyze & validate viewer map requests
+        if: steps.guard.outputs.should_run == 'true'
         run: python scripts/analyze_requests.py
 
       - name: Simulate day & build episode plan
+        if: steps.guard.outputs.should_run == 'true'
         run: python scripts/sim_engine.py
 
       - name: Render 9:16 2.5D video
+        if: steps.guard.outputs.should_run == 'true'
         run: python scripts/render_video.py
 
       - name: Verify rendered MP4 with ffprobe
+        if: steps.guard.outputs.should_run == 'true'
         run: |
           ffprobe -v error -show_entries format=duration,size,bit_rate:stream=codec_type,codec_name,width,height,pix_fmt,r_frame_rate -of default=noprint_wrappers=1 output/short.mp4
           python - <<'PY'
@@ -156,8 +208,65 @@ jobs:
           print(f"[VERIFIED] output/short.mp4: 1080x1920, {dur:.2f}s, {v[0]['codec_name']}+{a[0]['codec_name']}")
           PY
 
+      - name: Hold prerendered video until exact 6:00 PM IST (12:29:15 UTC) release window
+        id: release_gate
+        if: steps.guard.outputs.should_run == 'true'
+        run: |
+          python - <<'PY'
+          import datetime as dt, json, os, subprocess, time
+          from pathlib import Path
+
+          out_path = Path(os.environ["GITHUB_OUTPUT"])
+          event = os.environ.get("GITHUB_EVENT_NAME", "")
+          dry_run = os.environ.get("DRY_RUN", "false") == "true"
+          if event != "schedule" or dry_run:
+              print(f"[RELEASE GATE] event={event}, dry_run={dry_run} — publishing immediately.")
+              out_path.open("a", encoding="utf-8").write("proceed=true\n")
+              raise SystemExit(0)
+
+          now = dt.datetime.now(dt.timezone.utc)
+          # Start staging/publishing 45s early (12:29:15 UTC = 5:59:15 PM IST) so both platforms go live right at 6:00 PM IST!
+          target = now.replace(hour=12, minute=29, second=15, microsecond=0)
+          remaining = (target - now).total_seconds()
+          if remaining > 0:
+              capped = min(remaining, 3600.0)
+              print(f"[RELEASE GATE] Prerender complete at {now.strftime('%H:%M:%S UTC')}. Holding {capped/60:.1f} min until 12:29:15 UTC (5:59:15 PM IST)...")
+              deadline = time.monotonic() + capped
+              last_log = time.monotonic()
+              while True:
+                  left = deadline - time.monotonic()
+                  if left <= 0:
+                      break
+                  time.sleep(min(30.0, left))
+                  if time.monotonic() - last_log >= 300.0 and left > 30.0:
+                      print(f"[RELEASE GATE] Holding ready... {left/60:.1f} min until 6:00 PM IST release.")
+                      last_log = time.monotonic()
+              print(f"[RELEASE GATE] Reached release window ({dt.datetime.now(dt.timezone.utc).strftime('%H:%M:%S UTC')}).")
+          else:
+              print(f"[RELEASE GATE] Already past 12:29:15 UTC ({now.strftime('%H:%M:%S UTC')}); publishing immediately.")
+
+          # Re-check origin/main right before publishing in case a manual run already published today during the hold.
+          today_utc = dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d")
+          subprocess.run(["git", "fetch", "origin", "main", "--depth=1"], check=True)
+          raw = subprocess.check_output(["git", "show", "FETCH_HEAD:state/world_state.json"], text=True)
+          remote_state = json.loads(raw)
+          done = [
+              p for p in (remote_state.get("published_videos") or [])
+              if isinstance(p, dict)
+              and str(p.get("date") or "") == today_utc
+              and str(p.get("youtube_id") or "").strip()
+              and str(p.get("instagram_id") or "").strip()
+          ]
+          if done:
+              rec = done[-1]
+              print(f"[SKIP] Remote main already recorded a live publish for {today_utc} (Day {rec.get('day')}) during hold; aborting duplicate publish.")
+              out_path.open("a", encoding="utf-8").write("proceed=false\n")
+          else:
+              out_path.open("a", encoding="utf-8").write("proceed=true\n")
+          PY
+
       - name: Stage direct HTTPS video_url for Instagram Reels (temp GitHub Release)
-        if: env.DRY_RUN != 'true'
+        if: steps.guard.outputs.should_run == 'true' && steps.release_gate.outputs.proceed == 'true' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -169,16 +278,17 @@ jobs:
           echo "[OK] Staged temporary HTTPS video_url for Instagram Reels."
 
       - name: Publish episode
+        if: steps.guard.outputs.should_run == 'true' && steps.release_gate.outputs.proceed == 'true'
         run: python scripts/publish.py
 
       - name: Clean up temporary Instagram staging release
-        if: always() && env.DRY_RUN != 'true'
+        if: always() && steps.guard.outputs.should_run == 'true' && steps.release_gate.outputs.proceed == 'true' && env.DRY_RUN != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh release delete "ig-staging-tmp" --yes --cleanup-tag 2>/dev/null || true
 
       - name: Upload rendered Short artifact
-        if: always()
+        if: always() && steps.guard.outputs.should_run == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: comment-civ-short
@@ -193,7 +303,7 @@ jobs:
           if-no-files-found: ignore
 
       - name: Commit & push updated world state
-        if: success() && env.DRY_RUN != 'true'
+        if: success() && steps.guard.outputs.should_run == 'true' && steps.release_gate.outputs.proceed == 'true' && env.DRY_RUN != 'true'
         run: |
           git config user.name "CommentCiv Bot"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
