@@ -1,15 +1,16 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 1,
+  "day": 2,
   "era_index": 0,
-  "year": -10000,
+  "year": -9500,
   "era": "Cave Era",
-  "total_population": 0,
-  "next_citizen_id": 1,
+  "total_population": 7,
+  "next_citizen_id": 8,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
-    "cave"
+    "cave",
+    "fire"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -20,22 +21,247 @@
     "votes_a": 0,
     "votes_b": 0
   },
-  "citizens": {},
+  "citizens": {
+    "yt:UCUzUeSq5MOBpKerhT0bAcKA": {
+      "id": 1,
+      "display_name": "toinentilio8r",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Forager",
+      "x": 909,
+      "y": 1003,
+      "building_level": 1,
+      "building_name": "toinentilio8r's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "male"
+    },
+    "yt:UCoHOP9-fEvx00lG0VeJ_rXg": {
+      "id": 2,
+      "display_name": "aniruddhamanda",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Builder",
+      "x": 968,
+      "y": 1485,
+      "building_level": 1,
+      "building_name": "aniruddhamanda's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "male"
+    },
+    "yt:UCjdTGy8kWiW8P4o2-uukbUA": {
+      "id": 3,
+      "display_name": "ijju246",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Guard",
+      "x": 1474,
+      "y": 1465,
+      "building_level": 1,
+      "building_name": "ijju246's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "male"
+    },
+    "ig:awsunlk": {
+      "id": 4,
+      "display_name": "awsunlk",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Farmer",
+      "x": 963,
+      "y": 872,
+      "building_level": 1,
+      "building_name": "awsunlk's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "ig:rinturehan": {
+      "id": 5,
+      "display_name": "rinturehan",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Forager",
+      "x": 1601,
+      "y": 1283,
+      "building_level": 1,
+      "building_name": "rinturehan's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "male"
+    },
+    "ig:thebakingbrain": {
+      "id": 6,
+      "display_name": "thebakingbrain",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Builder",
+      "x": 844,
+      "y": 1412,
+      "building_level": 1,
+      "building_name": "thebakingbrain's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "ig:mirfarhin02": {
+      "id": 7,
+      "display_name": "mirfarhin02",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Guard",
+      "x": 1385,
+      "y": 1582,
+      "building_level": 1,
+      "building_name": "mirfarhin02's Hut",
+      "last_seen_day": 2,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "female"
+    }
+  },
   "monuments": [],
   "districts": [],
-  "great_works": [],
+  "great_works": [
+    {
+      "day": 2,
+      "era": "Cave Era",
+      "citizen_key": "yt:UCUzUeSq5MOBpKerhT0bAcKA",
+      "citizen_id": 1,
+      "display_name": "toinentilio8r",
+      "dynasty_gen": 1,
+      "achievement": "sparked the First Fire",
+      "x": 1200,
+      "y": 1165
+    }
+  ],
   "disasters": [],
-  "seen_video_users": {},
+  "seen_video_users": {
+    "yt:DqB_HHtOzdA": [
+      "yt:UCUzUeSq5MOBpKerhT0bAcKA",
+      "yt:UCoHOP9-fEvx00lG0VeJ_rXg",
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA"
+    ],
+    "ig:17941617243127904": [
+      "ig:awsunlk",
+      "ig:rinturehan",
+      "ig:thebakingbrain",
+      "ig:mirfarhin02"
+    ]
+  },
   "published_videos": [
     {
       "day": 1,
       "youtube_id": "DqB_HHtOzdA",
       "instagram_id": "17941617243127904",
       "date": "2026-12-03"
+    },
+    {
+      "day": 2,
+      "youtube_id": "2er1dACnCD4",
+      "instagram_id": "18502089691104147",
+      "date": "2026-12-04"
     }
   ],
   "season_length": 70,
-  "custom_resources": [],
+  "custom_resources": [
+    {
+      "id": "s1_d2_campfire_ring_1",
+      "type": "campfire_ring",
+      "display_name": "Campfire Ring",
+      "spoken": "a campfire ring",
+      "category": "camp",
+      "zone": "plaza",
+      "requested_by": "ijju246",
+      "supporters_count": 1,
+      "total_likes": 0,
+      "day_built": 2,
+      "era_index": 0,
+      "era_built": "Cave Era",
+      "is_relic": false,
+      "show_label": true,
+      "x": 1426,
+      "y": 1339
+    }
+  ],
   "agent_memory": {
     "narrator_name": "Milo",
     "narrator_title": "The Timekeeper",
@@ -45,10 +271,27 @@
         "era": "Cave Era",
         "year": "10,000 BC",
         "pop": 0
+      },
+      {
+        "day": 2,
+        "era": "Cave Era",
+        "year": "9,500 BC",
+        "pop": 7,
+        "built": [
+          "ijju246's Campfire Ring"
+        ],
+        "denied": "mirfarhin02: Cherry Blossom Grove"
       }
     ],
-    "repeat_denials": {},
+    "repeat_denials": {
+      "mirfarhin02": {
+        "user": "mirfarhin02",
+        "item": "Cherry Blossom Grove",
+        "count": 1,
+        "last_day": 2
+      }
+    },
     "memorable_moments": [],
-    "last_engine": "day1_crafted"
+    "last_engine": "gemini_timekeeper"
   }
 }
