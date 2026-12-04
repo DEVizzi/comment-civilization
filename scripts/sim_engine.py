@@ -1929,11 +1929,15 @@ def simulate_day(
     for _c_v in citizens.values():
         if isinstance(_c_v, dict) and _c_v.get("display_name"):
             _handle_pool.append(str(_c_v["display_name"]).strip())
-    if isinstance(featured_rejection, dict) and featured_rejection.get("requester"):
-        _handle_pool.append(str(featured_rejection["requester"]).strip())
+    if isinstance(featured_rejection, dict):
+        _rej_name = featured_rejection.get("requested_by") or featured_rejection.get("requester")
+        if _rej_name:
+            _handle_pool.append(str(_rej_name).strip())
     for _cr_v in (new_custom_resources or ()):
-        if isinstance(_cr_v, dict) and _cr_v.get("requester"):
-            _handle_pool.append(str(_cr_v["requester"]).strip())
+        if isinstance(_cr_v, dict):
+            _cr_name = _cr_v.get("requested_by") or _cr_v.get("requester")
+            if _cr_name:
+                _handle_pool.append(str(_cr_name).strip())
     _digit_pairs: list[tuple[str, str]] = []
     _seen_hp: set[str] = set()
     for _raw_h in sorted(_handle_pool, key=len, reverse=True):
@@ -2132,7 +2136,7 @@ def simulate_day(
     import fetch_comments as _fc_ent
     rej_citizens: list[dict[str, Any]] = []
     if isinstance(featured_rejection, dict):
-        rej_who = str(featured_rejection.get("requester") or "").strip().lower()
+        rej_who = str(featured_rejection.get("requested_by") or featured_rejection.get("requester") or "").strip().lower()
         rej_spoken = _fc_ent.spoken_citizen_name(rej_who).lower()
         for c_all in citizens_by_id.values():
             cdn = str(c_all.get("display_name") or "").strip().lower()

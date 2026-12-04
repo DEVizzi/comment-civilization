@@ -226,6 +226,7 @@ def _validate_rewritten_beats(
     fallback_moods: dict[str, str],
     *,
     required_names: list[str],
+    denied_today: dict[str, Any] | None = None,
 ) -> tuple[dict[str, str], dict[str, str]] | None:
     """Fail-closed validator ensuring Gemini narration stays punchy, safe, and in-character."""
     keys = ("hook", "citizens", "landmark", "cta")
@@ -256,6 +257,37 @@ def _validate_rewritten_beats(
         rn = _clean_short(req_name, 32).lower()
         if len(rn) >= 2 and rn not in lower_full:
             return None
+
+    # Guardrail: if today's featured rejection was a rule-breaking/impossible wish, never let
+    # Milo falsely announce that the denied viewer was granted a crown, ruler title, or Citizen #1.
+    if isinstance(denied_today, dict) and str(denied_today.get("status") or "") == "rejected_impossible":
+        raw_by = _clean_short(denied_today.get("by"), 32).lower()
+        name_tokens: list[str] = []
+        if len(raw_by) >= 2:
+            name_tokens.append(raw_by)
+        stripped_by = re.sub(r"\d+", "", raw_by).strip()
+        if len(stripped_by) >= 2 and stripped_by not in name_tokens:
+            name_tokens.append(stripped_by)
+        _neg_prefix_re = re.compile(
+            r"\b(?:not|never|no|won't|will\s+not|can't|cannot|didn't|did\s+not|refused\s+to|denied)\s*$",
+            re.IGNORECASE,
+        )
+        for ntok in name_tokens:
+            esc = re.escape(ntok)
+            grant_re = re.compile(
+                rf"\b(?:crowned|crowns|anointed|elected|appointed|promoted|declared|named)\s+{esc}\s+"
+                rf"(?:as\s+)?(?:the\s+|our\s+|new\s+)?(?:king|queen|emperor|empress|monarch|ruler|leader|president|chief|god|admin|owner)\b|"
+                rf"\b(?:made|makes|set|sets|assigned|assigns)\s+{esc}\s+"
+                rf"(?:as\s+|the\s+|our\s+|new\s+)?(?:king|queen|emperor|empress|monarch|ruler|leader|president|admin|owner|god|citizen\s*(?:number\s*|no\.?\s*|#)?(?:1|one)|first\s+citizen)\b|"
+                rf"\b{esc}\s+(?:is|becomes|became)\s+(?:now\s+|officially\s+)?(?:the\s+|our\s+|new\s+)?(?:king|queen|emperor|empress|monarch|ruler|president|admin|owner|god|citizen\s*(?:number\s*|no\.?\s*|#)?(?:1|one)|first\s+citizen)\b|"
+                rf"\b(?:gave|gives|granted|grants|handed|hands)\s+{esc}\s+"
+                rf"(?:the\s+|a\s+|an\s+)?(?:crown|throne|citizen\s*(?:number\s*|no\.?\s*|#)?(?:1|one)|infinite\s+gold|free\s+gold|admin\s+powers?)\b",
+                re.IGNORECASE,
+            )
+            for gm in grant_re.finditer(lower_full):
+                prefix = lower_full[max(0, gm.start() - 28) : gm.start()]
+                if not _neg_prefix_re.search(prefix):
+                    return None
 
     out_moods = dict(fallback_moods)
     raw_moods = payload.get("moods")
@@ -394,9 +426,13 @@ def craft_narration_and_moods(
                 f"4. Speak naturally for TTS: plain ASCII text only, NO emojis, NO `@` symbols, NO URLs, "
                 f"NO markdown, and write `O G` (with a space) instead of `OG`.\n"
                 f"5. If `required_names` is non-empty, include each listed name verbatim.\n"
-                f"6. If `denied_today` is present, playfully tease the too-early/impossible request in "
-                f"character (referencing `repeat_denial_memory` if they tried before!).\n"
-                f"7. Return ONLY a JSON object with keys: `hook`, `citizens`, `landmark`, `cta`, and "
+                f"6. If `denied_today` is present, playfully tease the too-early, impossible, or rule-breaking "
+                f"request in character (referencing `repeat_denial_memory` if they tried before!).\n"
+                f"7. NEVER promise, grant, or imply that a commenter was crowned king/queen/emperor/ruler, "
+                f"assigned Citizen 1 or a custom citizen number, given free gold/levels/badges, or allowed "
+                f"to override game rules because they commented. Citizen numbers follow join order and crowns "
+                f"are earned strictly by leaderboard rank.\n"
+                f"8. Return ONLY a JSON object with keys: `hook`, `citizens`, `landmark`, `cta`, and "
                 f"`moods` (mapping each of the 4 keys to one of: `idle`, `talking`, `smug`, `shocked`)."
             )
             url = f"{GEMINI_API_BASE}/{model}:generateContent"
@@ -427,6 +463,7 @@ def craft_narration_and_moods(
                     beats,
                     beat_moods,
                     required_names=required_names,
+                    denied_today=facts_packet["denied_today"],
                 )
                 if validated is not None:
                     beats, beat_moods = validated

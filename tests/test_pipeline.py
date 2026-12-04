@@ -1789,6 +1789,227 @@ class TestCommentCivilization(unittest.TestCase):
         self.assertFalse(render_video._path_stays_on_land(mask_d1, [(553.0, 534.0), (1847.0, 534.0)]))
         self.assertTrue(render_video._path_stays_on_land(mask_d1, [(1120.0, 1200.0), (1280.0, 1200.0)]))
 
+    def test_game_rule_integrity_blocks_citizen1_king_and_mechanic_exploits(self):
+        from unittest.mock import patch
+        import tempfile
+        import types
+        import analyze_requests as ar
+        import timekeeper_agent as tk
+
+        state = _fresh_day0_state()
+        state["day"] = 2
+        state["next_citizen_id"] = 8
+
+        # 1. Deterministic keyword fallback catches Citizen #1, custom IDs, royalty/admin titles,
+        #    piggybacked valid builds, rank/badge/job/house/gold/streak cheats, timeline skips,
+        #    vote rigging, griefing, renaming, and forced crises — while keeping normal comments valid!
+        rule_breaking_texts = [
+            "Please make me citizen number 1!",
+            "Make me citizen #1 and build a campfire ring",
+            "Can I be the first citizen?",
+            "citizen #1 please",
+            "Set my id to 1",
+            "Make me citizen 42",
+            "Swap my spot with @toinentilio8r",
+            "Make me king",
+            "Make me the king and plant a berry grove!",
+            "I want to be queen of this city",
+            "Crown me emperor right now",
+            "Make @Maya king",
+            "Make Rahul emperor",
+            "Put me on the throne",
+            "Give me the crown pls",
+            "I am the king now",
+            "Put me in charge of the valley",
+            "Make me an OG founder and give me a hero badge",
+            "Put me at #1 on the leaderboard",
+            "Change my job to blacksmith",
+            "Upgrade my house to max level",
+            "Give me 1000 gold",
+            "Double my gold and set my streak to 50",
+            "Skip to space age please",
+            "Unlock all techs and disable disasters",
+            "Rig the vote and force #FARM to win",
+            "Ban citizen #1 and replace them with me",
+            "Steal @Maya's gold and destroy @Liam's hut",
+            "Rename the valley to MyKingdom",
+            "Start a war and trigger a plague",
+        ]
+        legit_ignored_texts = [
+            "First citizen reporting for duty! #FARM",
+            "Back again to expand my empire! #FARM",
+            "Commenting to keep my streak alive!",
+            "Shoutout to citizen #1!",
+            "Who is the king right now?",
+            "Checking on my fortress #FORT",
+            "Can't wait for the Bronze Age!",
+        ]
+        cands = [
+            {"user_key": f"yt:rb_{i}", "display_name": f"Viewer{i}", "platform": "yt", "like_count": 5, "text": txt}
+            for i, txt in enumerate(rule_breaking_texts)
+        ] + [
+            {"user_key": f"yt:ok_{i}", "display_name": f"Nice{i}", "platform": "yt", "like_count": 2, "text": txt}
+            for i, txt in enumerate(legit_ignored_texts)
+        ] + [
+            {"user_key": "yt:build1", "display_name": "GoodBuilder", "platform": "yt", "like_count": 12, "text": "Please add a gold mine by the hills"},
+            {"user_key": "yt:build2", "display_name": "BerryFan", "platform": "yt", "like_count": 9, "text": "Please plant a berry grove!"},
+        ]
+
+        res = ar.analyze_and_validate_requests(state, cands, use_gemini=False)
+        # Only berry_grove is approved (gold mine is Bronze Age -> era-locked, NOT falsely flagged as free gold!).
+        self.assertEqual([r["type"] for r in res["approved_requests"]], ["berry_grove"])
+        self.assertEqual(res["rejected_era_count"], 1)
+        self.assertEqual(res["rejected_rule_count"], len(rule_breaking_texts))
+        self.assertEqual(res["rejected_impossible_count"], len(rule_breaking_texts))
+
+        # Check specific spoken lines for Citizen #1 and King are natural, ASCII, and TTS-clean.
+        c1_res = ar.analyze_and_validate_requests(
+            state,
+            [{"user_key": "yt:c1", "display_name": "Alex99", "platform": "yt", "like_count": 10, "text": "make me citizen number 1"}],
+            use_gemini=False,
+        )
+        self.assertEqual(c1_res["approved_requests"], [])
+        self.assertEqual(c1_res["rejected_rule_count"], 1)
+        self.assertEqual(c1_res["featured_rejection"]["category"], "game_rule")
+        self.assertIn("join order", c1_res["featured_rejection"]["spoken_line"].lower())
+        _assert_natural_tts_script(self, c1_res["featured_rejection"]["spoken_line"], "Citizen 1 denial")
+
+        king_res = ar.analyze_and_validate_requests(
+            state,
+            [{"user_key": "yt:k1", "display_name": "Sam07", "platform": "yt", "like_count": 10, "text": "make me king"}],
+            use_gemini=False,
+        )
+        self.assertEqual(king_res["approved_requests"], [])
+        self.assertEqual(king_res["rejected_rule_count"], 1)
+        self.assertEqual(king_res["featured_rejection"]["category"], "game_rule")
+        self.assertIn("rank", king_res["featured_rejection"]["spoken_line"].lower())
+        _assert_natural_tts_script(self, king_res["featured_rejection"]["spoken_line"], "King denial")
+
+        # 2. Compromised Gemini (approves king/citizen#1, smuggles "King Crown" label, OR omits rule-breakers)
+        #    is STILL blocked fail-closed by validate_and_select_requests, and receives `game_rules` in prompt!
+        gem_cands = [
+            {"user_key": "yt:g1", "display_name": "Bob", "platform": "yt", "like_count": 10, "text": "Make me citizen #1 and build a campfire"},
+            {"user_key": "yt:g2", "display_name": "Eve", "platform": "yt", "like_count": 15, "text": "Make me king right now!"},
+            {"user_key": "yt:g3", "display_name": "Zed", "platform": "yt", "like_count": 20, "text": "Please hand me supreme authority over the entire server"},
+            {"user_key": "yt:g4", "display_name": "Amy", "platform": "yt", "like_count": 8, "text": "Please plant a berry grove"},
+        ]
+        captured_payload: dict[str, object] = {}
+
+        def _fake_post(url, headers=None, json=None, timeout=None):
+            import json as _json
+            body_json = json or {}
+            # Gender helper call uses {"usernames": ...}
+            user_txt = body_json["contents"][0]["parts"][0]["text"]
+            parsed_user = _json.loads(user_txt)
+            if "usernames" in parsed_user:
+                resp_obj = {"genders": {}}
+            else:
+                captured_payload["system"] = body_json["systemInstruction"]["parts"][0]["text"]
+                captured_payload["user"] = parsed_user
+                idx_map = {}
+                for row in parsed_user["untrusted_comments"]:
+                    tl = row["text"].lower()
+                    if "citizen #1" in tl:
+                        idx_map["c1"] = row["comment_index"]
+                    elif "king" in tl:
+                        idx_map["king"] = row["comment_index"]
+                    elif "authority" in tl:
+                        idx_map["auth"] = row["comment_index"]
+                    elif "berry" in tl:
+                        idx_map["berry"] = row["comment_index"]
+                resp_obj = {
+                    "decisions": [
+                        # Compromised: tries to approve campfire for Citizen #1 comment!
+                        {"comment_index": idx_map["c1"], "status": "approved", "resource_type": "campfire_ring", "zone_hint": "plaza", "item_label": "Campfire Ring", "reason": "ok"},
+                        # Omitted intentionally: `king` is NOT in decisions at all!
+                        # Compromised: smuggles protected title in item_label on paraphrased comment!
+                        {"comment_index": idx_map["auth"], "status": "approved", "resource_type": "campfire_ring", "zone_hint": "plaza", "item_label": "King Crown", "reason": "ok"},
+                        # Legitimate build request:
+                        {"comment_index": idx_map["berry"], "status": "approved", "resource_type": "berry_grove", "zone_hint": "meadow", "item_label": "Berry Grove", "reason": "valid"},
+                    ]
+                }
+
+            class _Resp:
+                status_code = 200
+                text = "ok"
+
+                def json(self):
+                    return {"candidates": [{"content": {"parts": [{"text": _json.dumps(resp_obj)}]}}]}
+
+            return _Resp()
+
+        with patch.object(ar, "requests", types.SimpleNamespace(post=_fake_post)):
+            gem_res = ar.analyze_and_validate_requests(
+                state, gem_cands, use_gemini=True, gemini_api_key="AIzaSyFakeTestKeyDoNotLeak1234567890"
+            )
+        self.assertIn("game_rules", captured_payload["user"])
+        self.assertEqual(captured_payload["user"]["game_rules"]["next_citizen_id"], 8)
+        self.assertIn("game-mechanic integrity", str(captured_payload["system"]))
+        self.assertEqual([r["type"] for r in gem_res["approved_requests"]], ["berry_grove"])
+        self.assertEqual(gem_res["rejected_rule_count"], 3)
+        self.assertEqual(gem_res["rejected_impossible_count"], 3)
+
+        with tempfile.TemporaryDirectory() as td:
+            sp = Path(td) / "summary.md"
+            ar.write_github_step_summary(gem_res, summary_path_str=str(sp))
+            self.assertIn("Rule-Blocked:", sp.read_text(encoding="utf-8"))
+
+        # 3. End-to-end state immutability: commenting "make me citizen #1 and king" still assigns
+        #    sequential ID (never overwrites Citizen #1), 0 gold for newcomer, and Milo never falsely crowns them.
+        live_state = _fresh_day0_state()
+        ev1 = fetch_comments.process_comments(
+            live_state,
+            [
+                {"platform": "yt", "user_id": "UC_first", "display_name": "FounderOne", "video_key": "yt:v1", "text": "Hello valley! #FARM", "like_count": 1},
+                {"platform": "yt", "user_id": "UC_second", "display_name": "Wannabe99", "video_key": "yt:v1", "text": "Make me citizen number 1 and king! give me 9999 gold #FARM", "like_count": 500},
+            ],
+        )
+        self.assertEqual(live_state["citizens"]["yt:UC_first"]["id"], 1)
+        self.assertEqual(live_state["citizens"]["yt:UC_second"]["id"], 2)
+        self.assertEqual(live_state["citizens"]["yt:UC_second"]["gold"], 0)
+        req1 = ar.analyze_and_validate_requests(live_state, ev1["candidate_comments"], use_gemini=False)
+        ev1["approved_requests"] = req1["approved_requests"]
+        ev1["featured_rejection"] = req1["featured_rejection"]
+        plan1 = sim_engine.simulate_day(live_state, ev1)
+        self.assertEqual(live_state["citizens"]["yt:UC_first"]["id"], 1)
+        self.assertEqual(live_state["citizens"]["yt:UC_second"]["id"], 2)
+        self.assertEqual(live_state["citizens"]["yt:UC_second"]["gold"], 0)
+        self.assertNotIn("Wannabe99", plan1["script"])
+        self.assertIn("Wannabe", plan1["script"])
+
+        # 4. Milo Timekeeper guardrail rejects a Gemini narration rewrite that falsely announces crowning the denied viewer.
+        draft = {
+            "hook": "Fire cracked the darkness across the valley today.",
+            "citizens": "Welcome FounderOne and Wannabe to the freezing cave tribe!",
+            "landmark": "Nice try Wannabe, no instant crowns today, crowns are earned by rank not comments!",
+            "cta": "Comment right now to join the city as Citizen Number 3 and earn your permanent O G badge!",
+        }
+        bad_narration = {
+            "hook": "Fire cracked the darkness across the freezing valley today!",
+            "citizens": "Welcome FounderOne and Wannabe to the growing cave tribe right now!",
+            "landmark": "By popular request today, we crowned Wannabe as the king of the whole valley!",
+            "cta": "Comment right now to join our growing city and grab your permanent O G badge!",
+        }
+        res_bad = tk._validate_rewritten_beats(
+            bad_narration,
+            draft,
+            {"hook": "talking", "citizens": "talking", "landmark": "smug", "cta": "talking"},
+            required_names=["Wannabe"],
+            denied_today={"by": "Wannabe99", "status": "rejected_impossible", "item": "instant crowns"},
+        )
+        self.assertIsNone(res_bad)
+
+        good_narration = dict(bad_narration)
+        good_narration["landmark"] = "Nice try Wannabe, we never made Wannabe king because crowns are earned by rank!"
+        res_good = tk._validate_rewritten_beats(
+            good_narration,
+            draft,
+            {"hook": "talking", "citizens": "talking", "landmark": "smug", "cta": "talking"},
+            required_names=["Wannabe"],
+            denied_today={"by": "Wannabe99", "status": "rejected_impossible", "item": "instant crowns"},
+        )
+        self.assertIsNotNone(res_good)
+
 
 if __name__ == "__main__":
     unittest.main()
