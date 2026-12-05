@@ -1,16 +1,18 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 2,
+  "day": 3,
   "era_index": 0,
-  "year": -9500,
+  "year": -8500,
   "era": "Cave Era",
-  "total_population": 7,
-  "next_citizen_id": 8,
+  "total_population": 10,
+  "next_citizen_id": 11,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
-    "fire"
+    "fire",
+    "clothes",
+    "dog_tamed"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -18,7 +20,7 @@
     "prompt": "Comment #FARM or #FORT",
     "option_a": "#FARM",
     "option_b": "#FORT",
-    "votes_a": 0,
+    "votes_a": 1,
     "votes_b": 0
   },
   "citizens": {
@@ -26,7 +28,7 @@
       "id": 1,
       "display_name": "toinentilio8r",
       "platform": "yt",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -51,7 +53,7 @@
       "id": 2,
       "display_name": "aniruddhamanda",
       "platform": "yt",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -76,16 +78,16 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 1,
-      "streak": 1,
-      "total_comments": 1,
-      "gold": 0,
+      "dynasty_gen": 2,
+      "streak": 2,
+      "total_comments": 2,
+      "gold": 10,
       "job": "Guard",
       "x": 1474,
       "y": 1465,
       "building_level": 1,
       "building_name": "ijju246's Hut",
-      "last_seen_day": 2,
+      "last_seen_day": 3,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -101,7 +103,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -126,7 +128,7 @@
       "id": 5,
       "display_name": "rinturehan",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -151,7 +153,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -176,7 +178,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -196,6 +198,81 @@
         "S1 OG"
       ],
       "gender": "female"
+    },
+    "yt:UCSI-5D7qwZk3AkSjNmGHuhQ": {
+      "id": 8,
+      "display_name": "ShaliniMehtal6",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Farmer",
+      "x": 1605,
+      "y": 1046,
+      "building_level": 1,
+      "building_name": "ShaliniMehtal6's Hut",
+      "last_seen_day": 3,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "female"
+    },
+    "ig:toontooncastle": {
+      "id": 9,
+      "display_name": "toontooncastle",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Forager",
+      "x": 759,
+      "y": 1284,
+      "building_level": 1,
+      "building_name": "toontooncastle's Hut",
+      "last_seen_day": 3,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "ig:new246global": {
+      "id": 10,
+      "display_name": "new246global",
+      "platform": "ig",
+      "dynasty_gen": 2,
+      "streak": 2,
+      "total_comments": 2,
+      "gold": 10,
+      "job": "Builder",
+      "x": 1471,
+      "y": 837,
+      "building_level": 1,
+      "building_name": "new246global's Hut",
+      "last_seen_day": 3,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
     }
   },
   "monuments": [],
@@ -211,6 +288,17 @@
       "achievement": "sparked the First Fire",
       "x": 1200,
       "y": 1165
+    },
+    {
+      "day": 3,
+      "era": "Cave Era",
+      "citizen_key": "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "citizen_id": 3,
+      "display_name": "ijju246",
+      "dynasty_gen": 2,
+      "achievement": "stitched Warm Fur Clothes",
+      "x": 1200,
+      "y": 1165
     }
   ],
   "disasters": [],
@@ -224,7 +312,16 @@
       "ig:awsunlk",
       "ig:rinturehan",
       "ig:thebakingbrain",
-      "ig:mirfarhin02"
+      "ig:mirfarhin02",
+      "ig:toontooncastle",
+      "ig:new246global"
+    ],
+    "yt:2er1dACnCD4": [
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "yt:UCSI-5D7qwZk3AkSjNmGHuhQ"
+    ],
+    "ig:18502089691104147": [
+      "ig:new246global"
     ]
   },
   "published_videos": [
@@ -239,6 +336,12 @@
       "youtube_id": "2er1dACnCD4",
       "instagram_id": "18502089691104147",
       "date": "2026-12-04"
+    },
+    {
+      "day": 3,
+      "youtube_id": "e94Dxtezbuw",
+      "instagram_id": "18104315786432168",
+      "date": "2026-12-05"
     }
   ],
   "season_length": 70,
@@ -281,6 +384,13 @@
           "ijju246's Campfire Ring"
         ],
         "denied": "mirfarhin02: Cherry Blossom Grove"
+      },
+      {
+        "day": 3,
+        "era": "Cave Era",
+        "year": "8,500 BC",
+        "pop": 10,
+        "denied": "ShaliniMehtal6: cute tiger"
       }
     ],
     "repeat_denials": {
@@ -289,6 +399,12 @@
         "item": "Cherry Blossom Grove",
         "count": 1,
         "last_day": 2
+      },
+      "shalinimehtal6": {
+        "user": "ShaliniMehtal6",
+        "item": "cute tiger",
+        "count": 1,
+        "last_day": 3
       }
     },
     "memorable_moments": [],
