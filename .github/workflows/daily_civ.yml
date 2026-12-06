@@ -13,7 +13,9 @@ on:
     - cron: "57 11 * * *"
     - cron: "19 12 * * *"
     - cron: "47 12 * * *"
+    - cron: "0 13 * * *"   # 6:30 PM IST guardrail
     - cron: "23 13 * * *"
+    - cron: "30 13 * * *"  # 7:00 PM IST guardrail
 
   workflow_dispatch:
     inputs:
