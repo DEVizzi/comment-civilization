@@ -1,26 +1,27 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 3,
+  "day": 4,
   "era_index": 0,
-  "year": -8500,
+  "year": -7500,
   "era": "Cave Era",
-  "total_population": 10,
-  "next_citizen_id": 11,
+  "total_population": 13,
+  "next_citizen_id": 14,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
     "fire",
     "clothes",
-    "dog_tamed"
+    "dog_tamed",
+    "huts"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
   "active_vote": {
-    "prompt": "Comment #FARM or #FORT",
-    "option_a": "#FARM",
-    "option_b": "#FORT",
-    "votes_a": 1,
+    "prompt": "Comment #HUNT or #FIRE",
+    "option_a": "#HUNT",
+    "option_b": "#FIRE",
+    "votes_a": 0,
     "votes_b": 0
   },
   "citizens": {
@@ -28,7 +29,7 @@
       "id": 1,
       "display_name": "toinentilio8r",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -53,7 +54,7 @@
       "id": 2,
       "display_name": "aniruddhamanda",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -78,16 +79,16 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 2,
-      "streak": 2,
-      "total_comments": 2,
-      "gold": 10,
+      "dynasty_gen": 3,
+      "streak": 3,
+      "total_comments": 3,
+      "gold": 20,
       "job": "Guard",
       "x": 1474,
       "y": 1465,
       "building_level": 1,
       "building_name": "ijju246's Hut",
-      "last_seen_day": 3,
+      "last_seen_day": 4,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -103,7 +104,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -128,7 +129,7 @@
       "id": 5,
       "display_name": "rinturehan",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -153,7 +154,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -178,7 +179,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -203,7 +204,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -228,7 +229,7 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -253,7 +254,7 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -273,10 +274,131 @@
         "S1 OG"
       ],
       "gender": "neutral"
+    },
+    "yt:UCt0G9zwabnvswYmcgpLimXQ": {
+      "id": 11,
+      "display_name": "supercalifragi",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Guard",
+      "x": 1080,
+      "y": 1669,
+      "building_level": 1,
+      "building_name": "supercalifragi's Hut",
+      "last_seen_day": 4,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "yt:UCI7JEmAW2RTkIArqwqISTSw": {
+      "id": 12,
+      "display_name": "TrapBlockHQ",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Farmer",
+      "x": 913,
+      "y": 1620,
+      "building_level": 1,
+      "building_name": "TrapBlockHQ's Hut",
+      "last_seen_day": 4,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "yt:UC8VY7WV69x2Rpmk6opFbiyQ": {
+      "id": 13,
+      "display_name": "Tommyturli",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Forager",
+      "x": 1310,
+      "y": 678,
+      "building_level": 1,
+      "building_name": "Tommyturli's Hut",
+      "last_seen_day": 4,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "male"
     }
   },
-  "monuments": [],
-  "districts": [],
+  "monuments": [
+    {
+      "slot": "top_1",
+      "kind": "statue",
+      "name": "Stone Monolith of ijju246",
+      "honoree": "ijju246",
+      "x": 1200,
+      "y": 800,
+      "era_built": "Cave Era"
+    },
+    {
+      "slot": "top_2",
+      "kind": "hospital",
+      "name": "Shaman Tent of new246global",
+      "honoree": "new246global",
+      "x": 1435,
+      "y": 1210,
+      "era_built": "Cave Era"
+    },
+    {
+      "slot": "top_3",
+      "kind": "fountain",
+      "name": "Watering Hole of toinentilio8r",
+      "honoree": "toinentilio8r",
+      "x": 965,
+      "y": 1210,
+      "era_built": "Cave Era"
+    },
+    {
+      "slot": "pop_10",
+      "kind": "library",
+      "name": "Stone Circle",
+      "honoree": "13 Citizens",
+      "x": 1200,
+      "y": 1410,
+      "era_built": "Cave Era"
+    }
+  ],
+  "districts": [
+    {
+      "day": 4,
+      "tag": "#FARM",
+      "name": "Berry & Grain Patch",
+      "era_built": "Cave Era",
+      "x": 660,
+      "y": 920
+    }
+  ],
   "great_works": [
     {
       "day": 2,
@@ -299,6 +421,17 @@
       "achievement": "stitched Warm Fur Clothes",
       "x": 1200,
       "y": 1165
+    },
+    {
+      "day": 4,
+      "era": "Cave Era",
+      "citizen_key": "ig:new246global",
+      "citizen_id": 10,
+      "display_name": "new246global",
+      "dynasty_gen": 3,
+      "achievement": "raised the First Timber Hut",
+      "x": 1471,
+      "y": 837
     }
   ],
   "disasters": [],
@@ -322,6 +455,12 @@
     ],
     "ig:18502089691104147": [
       "ig:new246global"
+    ],
+    "yt:e94Dxtezbuw": [
+      "yt:UCt0G9zwabnvswYmcgpLimXQ",
+      "yt:UCI7JEmAW2RTkIArqwqISTSw",
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "yt:UC8VY7WV69x2Rpmk6opFbiyQ"
     ]
   },
   "published_videos": [
@@ -342,6 +481,12 @@
       "youtube_id": "e94Dxtezbuw",
       "instagram_id": "18104315786432168",
       "date": "2026-12-05"
+    },
+    {
+      "day": 4,
+      "youtube_id": "Ky71e9-cwoc",
+      "instagram_id": "18122524739280942",
+      "date": "2026-12-06"
     }
   ],
   "season_length": 70,
@@ -391,6 +536,13 @@
         "year": "8,500 BC",
         "pop": 10,
         "denied": "ShaliniMehtal6: cute tiger"
+      },
+      {
+        "day": 4,
+        "era": "Cave Era",
+        "year": "7,500 BC",
+        "pop": 13,
+        "denied": "ijju246: Golden Wheat Field"
       }
     ],
     "repeat_denials": {
@@ -405,6 +557,12 @@
         "item": "cute tiger",
         "count": 1,
         "last_day": 3
+      },
+      "ijju246": {
+        "user": "ijju246",
+        "item": "Golden Wheat Field",
+        "count": 1,
+        "last_day": 4
       }
     },
     "memorable_moments": [],
