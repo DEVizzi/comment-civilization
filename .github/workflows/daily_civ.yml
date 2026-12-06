@@ -1,22 +1,6 @@
 name: Daily Comment Civilization
 
 on:
-  schedule:
-    # Off-peak staggered schedule (avoids congested :00/:30 GitHub Actions cron drops):
-    # - 11:37 UTC (5:07 PM IST): primary early prerender -> holds ready until 5:59:15 PM IST (~6:00 PM IST live!)
-    # - 11:57 UTC (5:27 PM IST): backup prerender #1 if 5:07 PM IST is dropped
-    # - 12:19 UTC (5:49 PM IST): backup prerender #2 if earlier triggers are dropped
-    # - 12:47 UTC (6:17 PM IST): catch-up #1 (publishes immediately if today still unpublished)
-    # - 13:23 UTC (6:53 PM IST): catch-up #2 (final same-day rescue)
-    # Subsequent triggers exit cleanly in ~3s once today's date is recorded in state/world_state.json.
-    - cron: "37 11 * * *"
-    - cron: "57 11 * * *"
-    - cron: "19 12 * * *"
-    - cron: "47 12 * * *"
-    - cron: "0 13 * * *"   # 6:30 PM IST guardrail
-    - cron: "23 13 * * *"
-    - cron: "30 13 * * *"  # 7:00 PM IST guardrail
-
   workflow_dispatch:
     inputs:
       dry_run:
