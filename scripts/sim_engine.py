@@ -1919,13 +1919,22 @@ def simulate_day(
                 _bc["burrow_revealed"] = True
                 break
 
+    _burrow_exact_line = ""
     if burrow_reveal_citizen is not None:
-        _burrow_spoken = _fc_sim.spoken_citizen_name(burrow_reveal_citizen.get("display_name") or "")
-        beat3 = (
-            f"{beat3} {_burrow_spoken} dug a rot-proof stone burrow into the hillside "
-            f"for steady year-round temperatures!"
-        )
-        vote_toast = f"{str(burrow_reveal_citizen.get('display_name') or '').upper()}'S STONE BURROW!"[:34]
+        _burrow_dn = str(burrow_reveal_citizen.get("display_name") or "").strip()
+        if _fc_sim._normalize_handle(_burrow_dn) == "pro8450mc":
+            _burrow_exact_line = (
+                "Pro 8450 just outsmarted the Cave Era with a rot-proof mud-and-stone burrow "
+                "that stays the perfect temperature all year round!"
+            )
+        else:
+            _burrow_spoken = _fc_sim.spoken_citizen_name(_burrow_dn)
+            _burrow_exact_line = (
+                f"{_burrow_spoken} just outsmarted the Cave Era with a rot-proof mud-and-stone burrow "
+                f"that stays the perfect temperature all year round!"
+            )
+        beat3 = f"{beat3} {_burrow_exact_line}"
+        vote_toast = f"{_burrow_dn.upper()}'S STONE BURROW!"[:34]
 
     script = f"{beat1} {beat2} {beat3} {beat4}"
     if (
@@ -1946,9 +1955,13 @@ def simulate_day(
 
     _extra_req_names: list[str] = []
     if burrow_reveal_citizen is not None:
-        _bs_req = _fc_sim.spoken_citizen_name(burrow_reveal_citizen.get("display_name") or "").strip()
-        if _bs_req:
-            _extra_req_names.append(_bs_req)
+        _b_dn = str(burrow_reveal_citizen.get("display_name") or "").strip()
+        if _fc_sim._normalize_handle(_b_dn) == "pro8450mc":
+            _extra_req_names.append("Pro 8450")
+        else:
+            _bs_req = _fc_sim.spoken_citizen_name(_b_dn).strip()
+            if _bs_req:
+                _extra_req_names.append(_bs_req)
 
     _tk_res = _tk.craft_narration_and_moods(
         state=state,
@@ -1974,7 +1987,9 @@ def simulate_day(
     beat2 = _tk_res["beats"]["citizens"]
     beat3 = _tk_res["beats"]["landmark"]
     beat4 = _tk_res["beats"]["cta"]
-    script = _tk_res["script"]
+    if _burrow_exact_line and "rot-proof mud-and-stone burrow" not in beat3.lower():
+        beat3 = f"{beat3} {_burrow_exact_line}".strip()
+    script = f"{beat1} {beat2} {beat3} {beat4}"
     narrator_meta = _tk_res["narrator"]
 
     # Post-strip digits from citizen handles even if live Gemini restored raw usernames (e.g. `ijju246's` -> `ijju's`).
@@ -2229,14 +2244,15 @@ def simulate_day(
                 break
     seen_ent_tokens: set[tuple[int, str]] = set()
     if burrow_reveal_citizen is not None:
-        entity_targets.append({
-            "token": "stone burrow",
-            "x": int(burrow_reveal_citizen["x"]),
-            "y": int(burrow_reveal_citizen["y"]),
-            "zoom": 1.82,
-            "kind": "citizen",
-            "focus_id": int(burrow_reveal_citizen["id"]),
-        })
+        for _btok in ("Pro 8450", "stone burrow"):
+            entity_targets.append({
+                "token": _btok,
+                "x": int(burrow_reveal_citizen["x"]),
+                "y": int(burrow_reveal_citizen["y"]),
+                "zoom": 1.82,
+                "kind": "citizen",
+                "focus_id": int(burrow_reveal_citizen["id"]),
+            })
     for c_ent in (
         ([citizens_by_id[leader_id]] if leader_id in citizens_by_id else [])
         + ([citizens_by_id[spawn_id]] if spawn_id in citizens_by_id else [])
