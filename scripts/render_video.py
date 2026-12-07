@@ -4264,7 +4264,9 @@ def _draw_era_road_traffic(
                 draw.ellipse((sx + wx_o - 3 * s, sy + hh * 0.4 - 3 * s, sx + wx_o + 3 * s, sy + hh * 0.4 + 3 * s), fill=(72, 48, 24), outline=outline, width=1)
 
 
-def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str, *, on_archipelago: bool = False) -> None:
+def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, era: str, *, on_archipelago: bool = False, house_type: str = "") -> None:
+    if str(house_type or "").strip().lower() == "stone_burrow":
+        return
     raw = str(era or "Cave Era").strip()
     c_era = _canonical_era(raw)
     if on_archipelago:
@@ -4301,8 +4303,114 @@ def _draw_plot_pad(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, er
         draw.polygon([(x, y - pad_d), (x + pad_w, y), (x, y + pad_d), (x - pad_w, y)], fill=(152, 134, 92, 130), outline=(232, 214, 168, 110))
 
 
-def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, status: str, pal: dict[str, Any], era: str) -> None:
+def _draw_stone_burrow(
+    draw: ImageDraw.ImageDraw,
+    x: float,
+    y: float,
+    status: str,
+    pal: dict[str, Any],
+    era: str,
+) -> None:
+    """Draws a compact, 100% stone-and-earth sunken burrow house matching Cave Era 2D outlined vector style (zero wood)."""
+    _ = (pal, era)
+    is_dim = status in ("ruined", "fallen")
+    dim = (lambda c, amt=0.28: _lerp_rgb(c, (96, 94, 86), amt)) if is_dim else (lambda c, amt=0.0: c)
+
+    outline_col = (40, 36, 32)
+    grass_mid = dim((158, 194, 58))
+    grass_hi = dim((176, 209, 66))
+    grass_sh = dim((128, 166, 48))
+    tuft_col = dim((68, 108, 40))
+
+    # 1. Subtle dark oval ground shadow underneath (standard villager hut shadow tone & footprint)
+    draw.ellipse((x - 36, y - 2, x + 40, y + 20), fill=(18, 22, 16, 72))
+
+    # 2. Low half-dome earth mound matching map grass green + dark outline stroke weight
+    draw.pieslice((x - 33, y - 27, x + 33, y + 27), 180, 360, fill=grass_mid)
+    draw.ellipse((x - 33, y - 10, x + 33, y + 14), fill=grass_mid)
+    draw.pieslice((x - 29, y - 24, x + 16, y + 14), 192, 320, fill=grass_hi)
+    draw.pieslice((x - 8, y - 25, x + 32, y + 25), 295, 360, fill=grass_sh)
+    draw.chord((x - 32, y - 8, x + 32, y + 13), 15, 165, fill=grass_sh)
+    draw.arc((x - 33, y - 27, x + 33, y + 27), 180, 360, fill=outline_col, width=2)
+    draw.arc((x - 33, y - 10, x + 33, y + 14), 0, 180, fill=outline_col, width=2)
+    draw.line((x - 33, y, x - 33, y + 2), fill=outline_col, width=2)
+    draw.line((x + 33, y, x + 33, y + 2), fill=outline_col, width=2)
+
+    # 3. Tiny grass-tuft strokes on top so the sunken mound blends directly into the meadow
+    for gx_o, gy_o, blades in (
+        (-16.0, -19.0, ((-3.0, -5.0), (2.0, -6.0))),
+        (-3.0, -24.0, ((-3.2, -5.0), (0.0, -7.0), (3.0, -5.0))),
+        (17.0, -18.0, ((-2.2, -5.0), (2.8, -4.5))),
+    ):
+        for dx_b, dy_b in blades:
+            draw.line((x + gx_o, y + gy_o, x + gx_o + dx_b, y + gy_o + dy_b), fill=tuft_col, width=2)
+
+    # 4. Tiny stone ring vent peeking out near the top of the grass dome
+    draw.ellipse((x + 4, y - 26, x + 16, y - 19), fill=dim((116, 110, 100)), outline=outline_col, width=2)
+    draw.ellipse((x + 4.5, y - 27.5, x + 15.5, y - 21.5), fill=dim((148, 142, 132)), outline=outline_col, width=2)
+    draw.ellipse((x + 7.2, y - 26.0, x + 12.8, y - 23.0), fill=(24, 18, 16))
+    if not is_dim:
+        draw.ellipse((x + 8.8, y - 25.2, x + 11.2, y - 23.8), fill=(214, 124, 46, 155))
+
+    # 5. 100% Stone arched doorway (exact grey granite palette from THE CAVE & STONE MONOLITH, zero wood)
+    draw.pieslice((x - 17, y - 14, x + 17, y + 20), 180, 360, fill=dim((104, 98, 90)), outline=outline_col, width=2)
+    draw.rectangle((x - 17, y + 2, x + 17, y + 12), fill=dim((104, 98, 90)))
+    arch_stones = (
+        ([(x - 18, y + 11), (x - 11, y + 11), (x - 11, y + 1), (x - 17, y + 1)], dim((144, 138, 126))),
+        ([(x - 17, y + 1), (x - 11, y + 1), (x - 7, y - 7), (x - 13, y - 10)], dim((154, 148, 136))),
+        ([(x - 7, y - 14), (x + 7, y - 14), (x + 5, y - 7), (x - 5, y - 7)], dim((148, 142, 130))),
+        ([(x + 7, y - 7), (x + 11, y + 1), (x + 17, y + 1), (x + 13, y - 10)], dim((116, 110, 100))),
+        ([(x + 11, y + 11), (x + 18, y + 11), (x + 17, y + 1), (x + 11, y + 1)], dim((100, 94, 86))),
+    )
+    for pts, col in arch_stones:
+        draw.polygon(pts, fill=col, outline=outline_col, width=2)
+
+    # 6. Recessed dark brown/black archway + soft warm amber thermal inner glow (Cave firelight tone)
+    draw.pieslice((x - 11, y - 8, x + 11, y + 14), 180, 360, fill=(20, 14, 14), outline=(34, 28, 24), width=2)
+    draw.rectangle((x - 11, y + 2, x + 11, y + 12), fill=(20, 14, 14))
+    if not is_dim:
+        draw.pieslice((x - 10, y - 5, x + 10, y + 14), 180, 360, fill=(138, 66, 22, 118))
+        draw.pieslice((x - 7.5, y - 1, x + 7.5, y + 13), 180, 360, fill=(212, 112, 34, 112))
+        draw.ellipse((x - 6, y + 4, x + 6, y + 12), fill=(255, 168, 56, 128))
+    else:
+        draw.pieslice((x - 8, y - 1, x + 8, y + 13), 180, 360, fill=(116, 62, 26, 68))
+
+    # 7. Two flat stepped grey stone slabs leading slightly down into the opening
+    draw.polygon(
+        [(x - 11, y + 10), (x + 11, y + 10), (x + 13, y + 14), (x - 13, y + 14)],
+        fill=dim((116, 110, 100)), outline=outline_col, width=2,
+    )
+    draw.line((x - 10, y + 11, x + 10, y + 11), fill=dim((144, 138, 126)), width=1)
+    draw.polygon(
+        [(x - 14, y + 14), (x + 14, y + 14), (x + 16, y + 19), (x - 16, y + 19)],
+        fill=dim((146, 140, 128)), outline=outline_col, width=2,
+    )
+    draw.line((x - 15, y + 19, x + 15, y + 19), fill=dim((88, 82, 74)), width=2)
+
+    # 8. Flanking small rounded grey boulders at the base (exact THE CAVE boulder style)
+    for bx_o, by_o, rx_o, ry_o, bcol in (
+        (-23.0, 9.0, 7.5, 5.0, dim((132, 126, 116))),
+        (23.0, 9.0, 8.0, 5.2, dim((108, 102, 94))),
+        (30.0, 12.5, 4.2, 3.0, dim((122, 116, 106))),
+    ):
+        draw.ellipse((x + bx_o - rx_o, y + by_o - ry_o, x + bx_o + rx_o, y + by_o + ry_o), fill=bcol, outline=outline_col, width=2)
+        draw.ellipse(
+            (x + bx_o - rx_o * 0.62, y + by_o - ry_o * 0.68, x + bx_o + rx_o * 0.22, y + by_o - ry_o * 0.12),
+            fill=(176, 170, 158, 92),
+        )
+
+    if status == "fallen":
+        mx, my = x + 24, y + 12
+        draw.rounded_rectangle((mx - 7, my - 16, mx + 7, my + 2), radius=4, fill=(224, 220, 210), outline=(48, 42, 38), width=2)
+        draw.line((mx, my - 26, mx, my - 10), fill=(252, 214, 86), width=2)
+        draw.polygon([(mx, my - 26), (mx + 12, my - 21), (mx, my - 16)], fill=(218, 48, 52), outline=(88, 18, 22))
+
+
+def _draw_building_body(draw: ImageDraw.ImageDraw, x: float, y: float, level: int, status: str, pal: dict[str, Any], era: str, house_type: str = "") -> None:
     """Draws distinct 4-tier architecture for ALL 10 eras, plus lush era-matched dormant homes & fallen warrior cairns."""
+    if str(house_type or "").strip().lower() == "stone_burrow":
+        _draw_stone_burrow(draw, x, y, status, pal, era)
+        return
     raw = str(era or "Cave Era").strip()
     c_era = _canonical_era(raw)
     level = max(1, min(4, int(level)))
@@ -4665,14 +4773,15 @@ def _make_building_sprite(
     era: str,
     is_frosted: bool = False,
     variant: int = 0,
+    house_type: str = "",
 ) -> Image.Image:
     """Renders a 2x supersampled, anti-aliased RGBA building sprite (`440x480` -> `220x240` LANCZOS)."""
     v_pal = _tint_pal_variant(pal, variant)
     hi = Image.new("RGBA", (SPRITE_W * 2, SPRITE_H * 2), (0, 0, 0, 0))
     sd = _ScaledDraw(ImageDraw.Draw(hi, "RGBA"), 2.0)
-    _draw_building_body(sd, SPRITE_AX, SPRITE_AY, level, status, v_pal, era)
+    _draw_building_body(sd, SPRITE_AX, SPRITE_AY, level, status, v_pal, era, house_type=house_type)
     if is_frosted:
-        _draw_roof_frost(sd, SPRITE_AX, SPRITE_AY, level, status, era)
+        _draw_roof_frost(sd, SPRITE_AX, SPRITE_AY, level, status, era, house_type=house_type)
     return hi.resize((SPRITE_W, SPRITE_H), Image.Resampling.LANCZOS)
 
 
@@ -5452,8 +5561,12 @@ def _draw_roof_frost(
     level: int,
     status: str,
     era: str,
+    house_type: str = "",
 ) -> None:
     """Adds crisp pale frosted snow highlights on building roofs during Ice Age / Frostpunk episodes."""
+    if str(house_type or "").strip().lower() == "stone_burrow":
+        draw.pieslice((x - 28, y - 27, x + 28, y + 6), 196, 344, fill=(244, 251, 255, 218))
+        return
     if status == "ruined":
         draw.ellipse((x - 16, y - 12, x + 12, y - 4), fill=(238, 248, 255, 200))
         return
@@ -5815,7 +5928,7 @@ def bake_world_canvas(
             cx_p, cy_p = float(c["x"]), float(c["y"])
             if math.hypot(cx_p - CAVE_X, cy_p - CAVE_Y) < 180.0 or _in_harbor_keepout(cx_p, cy_p):
                 continue
-            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era, on_archipelago=(land_mask is not None))
+            _draw_plot_pad(draw, cx_p, cy_p, int(c.get("building_level", 1)), era, on_archipelago=(land_mask is not None), house_type=str(c.get("house_type") or ""))
 
     rng = random.Random(2026 + season * 17)
     render_queue: list[tuple[float, str, Any]] = []
@@ -5948,17 +6061,17 @@ def bake_world_canvas(
         render_queue.append((float(cr["y"]), "custom_resource", cr))
 
     # Pre-build 2x supersampled anti-aliased sprite caches for buildings (3 color variants), trees, & viewer requests!
-    b_cache: dict[tuple[int, str, int], Image.Image] = {}
+    b_cache: dict[tuple[int, str, int, str], Image.Image] = {}
     t_cache: dict[tuple[int, bool], Image.Image] = {}
     cr_cache: dict[tuple[str, bool], Image.Image] = {}
     cr_badge_font = _load_font(12) if custom_resources else None
     if has_huts:
         for lvl_c in (1, 2, 3, 4):
             for var_c in (0, 1, 2):
-                b_cache[(lvl_c, "active", var_c)] = _make_building_sprite(lvl_c, "active", pal, era, is_frosted=ice_active, variant=var_c)
+                b_cache[(lvl_c, "active", var_c, "")] = _make_building_sprite(lvl_c, "active", pal, era, is_frosted=ice_active, variant=var_c)
         for st_c in ("ruined", "fallen"):
             for var_c in (0, 1, 2):
-                b_cache[(1, st_c, var_c)] = _make_building_sprite(1, st_c, pal, era, is_frosted=ice_active, variant=var_c)
+                b_cache[(1, st_c, var_c, "")] = _make_building_sprite(1, st_c, pal, era, is_frosted=ice_active, variant=var_c)
 
     # Map every tree variant id to a small representative bucket preserving pine/deciduous/blossom/autumn accents.
     def _tree_bucket(tv: int) -> int:
@@ -6003,15 +6116,19 @@ def bake_world_canvas(
             bx_o, by_o = float(obj["x"]), float(obj["y"])
             blvl_o = max(1, min(4, int(obj.get("building_level", 1))))
             bst_o = str(obj.get("status") or "active")
-            bvar_o = int(obj.get("id", 0)) % 3
-            sp_key = (blvl_o, "active", bvar_o) if bst_o == "active" else (1, "fallen" if bst_o == "fallen" else "ruined", bvar_o)
+            bht_o = str(obj.get("house_type") or "").strip().lower()
+            bvar_o = 0 if bht_o == "stone_burrow" else (int(obj.get("id", 0)) % 3)
+            sp_key = (blvl_o, "active", bvar_o, bht_o) if bst_o == "active" else (1, "fallen" if bst_o == "fallen" else "ruined", bvar_o, bht_o)
             b_sp = b_cache.get(sp_key)
+            if b_sp is None and bht_o:
+                b_sp = _make_building_sprite(sp_key[0], sp_key[1], pal, era, is_frosted=ice_active, variant=bvar_o, house_type=bht_o)
+                b_cache[sp_key] = b_sp
             if b_sp is not None:
                 world.paste(b_sp, (int(round(bx_o - SPRITE_AX)), int(round(by_o - SPRITE_AY))), b_sp)
             else:
-                _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, era)
+                _draw_building_body(draw, bx_o, by_o, blvl_o, bst_o, pal, era, house_type=bht_o)
                 if ice_active:
-                    _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, era)
+                    _draw_roof_frost(draw, bx_o, by_o, blvl_o, bst_o, era, house_type=bht_o)
         elif kind == "custom_resource":
             crx, cry = float(obj["x"]), float(obj["y"])
             cr_kind = str(obj.get("type") or "berry_grove").strip().lower()
@@ -10570,7 +10687,13 @@ def save_timelapse_keyframe(
                 continue
             bx, by = float(c["x"]), float(c["y"])
             if x0 - 120 <= bx <= x0 + vw + 120 and y0 - 120 <= by <= y0 + vh + 120:
-                sp = _make_building_sprite(int(c.get("building_level", 1)), str(c.get("status") or "active"), pal, era)
+                sp = _make_building_sprite(
+                    int(c.get("building_level", 1)),
+                    str(c.get("status") or "active"),
+                    pal,
+                    era,
+                    house_type=str(c.get("house_type") or ""),
+                )
                 es = sx_s
                 sw, sh = max(6, int(round(SPRITE_W * es))), max(6, int(round(SPRITE_H * es)))
                 scaled = sp.resize((sw, sh), Image.Resampling.BILINEAR)
@@ -10797,12 +10920,14 @@ def render_episode(
             dynamic_ids = raw_dyn
     else:
         dynamic_ids = set()
-    sprite_cache: dict[tuple[int, str], Image.Image] = {}
+    sprite_cache: dict[tuple[int, str, str], Image.Image] = {}
     if has_huts:
         for lvl in (1, 2, 3, 4):
-            sprite_cache[(lvl, "active")] = _make_building_sprite(lvl, "active", pal, era, is_frosted=is_ice_age_active)
-        sprite_cache[(1, "ruined")] = _make_building_sprite(1, "ruined", pal, era, is_frosted=is_ice_age_active)
-        sprite_cache[(1, "fallen")] = _make_building_sprite(1, "fallen", pal, era, is_frosted=is_ice_age_active)
+            sprite_cache[(lvl, "active", "")] = _make_building_sprite(lvl, "active", pal, era, is_frosted=is_ice_age_active)
+        sprite_cache[(1, "ruined", "")] = _make_building_sprite(1, "ruined", pal, era, is_frosted=is_ice_age_active)
+        sprite_cache[(1, "fallen", "")] = _make_building_sprite(1, "fallen", pal, era, is_frosted=is_ice_age_active)
+        for st_sb in ("active", "ruined", "fallen"):
+            sprite_cache[(1, st_sb, "stone_burrow")] = _make_building_sprite(1, st_sb, pal, era, is_frosted=is_ice_age_active, house_type="stone_burrow")
 
     use_archipelago_art = (season_name == "Earth") and _has_ocean_archipelago_backdrops()
     active_land_mask = _get_archipelago_land_mask(day=day) if use_archipelago_art else None
@@ -10821,7 +10946,7 @@ def render_episode(
             if use_archipelago_art and (940.0 <= cx_b <= 1465.0 and 1690.0 <= cy_b <= 2015.0):
                 continue
             if len(building_label_plots) < 600 or cid in all_focus_ids or cid in top3_ids or cid in spot_ids or cid in up_ids:
-                is_vip_b = (cid in top3_ids) or (cid in spot_ids) or (cid in up_ids) or (cid == gw_id)
+                is_vip_b = (cid in top3_ids) or (cid in spot_ids) or (cid in up_ids) or (cid == gw_id) or (str(c.get("house_type") or "").strip().lower() == "stone_burrow")
                 building_label_plots.append((cid, str(c.get("display_name") or f"C{cid}"), cx_b, cy_b, is_vip_b))
             if cid not in dynamic_ids:
                 continue
@@ -10838,6 +10963,7 @@ def render_episode(
                 "x": cx_b,
                 "y": cy_b,
                 "status": str(c.get("status") or "active"),
+                "house_type": str(c.get("house_type") or "").strip().lower(),
                 "from_lvl": from_lvl,
                 "to_lvl": cur_lvl,
                 "is_new": is_new,
@@ -10894,7 +11020,7 @@ def render_episode(
         has_fire=has_fire,
         has_colosseum=(has_colosseum and season_name == "Earth"),
     )
-    baked_buildings_index: list[tuple[float, float, int, str]] = []
+    baked_buildings_index: list[tuple[float, float, int, str, str]] = []
     if has_huts:
         for c in citizens[:850]:
             cid_bi = int(c["id"])
@@ -10912,6 +11038,7 @@ def render_episode(
                 by_bi,
                 max(1, min(4, int(c.get("building_level", 1)))),
                 str(c.get("status") or "active"),
+                str(c.get("house_type") or "").strip().lower(),
             ))
 
     fonts = {
@@ -11008,20 +11135,27 @@ def render_episode(
                 w_path = [(hx, hy), (cx_raw, cy_raw + 23.0), (tx, ty)]
             else:
                 # Start cleanly on the front door apron south of the citizen's hut (never inside the house roof or sea!)
-                hx, hy = cx_raw, cy_raw + 30.0
+                c_ht = str(c.get("house_type") or "").strip().lower()
+                if c_ht == "stone_burrow":
+                    hx, hy = cx_raw + 28.0, cy_raw + 22.0
+                else:
+                    hx, hy = cx_raw, cy_raw + 30.0
                 if active_land_mask is not None:
                     hx, hy = _clamp_to_archipelago_land(active_land_mask, hx, hy, day=day, fallback_x=cx_raw, fallback_y=cy_raw)
-                if districts and cid % 3 == 0:
+                if c_ht == "stone_burrow":
+                    w_path = [(hx, hy), (hx + 4.0, hy + 2.0)]
+                elif districts and cid % 3 == 0:
                     dist = districts[cid % len(districts)]
                     tx, ty = float(dist["x"]) + ((cid * 29) % 70 - 35), float(dist["y"]) + 68.0 + ((cid * 17) % 24 - 12)
                 else:
                     ang = (cid * 1.17) % (2.0 * math.pi)
                     tx, ty = PLAZA_X + 118.0 * math.cos(ang), PLAZA_Y + 118.0 * math.sin(ang)
-                if active_land_mask is not None:
-                    tx, ty = _clamp_to_archipelago_land(active_land_mask, tx, ty, day=day, fallback_x=hx, fallback_y=hy)
-                w_path = _build_safe_walker_path(
-                    hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
-                )
+                if c_ht != "stone_burrow":
+                    if active_land_mask is not None:
+                        tx, ty = _clamp_to_archipelago_land(active_land_mask, tx, ty, day=day, fallback_x=hx, fallback_y=hy)
+                    w_path = _build_safe_walker_path(
+                        hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
+                    )
                 if active_land_mask is not None and not _path_stays_on_land(active_land_mask, w_path):
                     # Keep stroll strictly on this citizen's own dry island (never sprint across turquoise coves!)
                     loc_ang = (cid * 2.39996) % (2.0 * math.pi)
@@ -11079,6 +11213,7 @@ def render_episode(
             "rank": rank,
             "streak": streak,
             "building_level": b_lvl,
+            "house_type": str(c.get("house_type") or "").strip().lower(),
             "gold": int(c.get("gold", 0)),
             "is_veteran": is_veteran,
             "cape_color": cape_col,
@@ -11641,7 +11776,7 @@ def render_episode(
                             draw_entities.append((ty_t, "fg_tree", t_info))
                 if has_huts and baked_buildings_index:
                     for b_info in baked_buildings_index:
-                        bx_i, by_i, blvl_i, bst_i = b_info
+                        bx_i, by_i, blvl_i, bst_i, bht_i = b_info
                         if not (x0 - 90 <= bx_i <= x1 + 90 and y0 - 110 <= by_i <= y1 + 90):
                             continue
                         if any(0.0 < (by_i - ey) < 76.0 and abs(bx_i - ex) < 54.0 for ex, ey in mover_positions):
@@ -11692,8 +11827,12 @@ def render_episode(
                         inner_ry = ring_ry * 0.68
                         draw.ellipse((sx - inner_rx, sy - inner_ry, sx + inner_rx, sy + inner_ry), outline=(255, 248, 198, int(ra * 0.7)), width=max(2, int(2.5 * zoom)))
 
-                    sp_key = (1, "ruined") if db["status"] == "ruined" else ((1, "fallen") if db["status"] == "fallen" else (draw_lvl, "active"))
-                    sp = sprite_cache[sp_key]
+                    bht_d = str(db.get("house_type") or "").strip().lower()
+                    sp_key = (1, "ruined", bht_d) if db["status"] == "ruined" else ((1, "fallen", bht_d) if db["status"] == "fallen" else ((1 if bht_d == "stone_burrow" else draw_lvl), "active", bht_d))
+                    sp = sprite_cache.get(sp_key)
+                    if sp is None:
+                        sp = _make_building_sprite(sp_key[0], sp_key[1], pal, era, is_frosted=is_ice_age_active, house_type=bht_d)
+                        sprite_cache[sp_key] = sp
                     eff_scale = zoom * b_scale
                     sw = max(8, int(round(SPRITE_W * eff_scale)))
                     sh = max(8, int(round(SPRITE_H * eff_scale)))
@@ -11719,10 +11858,13 @@ def render_episode(
                     continue
 
                 if ent_kind == "fg_building":
-                    bx_i, by_i, blvl_i, bst_i = payload
+                    bx_i, by_i, blvl_i, bst_i, bht_i = payload
                     bsx, bsy = to_screen(bx_i, by_i)
-                    sp_key = (1, "ruined") if bst_i == "ruined" else ((1, "fallen") if bst_i == "fallen" else (blvl_i, "active"))
+                    sp_key = (1, "ruined", bht_i) if bst_i == "ruined" else ((1, "fallen", bht_i) if bst_i == "fallen" else ((1 if bht_i == "stone_burrow" else blvl_i), "active", bht_i))
                     sp = sprite_cache.get(sp_key)
+                    if sp is None and bht_i:
+                        sp = _make_building_sprite(sp_key[0], sp_key[1], pal, era, is_frosted=is_ice_age_active, house_type=bht_i)
+                        sprite_cache[sp_key] = sp
                     if sp is not None:
                         sw = max(8, int(round(SPRITE_W * zoom)))
                         sh = max(8, int(round(SPRITE_H * zoom)))
@@ -11803,6 +11945,7 @@ def render_episode(
                     steady_mult = 1.0
                 show_glint = w["is_new"] and in_spawn_glint
                 # Returns a STEADY, non-bouncing Y-anchor above the ground base position `sy`.
+                is_burrow_greeter = (str(w.get("house_type") or "") == "stone_burrow") and (not is_moving)
                 steady_top_y = _draw_chibi_citizen(
                     draw, sx, sy, zoom, w, era, fidx, t_s, facing,
                     is_spotlighted=is_spot,
@@ -11810,9 +11953,9 @@ def render_episode(
                     has_clothes=has_clothes,
                     has_props=has_props,
                     has_fire=has_fire,
-                    is_moving=(False if is_active_spotlight else is_moving),
+                    is_moving=(False if (is_active_spotlight or is_burrow_greeter) else is_moving),
                     scale_mult=pop_mult,
-                    is_waving=is_active_spotlight,
+                    is_waving=(is_active_spotlight or is_burrow_greeter),
                     show_spotlight_ring=is_active_spotlight,
                     steady_scale_mult=steady_mult,
                 )

@@ -325,6 +325,7 @@ def craft_narration_and_moods(
     enable_gemini: bool = False,
     gemini_api_key: str | None = None,
     gemini_model: str | None = None,
+    extra_required_names: list[str] | None = None,
 ) -> dict[str, Any]:
     """Returns `{beats, script, beat_moods, mood_cues, engine, narrator_meta}`."""
     mem = ensure_agent_memory(state)
@@ -366,6 +367,10 @@ def craft_narration_and_moods(
                 rej_by = str(featured_rejection.get("requested_by") or "").strip()
                 if rej_by:
                     required_names.append(rej_by)
+            for extra_nm in (extra_required_names or ()):
+                ex_s = str(extra_nm or "").strip()
+                if ex_s and ex_s not in required_names:
+                    required_names.append(ex_s)
 
             repeat_hint = {}
             if has_rejection and featured_rejection:

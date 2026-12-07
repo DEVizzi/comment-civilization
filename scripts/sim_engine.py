@@ -719,7 +719,12 @@ def perform_season_rollover(state: dict[str, Any]) -> dict[str, Any]:
             badges.append(s_badge)
         updated["legacy_badges"] = badges
         updated["building_level"] = 1
-        updated["building_name"] = f"{updated['display_name']}'s Shelter"
+        if str(updated.get("house_type") or "").strip().lower() == "stone_burrow" or str(updated.get("material") or "").strip().lower() == "stone":
+            updated["house_type"] = "stone_burrow"
+            updated["material"] = "stone"
+            updated["building_name"] = f"{updated['display_name']}'s Stone Burrow"
+        else:
+            updated["building_name"] = f"{updated['display_name']}'s Shelter"
         updated["gold"] = 0
         updated["season_referrals"] = 0
         updated["last_seen_day"] = 1
@@ -1005,7 +1010,12 @@ def simulate_day(
             new_lvl = max(1, min(4, 1 + c["gold"] // 30))
             if new_lvl > old_lvl:
                 c["building_level"] = new_lvl
-                c["building_name"] = f"{c['display_name']}'s {_building_spoken_label(era, new_lvl).title()}"
+                if str(c.get("house_type") or "").strip().lower() == "stone_burrow" or str(c.get("material") or "").strip().lower() == "stone":
+                    c["house_type"] = "stone_burrow"
+                    c["material"] = "stone"
+                    c["building_name"] = f"{c['display_name']}'s Stone Burrow"
+                else:
+                    c["building_name"] = f"{c['display_name']}'s {_building_spoken_label(era, new_lvl).title()}"
                 upgrades_list.append({
                     "key": key,
                     "id": int(c["id"]),
@@ -1880,6 +1890,27 @@ def simulate_day(
         beat3 = f"{beat3} {req_clause}"
         vote_toast = f"BUILT: {lead_cr['display_name'].upper()}"[:34]
 
+    burrow_reveal_citizen: dict[str, Any] | None = None
+    if not is_empty_launch and has_huts:
+        for _bc in citizens.values():
+            if (
+                isinstance(_bc, dict)
+                and str(_bc.get("status") or "active") == "active"
+                and str(_bc.get("house_type") or "").strip().lower() == "stone_burrow"
+                and not bool(_bc.get("burrow_revealed", True))
+            ):
+                burrow_reveal_citizen = _bc
+                _bc["burrow_revealed"] = True
+                break
+
+    if burrow_reveal_citizen is not None:
+        _burrow_spoken = _fc_sim.spoken_citizen_name(burrow_reveal_citizen.get("display_name") or "")
+        beat3 = (
+            f"{beat3} {_burrow_spoken} dug a rot-proof stone burrow into the hillside "
+            f"for steady year-round temperatures!"
+        )
+        vote_toast = f"{str(burrow_reveal_citizen.get('display_name') or '').upper()}'S STONE BURROW!"[:34]
+
     script = f"{beat1} {beat2} {beat3} {beat4}"
     if (
         not is_empty_launch
@@ -1896,6 +1927,12 @@ def simulate_day(
 
     # Bounded Timekeeper agent ("Milo"): optional Gemini narration polish + persistent memory + expression mood cues.
     import timekeeper_agent as _tk
+
+    _extra_req_names: list[str] = []
+    if burrow_reveal_citizen is not None:
+        _bs_req = _fc_sim.spoken_citizen_name(burrow_reveal_citizen.get("display_name") or "").strip()
+        if _bs_req:
+            _extra_req_names.append(_bs_req)
 
     _tk_res = _tk.craft_narration_and_moods(
         state=state,
@@ -1915,6 +1952,7 @@ def simulate_day(
         battle=battle,
         has_warning=bool(is_ice_age_warning or is_flood_warning or is_plague_crisis or is_solar_flare_day),
         enable_gemini=enable_timekeeper_gemini,
+        extra_required_names=_extra_req_names,
     )
     beat1 = _tk_res["beats"]["hook"]
     beat2 = _tk_res["beats"]["citizens"]
@@ -2069,8 +2107,16 @@ def simulate_day(
             mon_xy = (1585, 1345)     # Showcase Classical Age Marble Colosseum amphitheater!
         elif new_custom_resources:
             mon_xy = (int(new_custom_resources[0]["x"]), int(new_custom_resources[0]["y"]))
+        elif burrow_reveal_citizen is not None:
+            mon_xy = (int(burrow_reveal_citizen["x"]), int(burrow_reveal_citizen["y"]))
         else:
             mon_xy = (int(vote_result["x"]), int(vote_result["y"])) if vote_result else (PLAZA_X - 235, PLAZA_Y + 10)
+        burrow_cid = int(burrow_reveal_citizen["id"]) if burrow_reveal_citizen is not None else -1
+        burrow_spot = (
+            _make_spotlight(burrow_cid, "STONE BURROW", "Rot-Proof • All-Year Temps")
+            if burrow_cid >= 0
+            else None
+        )
         up_spot = _make_spotlight(
             up_id,
             "UPGRADED",
@@ -2096,7 +2142,29 @@ def simulate_day(
             _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.66, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id, "entity_hint": (str(spawn_pick["display_name"]) if spawn_pick else "")}, spawn_spot),
             _with_spotlight({"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 1.68, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id, "entity_hint": (str(upgrade_focus_item["display_name"]) if upgrade_focus_item else "")}, up_spot),
             _with_spotlight({"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.32 if day in (7, 8) else 1.54, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid, "entity_hint": (str(great_work["display_name"]) if great_work else "cave")}, gw_spot),
-            {"t_start": 17.6, "t_end": 21.4, "target_x": (battle_xy[0] if (battle is not None and not new_custom_resources) else mon_xy[0]), "target_y": (battle_xy[1] if (battle is not None and not new_custom_resources) else mon_xy[1]), "zoom": 1.20 if (battle is not None and not new_custom_resources) else (1.18 if day in (8, 10, 13) else 1.48), "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1, "entity_hint": (str(new_custom_resources[0]["display_name"]) if new_custom_resources else ("aqueduct" if day == 16 else ("colosseum" if day == 17 else (str(vote_result["district_name"]) if vote_result else ""))))},
+            _with_spotlight(
+                {
+                    "t_start": 17.6,
+                    "t_end": 21.4,
+                    "target_x": (battle_xy[0] if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else mon_xy[0]),
+                    "target_y": (battle_xy[1] if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else mon_xy[1]),
+                    "zoom": 1.20 if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else (1.76 if burrow_reveal_citizen is not None else (1.18 if day in (8, 10, 13) else 1.48)),
+                    "callout": vote_toast,
+                    "icon": "spark" if burrow_reveal_citizen is not None else "vote",
+                    "beat": "monument",
+                    "focus_id": burrow_cid if (burrow_reveal_citizen is not None and not new_custom_resources) else -1,
+                    "entity_hint": (
+                        str(new_custom_resources[0]["display_name"])
+                        if new_custom_resources
+                        else (
+                            str(burrow_reveal_citizen.get("display_name") or "stone burrow")
+                            if burrow_reveal_citizen is not None
+                            else ("aqueduct" if day == 16 else ("colosseum" if day == 17 else (str(vote_result["district_name"]) if vote_result else "")))
+                        )
+                    ),
+                },
+                burrow_spot if (burrow_reveal_citizen is not None and not new_custom_resources) else None,
+            ),
             {"t_start": 21.4, "t_end": 26.5, "target_x": cta_xy[0], "target_y": cta_xy[1], "zoom": cta_zoom, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1, "entity_hint": ("rocket" if is_season_finale else "")},
         ]
 
@@ -2144,11 +2212,21 @@ def simulate_day(
                 rej_citizens.append(c_all)
                 break
     seen_ent_tokens: set[tuple[int, str]] = set()
+    if burrow_reveal_citizen is not None:
+        entity_targets.append({
+            "token": "stone burrow",
+            "x": int(burrow_reveal_citizen["x"]),
+            "y": int(burrow_reveal_citizen["y"]),
+            "zoom": 1.82,
+            "kind": "citizen",
+            "focus_id": int(burrow_reveal_citizen["id"]),
+        })
     for c_ent in (
         ([citizens_by_id[leader_id]] if leader_id in citizens_by_id else [])
         + ([citizens_by_id[spawn_id]] if spawn_id in citizens_by_id else [])
         + ([citizens_by_id[up_id]] if up_id in citizens_by_id else [])
         + ([citizens_by_id[gw_cid]] if gw_cid in citizens_by_id else [])
+        + ([burrow_reveal_citizen] if burrow_reveal_citizen is not None else [])
         + [citizens_by_id[int(t["id"])] for t in top3_summary[:3] if int(t["id"]) in citizens_by_id]
         + [citizens_by_id[int(n["id"])] for n in new_list[:8] if int(n.get("id", -1)) in citizens_by_id]
         + rej_citizens
@@ -2323,7 +2401,7 @@ def simulate_day(
         "waypoints": waypoints,
         "entity_targets": entity_targets,
         "sfx_cues": sfx_cues,
-        "new_citizen_ids": [int(n["id"]) for n in new_list],
+        "new_citizen_ids": list(dict.fromkeys([int(n["id"]) for n in new_list] + ([int(burrow_reveal_citizen["id"])] if burrow_reveal_citizen is not None else []))),
         "upgraded_citizen_ids": [int(u["id"]) for u in upgrades_list],
         "upgraded_levels": upgraded_levels,
         "spotlight_citizen_ids": spotlight_ids,

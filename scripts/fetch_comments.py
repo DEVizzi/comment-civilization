@@ -238,7 +238,7 @@ def spoken_citizen_name(display_name: Any) -> str:
 
     Falls back to the original cleaned name if removing digits leaves fewer than 2 letters.
     """
-    raw = str(display_name or "").strip()
+    raw = str(display_name or "").strip().lstrip("@")
     if not raw:
         return "founder"
     no_digits = re.sub(r"\d+", "", raw)
@@ -734,6 +734,20 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
 
         is_new = user_key not in citizens
         if is_new:
+            raw_handle = _normalize_handle(raw.get("display_name", ""))
+            if raw_handle:
+                for exist_key in list(citizens.keys()):
+                    exist_c = citizens[exist_key]
+                    if (
+                        isinstance(exist_c, dict)
+                        and str(exist_c.get("platform") or "") == platform
+                        and not exist_key.startswith("yt:UC")
+                        and _normalize_handle(exist_c.get("display_name", "")) == raw_handle
+                    ):
+                        citizens[user_key] = citizens.pop(exist_key)
+                        is_new = False
+                        break
+        if is_new:
             cid = int(state.get("next_citizen_id", 1))
             state["next_citizen_id"] = cid + 1
             display_name = sanitize_display_name(raw.get("display_name", ""), fallback_id=cid)
@@ -807,7 +821,12 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
             new_level = compute_building_level(citizen["gold"])
             if new_level > old_level:
                 citizen["building_level"] = new_level
-                citizen["building_name"] = format_building_name(citizen["display_name"], new_level)
+                if str(citizen.get("house_type") or "").strip().lower() == "stone_burrow" or str(citizen.get("material") or "").strip().lower() == "stone":
+                    citizen["house_type"] = "stone_burrow"
+                    citizen["material"] = "stone"
+                    citizen["building_name"] = f"{citizen['display_name']}'s Stone Burrow"
+                else:
+                    citizen["building_name"] = format_building_name(citizen["display_name"], new_level)
                 upgrades.append({
                     "key": user_key,
                     "id": int(citizen["id"]),
@@ -848,7 +867,12 @@ def process_comments(state: dict[str, Any], raw_comments: list[dict[str, str]]) 
                     inv_new_lvl = compute_building_level(inviter["gold"])
                     if inv_new_lvl > inv_old_lvl:
                         inviter["building_level"] = inv_new_lvl
-                        inviter["building_name"] = format_building_name(inviter["display_name"], inv_new_lvl)
+                        if str(inviter.get("house_type") or "").strip().lower() == "stone_burrow" or str(inviter.get("material") or "").strip().lower() == "stone":
+                            inviter["house_type"] = "stone_burrow"
+                            inviter["material"] = "stone"
+                            inviter["building_name"] = f"{inviter['display_name']}'s Stone Burrow"
+                        else:
+                            inviter["building_name"] = format_building_name(inviter["display_name"], inv_new_lvl)
                         upgrades.append({
                             "key": inviter_key,
                             "id": int(inviter["id"]),

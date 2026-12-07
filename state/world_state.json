@@ -5,8 +5,8 @@
   "era_index": 0,
   "year": -7500,
   "era": "Cave Era",
-  "total_population": 13,
-  "next_citizen_id": 14,
+  "total_population": 14,
+  "next_citizen_id": 15,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
@@ -349,6 +349,34 @@
         "S1 OG"
       ],
       "gender": "male"
+    },
+    "yt:pro8450-mc": {
+      "id": 14,
+      "display_name": "@pro8450-mc",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Builder",
+      "x": 1095,
+      "y": 1530,
+      "building_level": 1,
+      "building_name": "@pro8450-mc's Stone Burrow",
+      "house_type": "stone_burrow",
+      "material": "stone",
+      "burrow_revealed": false,
+      "last_seen_day": 4,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
     }
   },
   "monuments": [
