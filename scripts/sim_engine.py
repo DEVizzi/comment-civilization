@@ -1933,7 +1933,6 @@ def simulate_day(
                 f"{_burrow_spoken} just outsmarted the Cave Era with a rot-proof mud-and-stone burrow "
                 f"that stays the perfect temperature all year round!"
             )
-        beat3 = f"{beat3} {_burrow_exact_line}"
         vote_toast = f"{_burrow_dn.upper()}'S STONE BURROW!"[:34]
 
     script = f"{beat1} {beat2} {beat3} {beat4}"
@@ -1953,16 +1952,6 @@ def simulate_day(
     # Bounded Timekeeper agent ("Milo"): optional Gemini narration polish + persistent memory + expression mood cues.
     import timekeeper_agent as _tk
 
-    _extra_req_names: list[str] = []
-    if burrow_reveal_citizen is not None:
-        _b_dn = str(burrow_reveal_citizen.get("display_name") or "").strip()
-        if _fc_sim._normalize_handle(_b_dn) == "pro8450mc":
-            _extra_req_names.append("Pro 8450")
-        else:
-            _bs_req = _fc_sim.spoken_citizen_name(_b_dn).strip()
-            if _bs_req:
-                _extra_req_names.append(_bs_req)
-
     _tk_res = _tk.craft_narration_and_moods(
         state=state,
         day=day,
@@ -1981,14 +1970,15 @@ def simulate_day(
         battle=battle,
         has_warning=bool(is_ice_age_warning or is_flood_warning or is_plague_crisis or is_solar_flare_day),
         enable_gemini=enable_timekeeper_gemini,
-        extra_required_names=_extra_req_names,
     )
     beat1 = _tk_res["beats"]["hook"]
     beat2 = _tk_res["beats"]["citizens"]
     beat3 = _tk_res["beats"]["landmark"]
     beat4 = _tk_res["beats"]["cta"]
-    if _burrow_exact_line and "rot-proof mud-and-stone burrow" not in beat3.lower():
-        beat3 = f"{beat3} {_burrow_exact_line}".strip()
+    if _burrow_exact_line:
+        _all_low = f"{beat1} {beat2} {beat3} {beat4}".lower()
+        if "burrow" not in _all_low:
+            beat3 = f"{beat3} {_burrow_exact_line}".strip()
     script = f"{beat1} {beat2} {beat3} {beat4}"
     narrator_meta = _tk_res["narrator"]
 
