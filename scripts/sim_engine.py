@@ -1429,6 +1429,22 @@ def simulate_day(
     featured_rejection = events.get("featured_rejection") if isinstance(events.get("featured_rejection"), dict) else None
 
     import fetch_comments as _fc_sim
+    if featured_rejection is not None:
+        _rej_user = str(featured_rejection.get("requested_by") or featured_rejection.get("requester") or "").strip()
+        _rej_norm = _fc_sim._normalize_handle(_rej_user)
+        _rej_spk = _fc_sim.spoken_citizen_name(_rej_user).lower()
+        for _c_chk in citizens.values():
+            if not isinstance(_c_chk, dict):
+                continue
+            if str(_c_chk.get("house_type") or "").strip().lower() != "stone_burrow":
+                continue
+            _cn_raw = str(_c_chk.get("display_name") or "").strip()
+            if (
+                (_rej_norm and _fc_sim._normalize_handle(_cn_raw) == _rej_norm)
+                or (_rej_spk and _fc_sim.spoken_citizen_name(_cn_raw).lower() == _rej_spk)
+            ):
+                featured_rejection = None
+                break
     inferred_genders_raw = events.get("inferred_genders") if isinstance(events.get("inferred_genders"), dict) else {}
     inferred_genders_ci = {
         str(k).strip().lower(): str(v).strip().lower()

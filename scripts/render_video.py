@@ -6597,14 +6597,19 @@ def _build_callout_zoom_windows(
     if not raw_hits:
         return []
 
-    # Merge same-citizen overlaps and chain consecutive distinct citizens smoothly face-to-face.
+    # Merge same-citizen overlaps, keep AT MOST ONE callout showcase per citizen per episode, and chain smoothly.
     windows: list[dict[str, Any]] = [raw_hits[0]]
+    seen_cids: set[int] = {int(raw_hits[0]["cid"])}
     for h in raw_hits[1:]:
         prev = windows[-1]
-        if h["cid"] == prev["cid"] and h["t0"] <= prev["t1"] + 0.45:
+        h_cid = int(h["cid"])
+        if h_cid == int(prev["cid"]) and h["t0"] <= prev["t1"] + 0.45:
             prev["t1"] = max(prev["t1"], h["t1"])
             prev["we"] = max(prev["we"], h["we"])
             continue
+        if h_cid in seen_cids:
+            continue
+        seen_cids.add(h_cid)
         if h["t0"] <= prev["t1"] + 0.35:
             # Cut cleanly midway between prev word end and next word start for direct close-up pan!
             split_t = max(prev["ws"] + 0.28, min(h["ws"] - 0.05, 0.5 * (prev["we"] + h["ws"])))
@@ -11381,6 +11386,28 @@ def render_episode(
         print(f"[CAMERA] Synced {len(callout_zoom_windows)} live citizen punch-zoom callout(s): "
               + ", ".join(f"#{cw['cid']}@{cw['t0']:.2f}-{cw['t1']:.2f}s" for cw in callout_zoom_windows[:8]))
 
+    # Enforce at most ONE left-side sneak peek card and ONE waving showcase per citizen per episode.
+    allowed_card_wp_by_cid: dict[int, int] = {}
+    allowed_wave_source_by_cid: dict[int, tuple[str, int]] = {}
+    for cw in callout_zoom_windows:
+        cw_cid = int(cw["cid"])
+        if cw_cid >= 0 and cw_cid not in allowed_wave_source_by_cid:
+            allowed_wave_source_by_cid[cw_cid] = ("callout", cw_cid)
+    for wi_s, wp_s in enumerate(waypoints):
+        sp_s = wp_s.get("spotlight") if isinstance(wp_s.get("spotlight"), dict) else None
+        if sp_s is not None and sp_s.get("citizen_id") is not None:
+            scid_s = int(sp_s["citizen_id"])
+            if scid_s >= 0:
+                if scid_s not in allowed_card_wp_by_cid:
+                    allowed_card_wp_by_cid[scid_s] = wi_s
+                if scid_s not in allowed_wave_source_by_cid:
+                    allowed_wave_source_by_cid[scid_s] = ("wp", wi_s)
+        else:
+            fcid_s = int(wp_s.get("focus_id", -1))
+            if fcid_s >= 0 and str(wp_s.get("beat") or "") in ("hook", "spawn", "upgrade", "great_work"):
+                if fcid_s not in allowed_wave_source_by_cid:
+                    allowed_wave_source_by_cid[fcid_s] = ("wp", wi_s)
+
     try:
         for fidx in range(total_frames):
             t_s = fidx / float(FPS)
@@ -11928,7 +11955,14 @@ def render_episode(
                 is_active_spotlight = (
                     spot_cid >= 0
                     and cid == spot_cid
-                    and (active_callout_cid >= 0 or active_spotlight is not None or active_beat in ("hook", "spawn", "upgrade", "great_work"))
+                    and (
+                        (active_callout_cid >= 0 and allowed_wave_source_by_cid.get(cid) == ("callout", cid))
+                        or (
+                            active_callout_cid < 0
+                            and (active_spotlight is not None or active_beat in ("hook", "spawn", "upgrade", "great_work"))
+                            and allowed_wave_source_by_cid.get(cid) == ("wp", wp_idx)
+                        )
+                    )
                 )
                 is_spot = is_active_spotlight or (cid == active_focus_id) or (w["rank"] == 1) or (cid == gw_id) or (cid in active_frozen_ids)
                 if is_active_spotlight:
@@ -11945,7 +11979,6 @@ def render_episode(
                     steady_mult = 1.0
                 show_glint = w["is_new"] and in_spawn_glint
                 # Returns a STEADY, non-bouncing Y-anchor above the ground base position `sy`.
-                is_burrow_greeter = (str(w.get("house_type") or "") == "stone_burrow") and (not is_moving)
                 steady_top_y = _draw_chibi_citizen(
                     draw, sx, sy, zoom, w, era, fidx, t_s, facing,
                     is_spotlighted=is_spot,
@@ -11953,9 +11986,9 @@ def render_episode(
                     has_clothes=has_clothes,
                     has_props=has_props,
                     has_fire=has_fire,
-                    is_moving=(False if (is_active_spotlight or is_burrow_greeter) else is_moving),
+                    is_moving=(False if is_active_spotlight else is_moving),
                     scale_mult=pop_mult,
-                    is_waving=(is_active_spotlight or is_burrow_greeter),
+                    is_waving=is_active_spotlight,
                     show_spotlight_ring=is_active_spotlight,
                     steady_scale_mult=steady_mult,
                 )
@@ -12016,7 +12049,8 @@ def render_episode(
             card_walker: dict[str, Any] | None = None
             card_visible, card_alpha, card_slide_u = False, 0.0, 0.0
             if wp_spotlight is not None and wp_spotlight.get("citizen_id") is not None:
-                cand_w = walkers_by_id.get(int(wp_spotlight["citizen_id"]))
+                card_cid = int(wp_spotlight["citizen_id"])
+                cand_w = walkers_by_id.get(card_cid) if allowed_card_wp_by_cid.get(card_cid) == wp_idx else None
                 if cand_w is not None:
                     card_visible, card_alpha, card_slide_u = compute_shoutout_card_state(
                         t_s,
