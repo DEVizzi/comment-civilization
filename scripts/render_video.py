@@ -9728,6 +9728,162 @@ def compute_shoutout_card_state(
     return (True, e, e)
 
 
+def _build_left_showcase_schedule(
+    *,
+    waypoints: list[dict[str, Any]],
+    walkers: list[dict[str, Any]],
+    walkers_by_id: dict[int, dict[str, Any]],
+    total_dur: float,
+    has_day1_pip: bool,
+    is_empty_launch: bool,
+    day: int,
+    new_ids: set[int],
+    up_ids: set[int],
+    top3_ids: dict[int, int],
+    spot_ids: set[int],
+    slot_dur: float = 2.05,
+    gap_dur: float = 0.10,
+) -> list[dict[str, Any]]:
+    """Builds a smooth, non-overlapping left-side citizen showcase timeline (max 1 card per citizen per episode).
+
+    Preserves anchored waypoint spotlights (leader/new/upgraded/great_work/stone_burrow) at their natural beats,
+    then fills remaining open windows while Milo narrates on the right so as many distinct citizens as possible
+    get a crisp, readable waving portrait showcase (~2.05s each, zero overlap with Day 1 PiP).
+    """
+    if is_empty_launch or not walkers:
+        return []
+
+    t_min = 1.66 if has_day1_pip else 0.25
+    t_max = max(t_min, float(total_dur) - 0.35)
+    if t_max - t_min < 1.20:
+        return []
+
+    scheduled: list[dict[str, Any]] = []
+    used_cids: set[int] = set()
+
+    # 1. Anchor each distinct waypoint spotlight citizen once at its natural beat.
+    for wi, wp_s in enumerate(waypoints):
+        sp_s = wp_s.get("spotlight") if isinstance(wp_s.get("spotlight"), dict) else None
+        if sp_s is None or sp_s.get("citizen_id") is None:
+            continue
+        cid = int(sp_s["citizen_id"])
+        if cid in used_cids or cid not in walkers_by_id:
+            continue
+        t_start_w = max(t_min, float(wp_s.get("t_start", 0.0)) + 0.08)
+        if scheduled and t_start_w < scheduled[-1]["t1"] + gap_dur:
+            t_start_w = scheduled[-1]["t1"] + gap_dur
+        t_end_w = min(t_max, t_start_w + slot_dur)
+        if t_end_w - t_start_w < 1.15:
+            continue
+        scheduled.append({
+            "t0": t_start_w,
+            "t1": t_end_w,
+            "cid": cid,
+            "spotlight": dict(sp_s),
+        })
+        used_cids.add(cid)
+
+    # 2. Build prioritized queue of remaining distinct active citizens (new -> upgraded -> VIP -> daily-rotated roster).
+    def _default_spot(w_obj: dict[str, Any]) -> dict[str, Any]:
+        cid_w = int(w_obj["id"])
+        gen_w = int(w_obj.get("gen", 1))
+        job_w = str(w_obj.get("job") or "Forager")
+        gold_w = int(w_obj.get("gold", 0))
+        if cid_w in new_ids:
+            tag_w = "NEW CITIZEN"
+        elif cid_w in up_ids:
+            tag_w = "UPGRADED"
+        elif cid_w in top3_ids:
+            tag_w = f"TOP #{top3_ids[cid_w]}"
+        elif str(w_obj.get("house_type") or "") == "stone_burrow":
+            tag_w = "STONE BURROW"
+        elif bool(w_obj.get("is_og")):
+            tag_w = "OG CITIZEN"
+        else:
+            tag_w = job_w.upper()[:16]
+        sub_w = f"{gold_w}g • Gen {gen_w}" if gold_w > 0 else f"{job_w} • Gen {gen_w}"
+        return {"citizen_id": cid_w, "tag": tag_w, "subtitle": sub_w}
+
+    remaining_prio: list[dict[str, Any]] = []
+    remaining_rest: list[dict[str, Any]] = []
+    for w_obj in walkers:
+        cid_w = int(w_obj["id"])
+        if cid_w in used_cids:
+            continue
+        if cid_w in new_ids or cid_w in up_ids or cid_w in top3_ids or cid_w in spot_ids:
+            remaining_prio.append(w_obj)
+        else:
+            remaining_rest.append(w_obj)
+    if remaining_rest:
+        rot = (int(day) * 7) % len(remaining_rest)
+        remaining_rest = remaining_rest[rot:] + remaining_rest[:rot]
+    fill_queue = remaining_prio + remaining_rest
+
+    if not fill_queue:
+        return scheduled
+
+    # 3. Pack remaining distinct citizens smoothly into every open gap along [t_min, t_max].
+    scheduled.sort(key=lambda item: item["t0"])
+    gaps: list[tuple[float, float]] = []
+    cursor = t_min
+    for item in scheduled:
+        if item["t0"] - gap_dur - cursor >= 1.55:
+            gaps.append((cursor, item["t0"] - gap_dur))
+        cursor = max(cursor, item["t1"] + gap_dur)
+    if t_max - cursor >= 1.55:
+        gaps.append((cursor, t_max))
+
+    q_idx = 0
+    extra: list[dict[str, Any]] = []
+    for g_start, g_end in gaps:
+        t_cur = g_start
+        while q_idx < len(fill_queue) and (g_end - t_cur) >= 1.55:
+            w_obj = fill_queue[q_idx]
+            q_idx += 1
+            cid_w = int(w_obj["id"])
+            if cid_w in used_cids:
+                continue
+            t_slot_end = min(g_end, t_cur + slot_dur)
+            extra.append({
+                "t0": t_cur,
+                "t1": t_slot_end,
+                "cid": cid_w,
+                "spotlight": _default_spot(w_obj),
+            })
+            used_cids.add(cid_w)
+            t_cur = t_slot_end + gap_dur
+
+    out = sorted(scheduled + extra, key=lambda item: item["t0"])
+    return out
+
+
+def _eval_left_showcase_card(
+    t_s: float,
+    schedule: list[dict[str, Any]],
+) -> tuple[dict[str, Any] | None, float, float]:
+    """Returns `(entry, alpha, slide_u)` for the currently active left-side showcase card."""
+    in_dur = 0.18
+    out_dur = 0.18
+    for entry in schedule:
+        t0 = float(entry["t0"])
+        t1 = float(entry["t1"])
+        if t0 <= t_s <= t1:
+            dur = max(0.01, t1 - t0)
+            eff_in = min(in_dur, dur * 0.28)
+            eff_out = min(out_dur, dur * 0.28)
+            dt = t_s - t0
+            if dt < eff_in:
+                u = _clamp(dt / max(0.001, eff_in), 0.0, 1.0)
+                e = 1.0 - (1.0 - u) ** 3
+                return (entry, e, e)
+            if dt > dur - eff_out:
+                u = _clamp((dt - (dur - eff_out)) / max(0.001, eff_out), 0.0, 1.0)
+                e = 1.0 - (u ** 3)
+                return (entry, e, e)
+            return (entry, 1.0, 1.0)
+    return (None, 0.0, 0.0)
+
+
 def _draw_spotlight_shoutout_card(
     frame: Image.Image,
     walker: dict[str, Any],
@@ -11387,7 +11543,24 @@ def render_episode(
               + ", ".join(f"#{cw['cid']}@{cw['t0']:.2f}-{cw['t1']:.2f}s" for cw in callout_zoom_windows[:8]))
 
     # Enforce at most ONE left-side sneak peek card and ONE waving showcase per citizen per episode.
-    allowed_card_wp_by_cid: dict[int, int] = {}
+    left_showcase_schedule = _build_left_showcase_schedule(
+        waypoints=waypoints,
+        walkers=walkers,
+        walkers_by_id=walkers_by_id,
+        total_dur=total_dur,
+        has_day1_pip=(day1_pip_img is not None),
+        is_empty_launch=is_empty_launch,
+        day=day,
+        new_ids=new_ids,
+        up_ids=up_ids,
+        top3_ids=top3_ids,
+        spot_ids=spot_ids,
+    )
+    if left_showcase_schedule:
+        print(
+            f"[SHOWCASE] Scheduled {len(left_showcase_schedule)} distinct left-side citizen card(s): "
+            + ", ".join(f"#{e['cid']}@{e['t0']:.1f}-{e['t1']:.1f}s" for e in left_showcase_schedule[:12])
+        )
     allowed_wave_source_by_cid: dict[int, tuple[str, int]] = {}
     for cw in callout_zoom_windows:
         cw_cid = int(cw["cid"])
@@ -11397,11 +11570,8 @@ def render_episode(
         sp_s = wp_s.get("spotlight") if isinstance(wp_s.get("spotlight"), dict) else None
         if sp_s is not None and sp_s.get("citizen_id") is not None:
             scid_s = int(sp_s["citizen_id"])
-            if scid_s >= 0:
-                if scid_s not in allowed_card_wp_by_cid:
-                    allowed_card_wp_by_cid[scid_s] = wi_s
-                if scid_s not in allowed_wave_source_by_cid:
-                    allowed_wave_source_by_cid[scid_s] = ("wp", wi_s)
+            if scid_s >= 0 and scid_s not in allowed_wave_source_by_cid:
+                allowed_wave_source_by_cid[scid_s] = ("wp", wi_s)
         else:
             fcid_s = int(wp_s.get("focus_id", -1))
             if fcid_s >= 0 and str(wp_s.get("beat") or "") in ("hook", "spawn", "upgrade", "great_work"):
@@ -12044,23 +12214,17 @@ def render_episode(
 
             roadmap_visible_now = is_empty_launch and bool(roadmap_teaser) and (t_roadmap_start <= t_s <= t_roadmap_start + 2.2)
 
-            # Evaluate mini RPG Shoutout Card visibility (delays past t > 1.65s on Beat 1 if Day 1 PiP is active).
-            wp_spotlight = wp.get("spotlight") if isinstance(wp.get("spotlight"), dict) else None
+            # Evaluate continuous left-side RPG Citizen Showcase Card (max 1 card per citizen, zero Day 1 PiP overlap).
             card_walker: dict[str, Any] | None = None
-            card_visible, card_alpha, card_slide_u = False, 0.0, 0.0
-            if wp_spotlight is not None and wp_spotlight.get("citizen_id") is not None:
-                card_cid = int(wp_spotlight["citizen_id"])
-                cand_w = walkers_by_id.get(card_cid) if allowed_card_wp_by_cid.get(card_cid) == wp_idx else None
-                if cand_w is not None:
-                    card_visible, card_alpha, card_slide_u = compute_shoutout_card_state(
-                        t_s,
-                        float(wp.get("t_start", 0.0)),
-                        float(wp.get("t_end", total_dur)),
-                        is_first_beat=(wp_idx == 0),
-                        has_day1_pip=(day1_pip_img is not None),
-                    )
-                    if card_visible and card_alpha > 0.01:
+            card_spotlight: dict[str, Any] | None = None
+            card_alpha, card_slide_u = 0.0, 0.0
+            if not roadmap_visible_now:
+                sc_entry, card_alpha, card_slide_u = _eval_left_showcase_card(t_s, left_showcase_schedule)
+                if sc_entry is not None and card_alpha > 0.01:
+                    cand_w = walkers_by_id.get(int(sc_entry["cid"]))
+                    if cand_w is not None:
                         card_walker = cand_w
+                        card_spotlight = sc_entry["spotlight"]
 
             # 6. Unified dynamic screen-space labels (textbbox + 14px padding) with STRICT collision avoidance!
             placed_boxes: list[tuple[float, float, float, float]] = []
@@ -12282,11 +12446,11 @@ def render_episode(
             pip_active_now = day1_pip_img is not None and 0.0 <= t_s <= 1.50
             if pip_active_now:
                 _draw_day1_flashback_pip(frame, day1_pip_img, t_s, fonts)
-            elif card_walker is not None and wp_spotlight is not None:
+            elif card_walker is not None and card_spotlight is not None:
                 _draw_spotlight_shoutout_card(
                     frame,
                     card_walker,
-                    wp_spotlight,
+                    card_spotlight,
                     era,
                     fidx,
                     t_s,
