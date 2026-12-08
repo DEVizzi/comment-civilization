@@ -1,12 +1,12 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 5,
+  "day": 6,
   "era_index": 0,
-  "year": -6800,
+  "year": -6300,
   "era": "Cave Era",
-  "total_population": 15,
-  "next_citizen_id": 16,
+  "total_population": 18,
+  "next_citizen_id": 19,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
@@ -14,7 +14,9 @@
     "clothes",
     "dog_tamed",
     "huts",
-    "wheel"
+    "wheel",
+    "tools",
+    "crisis_warning"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -30,7 +32,7 @@
       "id": 1,
       "display_name": "toinentilio8r",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -55,7 +57,7 @@
       "id": 2,
       "display_name": "aniruddhamanda",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -80,16 +82,16 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 4,
-      "streak": 3,
-      "total_comments": 3,
-      "gold": 35,
+      "dynasty_gen": 5,
+      "streak": 4,
+      "total_comments": 4,
+      "gold": 45,
       "job": "Guard",
       "x": 1474,
       "y": 1465,
       "building_level": 2,
       "building_name": "ijju246's Mud Hut",
-      "last_seen_day": 4,
+      "last_seen_day": 6,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -105,7 +107,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -130,7 +132,7 @@
       "id": 5,
       "display_name": "rinturehan",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -155,16 +157,16 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 4,
-      "streak": 1,
-      "total_comments": 1,
-      "gold": 15,
+      "dynasty_gen": 5,
+      "streak": 3,
+      "total_comments": 3,
+      "gold": 35,
       "job": "Builder",
       "x": 844,
       "y": 1412,
-      "building_level": 1,
-      "building_name": "thebakingbrain's Hut",
-      "last_seen_day": 2,
+      "building_level": 2,
+      "building_name": "thebakingbrain's House",
+      "last_seen_day": 6,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -180,7 +182,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -205,7 +207,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -230,7 +232,7 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -255,16 +257,16 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 4,
-      "streak": 2,
-      "total_comments": 2,
-      "gold": 25,
+      "dynasty_gen": 5,
+      "streak": 3,
+      "total_comments": 3,
+      "gold": 35,
       "job": "Builder",
       "x": 1471,
       "y": 837,
-      "building_level": 1,
-      "building_name": "new246global's Hut",
-      "last_seen_day": 3,
+      "building_level": 2,
+      "building_name": "new246global's House",
+      "last_seen_day": 6,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -280,7 +282,7 @@
       "id": 11,
       "display_name": "supercalifragi",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -305,7 +307,7 @@
       "id": 12,
       "display_name": "TrapBlockHQ",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -330,7 +332,7 @@
       "id": 13,
       "display_name": "Tommyturli",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -355,7 +357,7 @@
       "id": 15,
       "display_name": "mahidharallino",
       "platform": "yt",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -380,19 +382,19 @@
       "id": 14,
       "display_name": "@pro8450-mc",
       "platform": "yt",
-      "dynasty_gen": 2,
-      "streak": 2,
-      "total_comments": 2,
-      "gold": 25,
+      "dynasty_gen": 3,
+      "streak": 3,
+      "total_comments": 3,
+      "gold": 35,
       "job": "Builder",
       "x": 1095,
       "y": 1530,
-      "building_level": 1,
+      "building_level": 2,
       "building_name": "@pro8450-mc's Stone Burrow",
       "house_type": "stone_burrow",
       "material": "stone",
       "burrow_revealed": true,
-      "last_seen_day": 5,
+      "last_seen_day": 6,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -403,6 +405,81 @@
         "S1 OG"
       ],
       "gender": "neutral"
+    },
+    "yt:UCxLY1CBQuTKQe_H6jYwWQrQ": {
+      "id": 16,
+      "display_name": "poeminpixels",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Farmer",
+      "x": 1587,
+      "y": 1616,
+      "building_level": 1,
+      "building_name": "poeminpixels's Hut",
+      "last_seen_day": 6,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "ig:kikosreel": {
+      "id": 17,
+      "display_name": "kikosreel",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Forager",
+      "x": 607,
+      "y": 1282,
+      "building_level": 1,
+      "building_name": "kikosreel's Hut",
+      "last_seen_day": 6,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
+    },
+    "ig:niimamamadi": {
+      "id": 18,
+      "display_name": "niimamamadi",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Builder",
+      "x": 1583,
+      "y": 738,
+      "building_level": 1,
+      "building_name": "niimamamadi's Hut",
+      "last_seen_day": 6,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "female"
     }
   },
   "monuments": [
@@ -418,8 +495,8 @@
     {
       "slot": "top_2",
       "kind": "hospital",
-      "name": "Shaman Tent of new246global",
-      "honoree": "new246global",
+      "name": "Shaman Tent of thebakingbrain",
+      "honoree": "thebakingbrain",
       "x": 1435,
       "y": 1210,
       "era_built": "Cave Era"
@@ -427,8 +504,8 @@
     {
       "slot": "top_3",
       "kind": "fountain",
-      "name": "Watering Hole of @pro8450-mc",
-      "honoree": "@pro8450-mc",
+      "name": "Watering Hole of new246global",
+      "honoree": "new246global",
       "x": 965,
       "y": 1210,
       "era_built": "Cave Era"
@@ -497,6 +574,17 @@
       "achievement": "carved the First Wooden Wheel",
       "x": 1474,
       "y": 1465
+    },
+    {
+      "day": 6,
+      "era": "Cave Era",
+      "citizen_key": "ig:thebakingbrain",
+      "citizen_id": 6,
+      "display_name": "thebakingbrain",
+      "dynasty_gen": 5,
+      "achievement": "knapped Sharp Stone Tools",
+      "x": 844,
+      "y": 1412
     }
   ],
   "disasters": [],
@@ -530,6 +618,20 @@
     "yt:Ky71e9-cwoc": [
       "yt:UCsDsluZ9Y9OW5doV1tuzKxQ",
       "yt:UC_o80tfPEmuRQAiBd_iipyg"
+    ],
+    "yt:7hvam-7SfHA": [
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "yt:UCxLY1CBQuTKQe_H6jYwWQrQ",
+      "yt:UC_o80tfPEmuRQAiBd_iipyg"
+    ],
+    "ig:18122524739280942": [
+      "ig:thebakingbrain",
+      "ig:new246global"
+    ],
+    "ig:18117355811127830": [
+      "ig:thebakingbrain",
+      "ig:kikosreel",
+      "ig:niimamamadi"
     ]
   },
   "published_videos": [
@@ -562,6 +664,12 @@
       "youtube_id": "7hvam-7SfHA",
       "instagram_id": "18117355811127830",
       "date": "2026-12-07"
+    },
+    {
+      "day": 6,
+      "youtube_id": "NefGFbBIhZE",
+      "instagram_id": "18664137049025001",
+      "date": "2026-12-08"
     }
   ],
   "season_length": 70,
@@ -583,6 +691,24 @@
       "show_label": true,
       "x": 1426,
       "y": 1339
+    },
+    {
+      "id": "s1_d6_campfire_ring_2",
+      "type": "campfire_ring",
+      "display_name": "Campfire Ring",
+      "spoken": "a campfire ring",
+      "category": "camp",
+      "zone": "plaza",
+      "requested_by": "pro8450mc",
+      "supporters_count": 1,
+      "total_likes": 1,
+      "day_built": 6,
+      "era_index": 0,
+      "era_built": "Cave Era",
+      "is_relic": false,
+      "show_label": true,
+      "x": 1061,
+      "y": 942
     }
   ],
   "agent_memory": {
@@ -624,6 +750,15 @@
         "era": "Cave Era",
         "year": "6,800 BC",
         "pop": 15
+      },
+      {
+        "day": 6,
+        "era": "Cave Era",
+        "year": "6,300 BC",
+        "pop": 18,
+        "built": [
+          "pro8450mc's Campfire Ring"
+        ]
       }
     ],
     "repeat_denials": {
@@ -647,6 +782,6 @@
       }
     },
     "memorable_moments": [],
-    "last_engine": "deterministic_template"
+    "last_engine": "gemini_timekeeper"
   }
 }
