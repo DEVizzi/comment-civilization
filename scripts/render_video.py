@@ -6005,10 +6005,11 @@ def bake_world_canvas(
                 continue
             if int(c["id"]) not in dynamic_citizen_ids:
                 render_queue.append((cy_b, "building", c))
-            if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") == "active" and int(c["id"]) % 3 == 1:
-                cx_w, cy_w = cx_b + 52.0, cy_b + 18.0
+            is_burrow_c = str(c.get("house_type") or "").strip().lower() == "stone_burrow"
+            if has_wheel and era_index <= 3 and idx_bc < 90 and c.get("status") == "active" and (int(c["id"]) % 3 == 1 or is_burrow_c):
+                cx_w, cy_w = (cx_b - 44.0, cy_b + 16.0) if is_burrow_c else (cx_b + 52.0, cy_b + 18.0)
                 if math.hypot(cx_w - CAVE_X, cy_w - CAVE_Y) >= 165.0 and (land_mask is None or _is_on_archipelago_land(land_mask, cx_w, cy_w)):
-                    render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if int(c["id"]) % 2 == 1 else -1)))
+                    render_queue.append((cy_w, "cart", (cx_w, cy_w, 1 if (is_burrow_c or int(c["id"]) % 2 == 1) else -1)))
         if has_wheel and era_index <= 3:
             render_queue.append((float(PLAZA_Y + 72.0), "cart", (PLAZA_X - 148.0, PLAZA_Y + 72.0, 1)))
             render_queue.append((float(PLAZA_Y + 76.0), "cart", (PLAZA_X + 152.0, PLAZA_Y + 76.0, -1)))

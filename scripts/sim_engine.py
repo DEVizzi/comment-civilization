@@ -1427,6 +1427,8 @@ def simulate_day(
             existing_cr_ids.add(cr_id)
             era_active_cr += 1
     featured_rejection = events.get("featured_rejection") if isinstance(events.get("featured_rejection"), dict) else None
+    if featured_rejection is not None and str(featured_rejection.get("status") or "") != "rejected_era":
+        featured_rejection = None
 
     import fetch_comments as _fc_sim
     if featured_rejection is not None:
@@ -1572,6 +1574,11 @@ def simulate_day(
         cta_line = (
             f"Were you among the {battle['fallen_count']} fallen? "
             f"Comment right now to revive with 15 bonus gold and avenge your king!"
+        )
+    elif season == 1 and day == 6:
+        cta_line = (
+            f"Invite a friend to comment invited by your name to earn 15 bonus gold, "
+            f"and comment tonight to protect your home as Citizen {next_id}!"
         )
     elif is_warning_day:
         cta_line = (
@@ -1941,7 +1948,7 @@ def simulate_day(
         and not is_season_finale
         and battle is None
         and featured_rejection is not None
-        and str(featured_rejection.get("status") or "") in ("rejected_era", "rejected_impossible")
+        and str(featured_rejection.get("status") or "") == "rejected_era"
         and len(script.split()) <= 92
     ):
         rej_line = str(featured_rejection.get("spoken_line") or "").strip()
@@ -1979,6 +1986,8 @@ def simulate_day(
         _all_low = f"{beat1} {beat2} {beat3} {beat4}".lower()
         if "burrow" not in _all_low:
             beat3 = f"{beat3} {_burrow_exact_line}".strip()
+    if season == 1 and day == 6 and "15 bonus gold" not in beat4.lower():
+        beat4 = cta_line
     script = f"{beat1} {beat2} {beat3} {beat4}"
     narrator_meta = _tk_res["narrator"]
 
