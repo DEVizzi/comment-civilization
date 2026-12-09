@@ -1,12 +1,12 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 6,
+  "day": 7,
   "era_index": 0,
-  "year": -6300,
+  "year": -6200,
   "era": "Cave Era",
-  "total_population": 18,
-  "next_citizen_id": 19,
+  "total_population": 19,
+  "next_citizen_id": 20,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
@@ -16,7 +16,8 @@
     "huts",
     "wheel",
     "tools",
-    "crisis_warning"
+    "crisis_warning",
+    "bronze_evolution"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -32,7 +33,7 @@
       "id": 1,
       "display_name": "toinentilio8r",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -57,7 +58,7 @@
       "id": 2,
       "display_name": "aniruddhamanda",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -82,7 +83,7 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -95,7 +96,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -107,7 +108,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -132,7 +133,7 @@
       "id": 5,
       "display_name": "rinturehan",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -157,7 +158,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 3,
       "total_comments": 3,
       "gold": 35,
@@ -170,7 +171,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -182,7 +183,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -207,7 +208,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -232,7 +233,7 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -257,7 +258,7 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 3,
       "total_comments": 3,
       "gold": 35,
@@ -270,7 +271,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -282,7 +283,7 @@
       "id": 11,
       "display_name": "supercalifragi",
       "platform": "yt",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -307,7 +308,7 @@
       "id": 12,
       "display_name": "TrapBlockHQ",
       "platform": "yt",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -332,7 +333,7 @@
       "id": 13,
       "display_name": "Tommyturli",
       "platform": "yt",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -357,7 +358,7 @@
       "id": 15,
       "display_name": "mahidharallino",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -382,10 +383,10 @@
       "id": 14,
       "display_name": "@pro8450-mc",
       "platform": "yt",
-      "dynasty_gen": 3,
-      "streak": 3,
-      "total_comments": 3,
-      "gold": 35,
+      "dynasty_gen": 4,
+      "streak": 4,
+      "total_comments": 4,
+      "gold": 45,
       "job": "Builder",
       "x": 1095,
       "y": 1530,
@@ -394,11 +395,11 @@
       "house_type": "stone_burrow",
       "material": "stone",
       "burrow_revealed": true,
-      "last_seen_day": 6,
+      "last_seen_day": 7,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -410,7 +411,7 @@
       "id": 16,
       "display_name": "poeminpixels",
       "platform": "yt",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -423,7 +424,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -435,7 +436,7 @@
       "id": 17,
       "display_name": "kikosreel",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -448,7 +449,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -460,7 +461,7 @@
       "id": 18,
       "display_name": "niimamamadi",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -473,13 +474,38 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
         "S1 OG"
       ],
       "gender": "female"
+    },
+    "ig:commentciv": {
+      "id": 19,
+      "display_name": "commentciv",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Guard",
+      "x": 770,
+      "y": 775,
+      "building_level": 1,
+      "building_name": "commentciv's Hut",
+      "last_seen_day": 7,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 1,
+      "is_og": true,
+      "seasons_survived": 1,
+      "legacy_badges": [
+        "S1 OG"
+      ],
+      "gender": "neutral"
     }
   },
   "monuments": [
@@ -495,8 +521,8 @@
     {
       "slot": "top_2",
       "kind": "hospital",
-      "name": "Shaman Tent of thebakingbrain",
-      "honoree": "thebakingbrain",
+      "name": "Shaman Tent of @pro8450-mc",
+      "honoree": "@pro8450-mc",
       "x": 1435,
       "y": 1210,
       "era_built": "Cave Era"
@@ -504,8 +530,8 @@
     {
       "slot": "top_3",
       "kind": "fountain",
-      "name": "Watering Hole of new246global",
-      "honoree": "new246global",
+      "name": "Watering Hole of thebakingbrain",
+      "honoree": "thebakingbrain",
       "x": 965,
       "y": 1210,
       "era_built": "Cave Era"
@@ -517,6 +543,15 @@
       "honoree": "13 Citizens",
       "x": 1200,
       "y": 1410,
+      "era_built": "Cave Era"
+    },
+    {
+      "slot": "original_cave",
+      "kind": "original_cave",
+      "name": "THE ORIGINAL CAVE",
+      "honoree": "Season 1 Day 1",
+      "x": 1200,
+      "y": 1075,
       "era_built": "Cave Era"
     }
   ],
@@ -585,9 +620,34 @@
       "achievement": "knapped Sharp Stone Tools",
       "x": 844,
       "y": 1412
+    },
+    {
+      "day": 7,
+      "era": "Cave Era",
+      "citizen_key": "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "citizen_id": 3,
+      "display_name": "ijju246",
+      "dynasty_gen": 6,
+      "achievement": "led the Tribe Through the Ice",
+      "x": 1474,
+      "y": 1465
     }
   ],
-  "disasters": [],
+  "disasters": [
+    {
+      "day": 7,
+      "era": "Cave Era",
+      "name": "Great Ice Age",
+      "heroes_count": 8,
+      "hero_sample": [
+        "ijju246",
+        "thebakingbrain",
+        "new246global"
+      ],
+      "ruined_count": 0,
+      "ruined_sample": []
+    }
+  ],
   "seen_video_users": {
     "yt:DqB_HHtOzdA": [
       "yt:UCUzUeSq5MOBpKerhT0bAcKA",
@@ -632,6 +692,12 @@
       "ig:thebakingbrain",
       "ig:kikosreel",
       "ig:niimamamadi"
+    ],
+    "yt:NefGFbBIhZE": [
+      "yt:UC_o80tfPEmuRQAiBd_iipyg"
+    ],
+    "ig:18664137049025001": [
+      "ig:commentciv"
     ]
   },
   "published_videos": [
@@ -670,28 +736,16 @@
       "youtube_id": "NefGFbBIhZE",
       "instagram_id": "18664137049025001",
       "date": "2026-12-08"
+    },
+    {
+      "day": 7,
+      "youtube_id": "U8_RzAR21n4",
+      "instagram_id": "17999590970843953",
+      "date": "2026-12-09"
     }
   ],
   "season_length": 70,
   "custom_resources": [
-    {
-      "id": "s1_d2_campfire_ring_1",
-      "type": "campfire_ring",
-      "display_name": "Campfire Ring",
-      "spoken": "a campfire ring",
-      "category": "camp",
-      "zone": "plaza",
-      "requested_by": "ijju246",
-      "supporters_count": 1,
-      "total_likes": 0,
-      "day_built": 2,
-      "era_index": 0,
-      "era_built": "Cave Era",
-      "is_relic": false,
-      "show_label": true,
-      "x": 1426,
-      "y": 1339
-    },
     {
       "id": "s1_d6_campfire_ring_2",
       "type": "campfire_ring",
@@ -705,10 +759,11 @@
       "day_built": 6,
       "era_index": 0,
       "era_built": "Cave Era",
-      "is_relic": false,
-      "show_label": true,
+      "is_relic": true,
+      "show_label": false,
       "x": 1061,
-      "y": 942
+      "y": 942,
+      "survived_day": 7
     }
   ],
   "agent_memory": {
@@ -759,6 +814,13 @@
         "built": [
           "pro8450mc's Campfire Ring"
         ]
+      },
+      {
+        "day": 7,
+        "era": "Cave Era",
+        "year": "6,200 BC",
+        "pop": 19,
+        "crisis": "Great Ice Age"
       }
     ],
     "repeat_denials": {
@@ -781,7 +843,9 @@
         "last_day": 4
       }
     },
-    "memorable_moments": [],
+    "memorable_moments": [
+      "Day 7 (6,200 BC): survived Great Ice Age"
+    ],
     "last_engine": "gemini_timekeeper"
   }
 }
