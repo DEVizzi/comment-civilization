@@ -280,6 +280,7 @@ jobs:
           name: comment-civ-short
           path: |
             output/short.mp4
+            output/thumbnail.jpg
             output/season_recap.mp4
             tmp/episode_plan.json
             tmp/request_decisions.json

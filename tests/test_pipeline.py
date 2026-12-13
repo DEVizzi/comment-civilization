@@ -2010,6 +2010,168 @@ class TestCommentCivilization(unittest.TestCase):
         )
         self.assertIsNotNone(res_good)
 
+    def test_anti_repetitive_camera_choreography_tour_lighting_and_thumbnails(self):
+        import types
+        import numpy as np
+        from PIL import Image
+        import render_video as rv
+
+        # 1. Consecutive days in the SAME era must vary camera_style, choreography, lighting, titles & Frame 0 framing!
+        state = _fresh_day0_state()
+        ev1 = fetch_comments.process_comments(state, fetch_comments.build_mock_comments(state))
+        sim_engine.simulate_day(state, ev1)
+        # Advance to Medieval Age (Days 22-27) to test same-era multi-day diversity.
+        for d_pre in range(2, 22):
+            sim_engine.simulate_day(state, {"commenters_today": ["yt:UC_rahul_01"]})
+
+        plans = []
+        for offset in range(6):
+            day_mock = [
+                {
+                    "platform": "yt",
+                    "user_id": f"UC_new_{offset}_{k}",
+                    "display_name": f"Viewer{offset}X{k}",
+                    "video_key": f"yt:v_med_{offset}",
+                    "text": f"Hello from day {22 + offset}! #CASTLE",
+                }
+                for k in range(3)
+            ]
+            ev_d = fetch_comments.process_comments(state, day_mock)
+            plans.append(sim_engine.simulate_day(state, ev_d))
+
+        self.assertGreaterEqual(len({p["camera_style"] for p in plans}), 5)
+        self.assertGreaterEqual(len({p["choreography_style"] for p in plans}), 5)
+        self.assertGreaterEqual(len({p["lighting_mood"] for p in plans}), 5)
+        self.assertGreaterEqual(len({p["thumb_offset_ms"] for p in plans}), 4)
+        hook_frames = [(p["waypoints"][0]["target_x"], p["waypoints"][0]["target_y"], p["waypoints"][0]["zoom"]) for p in plans]
+        self.assertGreaterEqual(len(set(hook_frames)), 5, f"Opening frames repeated across same-era days: {hook_frames}")
+        for i in range(len(plans) - 1):
+            self.assertNotEqual(plans[i]["camera_style"], plans[i + 1]["camera_style"])
+            self.assertNotEqual(plans[i]["choreography_style"], plans[i + 1]["choreography_style"])
+            self.assertNotEqual(plans[i]["lighting_mood"], plans[i + 1]["lighting_mood"])
+            self.assertNotEqual(hook_frames[i], hook_frames[i + 1])
+        # Recent commenters from yesterday must be prioritized in newcomer_tour_ids!
+        for p in plans:
+            self.assertGreaterEqual(len(p["newcomer_tour_ids"]), 3)
+            for nid in p["new_citizen_ids"]:
+                self.assertIn(nid, p["recent_commenter_ids"])
+
+        # 2. Curved Bezier camera pan deviates smoothly from a straight line & breathes zoom mid-pan.
+        curved_wps = [
+            {"t_start": 0.0, "t_end": 4.0, "target_x": 900.0, "target_y": 950.0, "zoom": 1.40, "curve_arc": 0.0, "drift_x": 20.0, "drift_y": -10.0, "zoom_delta": 0.05},
+            {"t_start": 4.0, "t_end": 8.0, "target_x": 1500.0, "target_y": 1400.0, "zoom": 1.80, "curve_arc": 0.20, "drift_x": -16.0, "drift_y": 10.0, "zoom_delta": 0.06},
+        ]
+        cx_mid, cy_mid, _, _ = rv._sample_camera(4.32, curved_wps)
+        # Straight-line midpoint between (910, 945) and (1508, 1395) is ~(1209, 1170); perpendicular arc shifts it noticeably!
+        self.assertGreater(math.hypot(cx_mid - 1209.0, cy_mid - 1170.0), 40.0)
+
+        # 3. Multi-newcomer zoom tour visits >= 5 distinct people and prioritizes yesterday's newcomers!
+        walkers_sample = [
+            {"id": i, "name": f"User{i}", "hx": 950.0 + i * 40.0, "hy": 1100.0 + (i % 3) * 60.0}
+            for i in range(1, 9)
+        ]
+        tour_wins = rv._build_newcomer_tour_windows(
+            [],
+            walkers_sample,
+            tour_ids=[8, 7, 6],
+            new_ids={8, 7, 6},
+            up_ids={5},
+            total_dur=25.0,
+            day=24,
+            season=1,
+            camera_style="newcomer_closeup_pullout",
+            target_total_zooms=5,
+        )
+        self.assertGreaterEqual(len(tour_wins), 5)
+        self.assertEqual(len({w["cid"] for w in tour_wins}), len(tour_wins))
+        for nid in (8, 7, 6):
+            self.assertIn(nid, {w["cid"] for w in tour_wins})
+        # Cold-open hero shot starts at t=0.0 on the lead newcomer!
+        self.assertEqual(tour_wins[0]["t0"], 0.0)
+        self.assertEqual(tour_wins[0]["cid"], 8)
+        live_xy = {w["id"]: (w["hx"], w["hy"]) for w in walkers_sample}
+        ocx, ocy, oz, ocid = rv._eval_callout_camera_override(0.2, tour_wins, live_xy, 1200.0, 1200.0, 1.0)
+        self.assertEqual(ocid, 8)
+        self.assertGreater(oz, 2.0)
+        self.assertAlmostEqual(ocx, live_xy[8][0], places=1)
+
+        # 4. Daily citizen choreography varies starting positions & routes across consecutive days and stays dry/clear!
+        cits_list = list(state["citizens"].values())[:10]
+        obs = rv._build_solid_obstacles(cits_list, [], [], has_huts=True, has_fire=True)
+        mask_d24 = rv._get_archipelago_land_mask(day=24)
+        day_starts = []
+        for sty_idx, sty in enumerate(rv.CHOREOGRAPHY_STYLES):
+            d_cur = 22 + sty_idx
+            route, ph, cyc, jit, _ = rv._build_daily_walker_route(
+                idx_c=0,
+                citizen=cits_list[0],
+                walker_source=cits_list,
+                season=1,
+                day=d_cur,
+                choreography_style=sty,
+                has_huts=True,
+                has_fire=True,
+                season_name="Earth",
+                solid_obstacles=obs,
+                districts=state.get("districts") or [],
+                monuments=state.get("monuments") or [],
+                custom_resources=[],
+                active_land_mask=mask_d24,
+                spawn_focus_id=-1,
+                rank=0,
+                new_ids=set(),
+                up_ids=set(),
+                all_focus_ids=set(),
+            )
+            self.assertGreaterEqual(len(route), 2)
+            self.assertTrue(rv._path_stays_on_land(mask_d24, route))
+            u0, _, _ = rv._eval_walker_cycle(0.0, 0.06 * jit, ph, cyc)
+            sx0, sy0, _ = rv._sample_polyline_path(route, u0)
+            day_starts.append((round(sx0, 1), round(sy0, 1), round(ph, 2)))
+        self.assertGreaterEqual(len(set(day_starts)), 5, f"Citizen started identically across days: {day_starts}")
+
+        # 5. Daily music bed varies across consecutive days within the same era.
+        with tempfile.TemporaryDirectory() as td:
+            w1 = rv.generate_era_music_bed("Medieval Age", Path(td) / "m1.wav", duration_s=4.0, day=22, season=1)
+            w2 = rv.generate_era_music_bed("Medieval Age", Path(td) / "m2.wav", duration_s=4.0, day=23, season=1)
+            self.assertNotEqual(w1.read_bytes(), w2.read_bytes())
+
+        # 6. Daily lighting moods create genuinely distinct atmospheric grades on the same island!
+        base_img = Image.new("RGB", (240, 240), (110, 140, 88))
+        g_sunrise = np.asarray(rv._apply_cinematic_grade(base_img, "Medieval Age", "Earth", day=22, lighting_mood="golden_sunrise"), dtype=np.float32)
+        g_twilight = np.asarray(rv._apply_cinematic_grade(base_img, "Medieval Age", "Earth", day=23, lighting_mood="twilight_lanterns"), dtype=np.float32)
+        self.assertGreater(float(np.abs(g_sunrise - g_twilight).mean()), 8.0)
+
+        # 7. Instagram Reels staging passes `thumb_offset` when provided!
+        seen_posts: list[dict] = []
+        class _FakeResp:
+            ok = True
+            status_code = 200
+            def __init__(self, payload):
+                self._p = payload
+            def json(self):
+                return self._p
+        def _fake_post(url, headers=None, data=None, timeout=30):
+            seen_posts.append(dict(data or {}))
+            return _FakeResp({"id": "CONT_THUMB"})
+        def _fake_get(url, headers=None, params=None, timeout=25):
+            return _FakeResp({"status_code": "FINISHED"})
+        with tempfile.TemporaryDirectory() as td:
+            dv = Path(td) / "short.mp4"
+            dv.write_bytes(b"0" * 1024)
+            with patch.dict(
+                os.environ,
+                {
+                    "IG_ACCESS_TOKEN": "EAATestToken1234567890",
+                    "IG_USER_ID": "178414000001",
+                    "IG_VIDEO_URL": "https://github.com/DEVizzi/comment-civilization/releases/download/t/short.mp4",
+                },
+                clear=False,
+            ), patch.object(publish, "requests", types.SimpleNamespace(post=_fake_post, get=_fake_get)):
+                cid_t, err_t = publish.stage_instagram_reel(dv, "cap", thumb_offset_ms=4800)
+        self.assertEqual((cid_t, err_t), ("CONT_THUMB", ""))
+        self.assertEqual(seen_posts[0].get("thumb_offset"), "4800")
+
 
 if __name__ == "__main__":
     unittest.main()

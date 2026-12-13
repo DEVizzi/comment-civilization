@@ -37,6 +37,83 @@ SEASON_LENGTH_DAYS = 70
 MOON_SEASON_LENGTH_DAYS = 35
 DEFAULT_PLANET_SEASON_DAYS = 49
 
+# Daily rotating cinematography, choreography, lighting, and narrative-angle presets so consecutive
+# Shorts/Reels NEVER look, open, or move identically (anti-repetitive-content & thumbnail variety).
+EPISODE_CAMERA_STYLES: tuple[str, ...] = (
+    "newcomer_closeup_pullout",
+    "harbor_coast_swoop",
+    "quadrant_flyover",
+    "landmark_crane_push",
+    "rival_duo_glide",
+    "high_island_plunge",
+)
+EPISODE_CHOREOGRAPHY_STYLES: tuple[str, ...] = (
+    "plaza_festival",
+    "neighbor_visits",
+    "harbor_promenade",
+    "work_commute",
+    "buddy_caravans",
+    "island_explorers",
+)
+EPISODE_LIGHTING_MOODS: tuple[str, ...] = (
+    "golden_sunrise",
+    "crisp_morning",
+    "sunlit_afternoon",
+    "amber_sunset",
+    "twilight_lanterns",
+    "emerald_breeze",
+)
+EPISODE_STORY_ANGLES: tuple[str, ...] = (
+    "newcomer_spotlight",
+    "crown_rivalry",
+    "neighborhood_tour",
+    "builder_showcase",
+    "milestone_countdown",
+    "era_transformation",
+)
+
+
+def choose_episode_camera_style(
+    season: int,
+    day: int,
+    *,
+    is_empty_launch: bool = False,
+    is_season_finale: bool = False,
+    has_battle: bool = False,
+    has_huts: bool = True,
+) -> str:
+    """Picks a distinct daily opening camera framing so thumbnails & first 3s never repeat."""
+    if is_empty_launch:
+        return "high_island_plunge"
+    if is_season_finale:
+        return "landmark_crane_push"
+    if has_battle:
+        return "rival_duo_glide"
+    if not has_huts:
+        cave_styles = ("newcomer_closeup_pullout", "landmark_crane_push", "rival_duo_glide", "high_island_plunge")
+        return cave_styles[(int(season) * 5 + int(day)) % len(cave_styles)]
+    return EPISODE_CAMERA_STYLES[(int(season) * 7 + int(day) - 1) % len(EPISODE_CAMERA_STYLES)]
+
+
+def choose_episode_choreography(season: int, day: int) -> str:
+    """Picks a distinct daily crowd movement theme so citizens behave differently every episode."""
+    return EPISODE_CHOREOGRAPHY_STYLES[(int(season) * 11 + int(day) * 5 + 2) % len(EPISODE_CHOREOGRAPHY_STYLES)]
+
+
+def choose_episode_lighting_mood(season: int, day: int) -> str:
+    """Picks a distinct daily time-of-day lighting mood (Day 8 stays warm golden sunrise/afternoon)."""
+    # Offset ensures consecutive days differ and Day 8 (Bronze dawn) stays warm sunlit.
+    idx = (int(season) * 3 + int(day) * 5) % len(EPISODE_LIGHTING_MOODS)
+    mood = EPISODE_LIGHTING_MOODS[idx]
+    if int(day) == 8 and mood == "twilight_lanterns":
+        return "golden_sunrise"
+    return mood
+
+
+def choose_episode_story_angle(season: int, day: int) -> str:
+    """Picks a distinct daily storytelling angle for Milo's hook & title framing."""
+    return EPISODE_STORY_ANGLES[(int(season) * 13 + int(day) * 3) % len(EPISODE_STORY_ANGLES)]
+
 # Protected coordinate for the original Day 1 Cave / biome starter structure (never deleted during the season).
 CAVE_X = PLAZA_X
 CAVE_Y = PLAZA_Y - 125
@@ -1468,10 +1545,48 @@ def simulate_day(
     next_id = int(state.get("next_citizen_id", 1))
     milestone = _next_milestone(pop, era, day=day)
     new_list = list(events.get("new_citizens") or [])
+    returning_list = list(events.get("returning_citizens") or [])
     referrals_list = list(events.get("referrals") or [])
-    spot_names_raw = [str(n["display_name"]) for n in new_list[:3]]
+
+    # Ordered roster of yesterday's real commenters (newest first, then upgraded/returning, then commenters_today)
+    # so both narration and the multi-citizen close-up camera tour prioritize fresh voices!
+    recent_commenter_ids: list[int] = []
+    for _n_item in new_list:
+        _nid = int(_n_item.get("id", -1))
+        if _nid > 0 and _nid not in recent_commenter_ids:
+            recent_commenter_ids.append(_nid)
+    for _u_item in upgrades_list:
+        _uid = int(_u_item.get("id", -1))
+        if _uid > 0 and _uid not in recent_commenter_ids:
+            recent_commenter_ids.append(_uid)
+    for _r_item in returning_list:
+        _rid = int(_r_item.get("id", -1)) if isinstance(_r_item, dict) else -1
+        if _rid > 0 and _rid not in recent_commenter_ids:
+            recent_commenter_ids.append(_rid)
+    for _ck in commenters_today:
+        _co = citizens.get(_ck)
+        if isinstance(_co, dict) and _co.get("id") is not None:
+            _cid_t = int(_co["id"])
+            if _cid_t > 0 and _cid_t not in recent_commenter_ids:
+                recent_commenter_ids.append(_cid_t)
+
+    # Rotate which newcomers/recent commenters get spoken callouts so every day feels fresh and personal.
+    spot_names_raw: list[str] = []
+    for _n_item in new_list[:4]:
+        _dn = str(_n_item.get("display_name") or "").strip()
+        if _dn and _dn not in spot_names_raw:
+            spot_names_raw.append(_dn)
+    if len(spot_names_raw) < 3:
+        for _r_item in returning_list:
+            _dn = str(_r_item.get("display_name") or "").strip() if isinstance(_r_item, dict) else ""
+            if _dn and _dn not in spot_names_raw:
+                spot_names_raw.append(_dn)
+            if len(spot_names_raw) >= 3:
+                break
     if not spot_names_raw and ranked:
-        spot_names_raw = [str(c["display_name"]) for _, c in ranked[:3]]
+        rot_r = (day * 2) % max(1, len(ranked))
+        rotated_ranked = ranked[rot_r:] + ranked[:rot_r]
+        spot_names_raw = [str(c["display_name"]) for _, c in rotated_ranked[:3]]
     spot_names = [_fc_sim.spoken_citizen_name(n) for n in spot_names_raw]
     names_str = _join_names(spot_names) or "our first founders"
     top3_names_str = _join_names([_fc_sim.spoken_citizen_name(t["display_name"]) for t in top3_summary]) or names_str
@@ -1601,15 +1716,25 @@ def simulate_day(
             f"Only {ms_rem} citizens left until our {ms_lbl_spoken} rises! "
             f"Comment now to lock in Citizen {next_id}."
         )
-    elif day % 3 == 1:
+    elif day % 6 == 1:
         cta_line = (
             f"Comment {opt_a_spoken} or {opt_b_spoken}—the winning hashtag breaks ground tomorrow! "
             f"Citizen {next_id} is wide open."
         )
+    elif day % 6 == 4:
+        cta_line = (
+            f"Spot yourself in the island? Drop your citizen number or comment a {era} build idea "
+            f"for tomorrow as Citizen {next_id}!"
+        )
+    elif day % 6 == 2:
+        cta_line = (
+            f"Tomorrow brings {next_unlock_spoken}! "
+            f"Drop a comment right now so we zoom in on you tomorrow as Citizen {next_id}."
+        )
     else:
         cta_line = (
             f"Tomorrow brings {next_unlock_spoken}! "
-            f"Drop a comment right now so you wake up inside the city as Citizen {next_id}."
+            f"Vote {opt_a_spoken} or {opt_b_spoken} and claim Citizen {next_id} before it fills."
         )
 
     # Tailored high-retention 4-beat voiceover scripts (~62-74 words -> 22.5-26.5s at +15%, +2Hz).
@@ -1838,10 +1963,21 @@ def simulate_day(
             beat1 = f"Welcome to {year_spoken}! We just entered the {era}{ref_tail}, unlocking brand new architecture for {pop} commenters!"
             hook_toast, hook_icon = f"{year_spoken.upper()}: {era.upper()}!"[:34], "star"
         elif hist_spoken_ref:
-            beat1 = f"It is {year_spoken}, {hist_spoken_ref}—and {pop} commenters expand our {era} city under {leader_name}!"
+            _hist_hooks = (
+                f"It is {year_spoken}, {hist_spoken_ref}—and {pop} commenters expand our {era} island under {leader_name}!",
+                f"Welcome to {year_spoken}! Inspired by {hist_spoken_ref}, {pop} commenters are reshaping our {era} city!",
+                f"{year_spoken} has arrived! As {hist_spoken_ref} unfolds, look who just moved onto our {era} island!",
+                f"Zoom into {year_spoken}: {pop} commenters just brought {hist_spoken_ref} to life in our {era}!",
+            )
+            beat1 = _hist_hooks[(day + season) % len(_hist_hooks)]
             hook_toast, hook_icon = f"{year_spoken.upper()} • {era.upper()}"[:34], "crown"
         else:
-            beat1 = f"{pop} commenters rule the {era} in {year_spoken}, and {leader_name} holds the crown!"
+            _gen_hooks = (
+                f"{pop} commenters rule the {era} in {year_spoken}, and {leader_name} holds the crown!",
+                f"Look how much our {era} island changed overnight in {year_spoken} with {pop} commenters!",
+                f"Can anyone dethrone {leader_name}? {pop} commenters battle for the top in {year_spoken}!",
+            )
+            beat1 = _gen_hooks[(day + season) % len(_gen_hooks)]
             hook_toast, hook_icon = f"{leader_name.upper()} LEADS THE {era.upper()}!", "crown"
         up_top = sorted(upgrades_list, key=lambda u: int(u.get("to_level", 1)), reverse=True)[0] if upgrades_list else None
         if revived_list:
@@ -1959,6 +2095,18 @@ def simulate_day(
     # Bounded Timekeeper agent ("Milo"): optional Gemini narration polish + persistent memory + expression mood cues.
     import timekeeper_agent as _tk
 
+    camera_style = choose_episode_camera_style(
+        season,
+        day,
+        is_empty_launch=is_empty_launch,
+        is_season_finale=is_season_finale,
+        has_battle=(battle is not None),
+        has_huts=has_huts,
+    )
+    choreography_style = choose_episode_choreography(season, day)
+    lighting_mood = choose_episode_lighting_mood(season, day)
+    story_angle = choose_episode_story_angle(season, day)
+
     _tk_res = _tk.craft_narration_and_moods(
         state=state,
         day=day,
@@ -1977,6 +2125,8 @@ def simulate_day(
         battle=battle,
         has_warning=bool(is_ice_age_warning or is_flood_warning or is_plague_crisis or is_solar_flare_day),
         enable_gemini=enable_timekeeper_gemini,
+        episode_angle=story_angle,
+        newcomer_count=len(new_list),
     )
     beat1 = _tk_res["beats"]["hook"]
     beat2 = _tk_res["beats"]["citizens"]
@@ -2117,13 +2267,16 @@ def simulate_day(
             if cave_gw_cid in citizens_by_id
             else None,
         )
+        arc_s = 1.0 if (day + season) % 2 == 0 else -1.0
+        cave_hook_zoom = 1.48 if camera_style == "newcomer_closeup_pullout" else (1.36 if camera_style == "rival_duo_glide" else 1.04)
+        cave_hook_x = CAVE_X + (-68 if camera_style == "newcomer_closeup_pullout" else (64 if camera_style == "rival_duo_glide" else int(arc_s * 40)))
         waypoints = [
-            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": CAVE_X, "target_y": CAVE_Y + 80, "zoom": 0.94, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id}, hook_spot),
-            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.66, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id}, spawn_spot),
-            _with_spotlight({"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.70, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": cave_up_cid}, cave_up_spot),
-            _with_spotlight({"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.56, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": cave_gw_cid}, cave_gw_spot),
-            {"t_start": 17.4, "t_end": 21.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 15, "zoom": 1.24, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1},
-            {"t_start": 21.2, "t_end": 26.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 25, "zoom": 0.86, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1},
+            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": cave_hook_x, "target_y": CAVE_Y + 88, "zoom": cave_hook_zoom, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id, "camera_style": camera_style, "curve_arc": 0.0, "drift_x": round(arc_s * 18.0, 1), "drift_y": -10.0, "zoom_delta": -0.08 if cave_hook_zoom > 1.3 else 0.08}, hook_spot),
+            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": CAVE_X - 70, "target_y": CAVE_Y + 110, "zoom": 1.82, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id, "camera_style": camera_style, "curve_arc": round(arc_s * 0.16, 3), "drift_x": round(-arc_s * 10.0, 1), "drift_y": 6.0, "zoom_delta": 0.06}, spawn_spot),
+            _with_spotlight({"t_start": 8.6, "t_end": 13.0, "target_x": CAVE_X + 75, "target_y": CAVE_Y + 95, "zoom": 1.84, "callout": up_toast, "icon": "flame" if day == 2 else "spark", "beat": "upgrade", "focus_id": cave_up_cid, "camera_style": camera_style, "curve_arc": round(-arc_s * 0.16, 3), "drift_x": round(arc_s * 12.0, 1), "drift_y": -6.0, "zoom_delta": 0.05}, cave_up_spot),
+            _with_spotlight({"t_start": 13.0, "t_end": 17.4, "target_x": CAVE_X, "target_y": CAVE_Y + 25, "zoom": 1.62, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": cave_gw_cid, "camera_style": camera_style, "curve_arc": round(arc_s * 0.14, 3), "drift_x": round(-arc_s * 14.0, 1), "drift_y": 8.0, "zoom_delta": 0.05}, cave_gw_spot),
+            {"t_start": 17.4, "t_end": 21.2, "target_x": PLAZA_X, "target_y": PLAZA_Y + 15, "zoom": 1.32, "callout": vote_toast, "icon": "vote", "beat": "monument", "focus_id": -1, "camera_style": camera_style, "curve_arc": round(-arc_s * 0.14, 3), "drift_x": round(arc_s * 14.0, 1), "drift_y": -8.0, "zoom_delta": 0.04},
+            {"t_start": 21.2, "t_end": 26.2, "target_x": PLAZA_X + int(arc_s * 36), "target_y": PLAZA_Y + 25, "zoom": 0.90, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1, "camera_style": camera_style, "curve_arc": round(arc_s * 0.12, 3), "drift_x": round(-arc_s * 16.0, 1), "drift_y": 8.0, "zoom_delta": -0.04},
         ]
     else:
         spawn_xy = (int(spawn_pick["x"]), int(spawn_pick["y"])) if spawn_pick else (PLAZA_X + 260, PLAZA_Y - 190)
@@ -2163,22 +2316,92 @@ def simulate_day(
         )
         rocket_xy = (PLAZA_X + 265, PLAZA_Y - 95)  # 266px clearance from Original Cave (1200, 1075).
         battle_xy = (PLAZA_X, PLAZA_Y + 260)       # Exact midpoint of _draw_faction_battle_scene armies.
-        hook_xy = rocket_xy if is_season_finale else (battle_xy if battle is not None else (PLAZA_X, PLAZA_Y - 10))
-        hook_zoom = 1.24 if is_season_finale else (1.16 if battle is not None else 0.92)
-        cta_xy = rocket_xy if is_season_finale else (PLAZA_X, PLAZA_Y + 25)
-        cta_zoom = 0.94 if is_season_finale else 0.86
+
+        # Pick a visually distinct opening shot (Frame 0 / thumbnail!) based on today's rotating camera_style
+        # so consecutive Reels NEVER share the exact same wide dead-center island thumbnail!
+        rival_cid = int(top3_summary[1]["id"]) if len(top3_summary) >= 2 else (up_id if up_id > 0 else leader_id)
+        rival_c = citizens_by_id.get(rival_cid)
+        leader_c = citizens_by_id.get(leader_id)
+        star_new_c = citizens_by_id.get(spawn_id) if spawn_id in citizens_by_id else (citizens_by_id.get(up_id) if up_id in citizens_by_id else leader_c)
+        quadrant_anchors = (
+            (PLAZA_X - 245, PLAZA_Y - 190),
+            (PLAZA_X + 245, PLAZA_Y - 175),
+            (PLAZA_X - 230, PLAZA_Y + 195),
+            (PLAZA_X + 235, PLAZA_Y + 185),
+        )
+        q_xy = quadrant_anchors[(day + season * 3) % len(quadrant_anchors)]
+        if is_season_finale:
+            hook_xy = rocket_xy
+            hook_zoom = 1.24
+        elif battle is not None:
+            hook_xy = battle_xy
+            hook_zoom = 1.16
+        elif camera_style == "newcomer_closeup_pullout" and star_new_c is not None:
+            hook_xy = (int(star_new_c["x"]), int(star_new_c["y"]))
+            hook_zoom = 2.08
+        elif camera_style == "harbor_coast_swoop":
+            hook_xy = (PLAZA_X - 110 + ((day * 73) % 220), 1665)
+            hook_zoom = 1.48
+        elif camera_style == "quadrant_flyover":
+            hook_xy = q_xy
+            hook_zoom = 1.56
+        elif camera_style == "landmark_crane_push":
+            hook_xy = (mon_xy[0] + (85 if day % 2 == 0 else -85), mon_xy[1] - 45)
+            hook_zoom = 1.46
+        elif camera_style == "rival_duo_glide" and rival_c is not None:
+            hook_xy = (int(rival_c["x"]), int(rival_c["y"]))
+            hook_zoom = 1.98
+        else:
+            # Shifted panoramic plunge (never dead-center identical across days!)
+            shift_ang = (day * 2.39996 + season * 1.1) % 6.28318
+            hook_xy = (
+                int(PLAZA_X + 165 * __import__("math").cos(shift_ang)),
+                int(PLAZA_Y - 10 + 115 * __import__("math").sin(shift_ang)),
+            )
+            hook_zoom = 1.04
+
+        cta_shift_x = ((day * 89 + season * 37) % 190) - 95
+        cta_xy = rocket_xy if is_season_finale else (PLAZA_X + cta_shift_x, PLAZA_Y + 25)
+        cta_zoom = 0.94 if is_season_finale else (0.90 if day % 2 == 0 else 0.98)
+        arc_sign = 1.0 if (day + season) % 2 == 0 else -1.0
         waypoints = [
-            _with_spotlight({"t_start": 0.0, "t_end": 4.2, "target_x": hook_xy[0], "target_y": hook_xy[1], "zoom": hook_zoom, "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id, "entity_hint": ("rocket" if is_season_finale else (battle["name"] if battle else leader_name))}, hook_spot),
-            _with_spotlight({"t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.66, "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id, "entity_hint": (str(spawn_pick["display_name"]) if spawn_pick else "")}, spawn_spot),
-            _with_spotlight({"t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 1.68, "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id, "entity_hint": (str(upgrade_focus_item["display_name"]) if upgrade_focus_item else "")}, up_spot),
-            _with_spotlight({"t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1], "zoom": 1.32 if day in (7, 8) else 1.54, "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid, "entity_hint": (str(great_work["display_name"]) if great_work else "cave")}, gw_spot),
+            _with_spotlight({
+                "t_start": 0.0, "t_end": 4.2, "target_x": hook_xy[0], "target_y": hook_xy[1], "zoom": hook_zoom,
+                "callout": hook_toast, "icon": hook_icon, "beat": "hook", "focus_id": leader_id,
+                "entity_hint": ("rocket" if is_season_finale else (battle["name"] if battle else leader_name)),
+                "camera_style": camera_style, "curve_arc": 0.0,
+                "drift_x": round(arc_sign * 26.0, 1), "drift_y": round(-14.0 if day % 2 == 0 else 14.0, 1),
+                "zoom_delta": -0.14 if camera_style == "newcomer_closeup_pullout" else (0.12 if camera_style == "high_island_plunge" else 0.06),
+            }, hook_spot),
+            _with_spotlight({
+                "t_start": 4.2, "t_end": 8.6, "target_x": spawn_xy[0], "target_y": spawn_xy[1], "zoom": 1.82,
+                "callout": spawn_toast, "icon": "spark", "beat": "spawn", "focus_id": spawn_id,
+                "entity_hint": (str(spawn_pick["display_name"]) if spawn_pick else ""),
+                "camera_style": camera_style, "curve_arc": round(arc_sign * 0.19, 3),
+                "drift_x": round(-arc_sign * 14.0, 1), "drift_y": -8.0, "zoom_delta": 0.07,
+            }, spawn_spot),
+            _with_spotlight({
+                "t_start": 8.6, "t_end": 13.4, "target_x": up_xy[0], "target_y": up_xy[1], "zoom": 1.86,
+                "callout": up_toast, "icon": "up", "beat": "upgrade", "focus_id": up_id,
+                "entity_hint": (str(upgrade_focus_item["display_name"]) if upgrade_focus_item else ""),
+                "camera_style": camera_style, "curve_arc": round(-arc_sign * 0.18, 3),
+                "drift_x": round(arc_sign * 12.0, 1), "drift_y": 8.0, "zoom_delta": 0.06,
+            }, up_spot),
+            _with_spotlight({
+                "t_start": 13.4, "t_end": 17.6, "target_x": gw_xy[0], "target_y": gw_xy[1],
+                "zoom": 1.38 if day in (7, 8) else 1.66,
+                "callout": gw_toast, "icon": "flame", "beat": "great_work", "focus_id": gw_cid,
+                "entity_hint": (str(great_work["display_name"]) if great_work else "cave"),
+                "camera_style": camera_style, "curve_arc": round(arc_sign * 0.16, 3),
+                "drift_x": round(-arc_sign * 16.0, 1), "drift_y": -6.0, "zoom_delta": 0.05,
+            }, gw_spot),
             _with_spotlight(
                 {
                     "t_start": 17.6,
                     "t_end": 21.4,
                     "target_x": (battle_xy[0] if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else mon_xy[0]),
                     "target_y": (battle_xy[1] if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else mon_xy[1]),
-                    "zoom": 1.20 if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else (1.76 if burrow_reveal_citizen is not None else (1.18 if day in (8, 10, 13) else 1.48)),
+                    "zoom": 1.24 if (battle is not None and not new_custom_resources and burrow_reveal_citizen is None) else (1.84 if burrow_reveal_citizen is not None else (1.24 if day in (8, 10, 13) else 1.56)),
                     "callout": vote_toast,
                     "icon": "spark" if burrow_reveal_citizen is not None else "vote",
                     "beat": "monument",
@@ -2192,10 +2415,18 @@ def simulate_day(
                             else ("aqueduct" if day == 16 else ("colosseum" if day == 17 else (str(vote_result["district_name"]) if vote_result else "")))
                         )
                     ),
+                    "camera_style": camera_style, "curve_arc": round(-arc_sign * 0.17, 3),
+                    "drift_x": round(arc_sign * 18.0, 1), "drift_y": -10.0, "zoom_delta": 0.06,
                 },
                 burrow_spot if (burrow_reveal_citizen is not None and not new_custom_resources) else None,
             ),
-            {"t_start": 21.4, "t_end": 26.5, "target_x": cta_xy[0], "target_y": cta_xy[1], "zoom": cta_zoom, "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1, "entity_hint": ("rocket" if is_season_finale else "")},
+            {
+                "t_start": 21.4, "t_end": 26.5, "target_x": cta_xy[0], "target_y": cta_xy[1], "zoom": cta_zoom,
+                "callout": f"CITIZEN #{next_id} IS OPEN!", "icon": "down", "beat": "cta", "focus_id": -1,
+                "entity_hint": ("rocket" if is_season_finale else ""),
+                "camera_style": camera_style, "curve_arc": round(arc_sign * 0.15, 3),
+                "drift_x": round(-arc_sign * 22.0, 1), "drift_y": 10.0, "zoom_delta": -0.05,
+            },
         ]
 
     # Build explicit entity_targets table so render_video.py can snap waypoint arrival to exact edge-tts word timestamps.
@@ -2259,7 +2490,8 @@ def simulate_day(
         + ([citizens_by_id[gw_cid]] if gw_cid in citizens_by_id else [])
         + ([burrow_reveal_citizen] if burrow_reveal_citizen is not None else [])
         + [citizens_by_id[int(t["id"])] for t in top3_summary[:3] if int(t["id"]) in citizens_by_id]
-        + [citizens_by_id[int(n["id"])] for n in new_list[:8] if int(n.get("id", -1)) in citizens_by_id]
+        + [citizens_by_id[int(n["id"])] for n in new_list[:10] if int(n.get("id", -1)) in citizens_by_id]
+        + [citizens_by_id[cid_r] for cid_r in recent_commenter_ids[:12] if cid_r in citizens_by_id]
         + rej_citizens
     ):
         cid_e = int(c_ent["id"])
@@ -2329,7 +2561,18 @@ def simulate_day(
     elif epidemic_name:
         title = f"S{season} Day {day}: {epidemic_name} Hits Our {era}! #Shorts"
     else:
-        title = f"S{season} Day {day} ({format_year_label(year)}): {pop} Comments Build the {era} #Shorts"
+        _title_pfx = f"Day {day}" if season <= 1 else f"S{season} Day {day}"
+        _star_new_name = str(spawn_pick["display_name"]) if spawn_pick else leader_name
+        _chal_name = str(top3_summary[1]["display_name"]) if len(top3_summary) >= 2 else _star_new_name
+        _title_variants = (
+            f"{_title_pfx} ({format_year_label(year)}): {len(new_list) or pop} New Commenters Transform {era}! #Shorts",
+            f"{_title_pfx}: Can {_chal_name} Steal {leader_name}'s {era} Crown? #Shorts",
+            f"{_title_pfx} ({format_year_label(year)}): Zooming In on {era} Commenters! #Shorts",
+            f"{_title_pfx}: {_star_new_name} Just Arrived in {format_year_label(year)} {era}! #Shorts",
+            f"{_title_pfx} ({format_year_label(year)}): {pop} Comments Evolve the {era} Island #Shorts",
+            f"{_title_pfx}: {ms_rem} Comments Left Until {milestone.get('label', 'Next Landmark')}! #Shorts",
+        )
+        title = _title_variants[(day + season * 3) % len(_title_variants)]
     title = title[:98]
 
     num_eras_desc = max(1, season_len // 7)
@@ -2387,6 +2630,19 @@ def simulate_day(
         str(int(u["id"])): {"from": int(u.get("from_level", 1)), "to": int(u.get("to_level", 2))}
         for u in upgrades_list
     }
+    # Prioritized multi-newcomer camera tour list (yesterday's new & returning commenters first, then rotated roster)
+    newcomer_tour_ids: list[int] = list(recent_commenter_ids[:8])
+    if len(newcomer_tour_ids) < 6 and ranked:
+        rot_t = (day * 3 + season * 2) % len(ranked)
+        for _, c_rot in (ranked[rot_t:] + ranked[:rot_t]):
+            cid_rot = int(c_rot.get("id", -1))
+            if cid_rot > 0 and cid_rot not in newcomer_tour_ids and str(c_rot.get("status") or "active") == "active":
+                newcomer_tour_ids.append(cid_rot)
+            if len(newcomer_tour_ids) >= 6:
+                break
+    # Pick a varied hero thumbnail timestamp (in ms) for Instagram Reels cover selection (never always 0ms!)
+    thumb_offset_candidates = (400, 4800, 9200, 14100, 18200)
+    thumb_offset_ms = 0 if is_empty_launch else thumb_offset_candidates[(day + season * 2) % len(thumb_offset_candidates)]
 
     return {
         "season": season,
@@ -2398,6 +2654,13 @@ def simulate_day(
         "year_label": format_year_label(year),
         "era": era,
         "era_changed": era_changed,
+        "camera_style": camera_style,
+        "choreography_style": choreography_style,
+        "lighting_mood": lighting_mood,
+        "episode_angle": story_angle,
+        "thumb_offset_ms": thumb_offset_ms,
+        "recent_commenter_ids": recent_commenter_ids,
+        "newcomer_tour_ids": newcomer_tour_ids,
         "historical_event": hist_badge_label,
         "historical_note": hist_spoken_ref,
         "epidemic_name": epidemic_name,

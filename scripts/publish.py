@@ -202,7 +202,7 @@ def upload_youtube_short(
     raise RuntimeError(f"YouTube upload failed after retries: {_redact(last_err)}")
 
 
-def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
+def stage_instagram_reel(video_path: Path, caption: str, *, thumb_offset_ms: int = 0) -> tuple[str, str]:
     """Stages an unpublished Instagram REELS container via resumable upload and polls until FINISHED.
 
     Returns `(container_id, error_message)`. When `container_id` is empty, nothing was published.
@@ -229,18 +229,22 @@ def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
 
     try:
         container_id = ""
+        thumb_ms = max(0, int(thumb_offset_ms or 0))
         if direct_video_url.startswith("https://github.com/"):
             # Preferred reliable path: Meta pulls MP4 directly over HTTPS (bypasses flaky rupload.facebook.com).
             print("[IG] Initializing REELS container via direct HTTPS video_url...")
+            init_payload: dict[str, str] = {
+                "media_type": "REELS",
+                "video_url": direct_video_url,
+                "share_to_feed": "true",
+                "caption": caption[:2100],
+            }
+            if thumb_ms > 0:
+                init_payload["thumb_offset"] = str(thumb_ms)
             init_resp = requests.post(
                 f"{IG_GRAPH_BASE}/{ig_user_id}/media",
                 headers=auth_header,
-                data={
-                    "media_type": "REELS",
-                    "video_url": direct_video_url,
-                    "share_to_feed": "true",
-                    "caption": caption[:2100],
-                },
+                data=init_payload,
                 timeout=30,
             )
             init_data = init_resp.json()
@@ -252,15 +256,18 @@ def stage_instagram_reel(video_path: Path, caption: str) -> tuple[str, str]:
             print(f"[IG] Container {container_id} initialized via video_url; polling processing status...")
         else:
             # Fallback: resumable binary upload via rupload.facebook.com (when no IG_VIDEO_URL is staged).
+            resumable_payload: dict[str, str] = {
+                "media_type": "REELS",
+                "upload_type": "resumable",
+                "share_to_feed": "true",
+                "caption": caption[:2100],
+            }
+            if thumb_ms > 0:
+                resumable_payload["thumb_offset"] = str(thumb_ms)
             init_resp = requests.post(
                 f"{IG_GRAPH_BASE}/{ig_user_id}/media",
                 headers=auth_header,
-                data={
-                    "media_type": "REELS",
-                    "upload_type": "resumable",
-                    "share_to_feed": "true",
-                    "caption": caption[:2100],
-                },
+                data=resumable_payload,
                 timeout=30,
             )
             init_data = init_resp.json()
@@ -404,9 +411,9 @@ def publish_instagram_container(container_id: str, *, settle_seconds: float = 8.
     return "", last_msg
 
 
-def upload_instagram_reel(video_path: Path, caption: str) -> str:
+def upload_instagram_reel(video_path: Path, caption: str, *, thumb_offset_ms: int = 0) -> str:
     """Stages and publishes an MP4 Reel via Instagram Graph API; returns media ID or '' on skip/error."""
-    container_id, _ = stage_instagram_reel(video_path=video_path, caption=caption)
+    container_id, _ = stage_instagram_reel(video_path=video_path, caption=caption, thumb_offset_ms=thumb_offset_ms)
     if not container_id:
         return ""
     media_id, _ = publish_instagram_container(container_id)
@@ -489,6 +496,7 @@ def publish_both_atomic(
     tags: list[str],
     ig_caption: str,
     category_id: str = "20",
+    thumb_offset_ms: int = 0,
 ) -> tuple[str, str]:
     """Two-phase atomic publish: NEVER makes either platform public unless BOTH YouTube and Instagram succeed.
 
@@ -509,7 +517,12 @@ def publish_both_atomic(
 
     # Phase 1: Stage & verify Instagram Reels container BEFORE touching YouTube!
     print("[ATOMIC 1/4] Staging & processing Instagram Reels container (unpublished)...")
-    container_id, ig_err = stage_instagram_reel(video_path=video_path, caption=ig_caption)
+    if int(thumb_offset_ms or 0) > 0:
+        container_id, ig_err = stage_instagram_reel(
+            video_path=video_path, caption=ig_caption, thumb_offset_ms=int(thumb_offset_ms),
+        )
+    else:
+        container_id, ig_err = stage_instagram_reel(video_path=video_path, caption=ig_caption)
     if not container_id:
         raise RuntimeError(f"Instagram staging failed ({ig_err}); aborted BEFORE uploading to YouTube.")
 
@@ -601,6 +614,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     ig_caption = str(plan.get("instagram_caption") or plan.get("title") or f"Day {day_num} — Comment Civilization! Comment to join tomorrow's episode. #commentcivilization #reels")
+    thumb_offset_ms = max(0, int(plan.get("thumb_offset_ms") or 0))
     published = state.setdefault("published_videos", [])
 
     if args.instagram_only:
@@ -612,7 +626,7 @@ def main(argv: list[str] | None = None) -> int:
             instagram_id, _ = publish_instagram_container(existing_container, settle_seconds=0.0)
         else:
             print(f"[BACKFILL] Uploading Day {day_num} to Instagram ONLY (preserving existing YouTube ID)...")
-            instagram_id = upload_instagram_reel(video_path=video_path, caption=ig_caption)
+            instagram_id = upload_instagram_reel(video_path=video_path, caption=ig_caption, thumb_offset_ms=thumb_offset_ms)
         if not instagram_id:
             msg = f"⚠️ Comment Civilization Day {day_num} Instagram backfill FAILED. Check GitHub Actions logs."
             send_telegram_text(msg)
@@ -647,6 +661,7 @@ def main(argv: list[str] | None = None) -> int:
             tags=list(plan.get("tags") or []),
             ig_caption=ig_caption,
             category_id="20",
+            thumb_offset_ms=thumb_offset_ms,
         )
     except Exception as exc:
         err_msg = _redact(exc)

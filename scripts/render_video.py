@@ -636,6 +636,12 @@ def _ease_in_out_cubic(t: float) -> float:
     return 4.0 * u * u * u if u < 0.5 else 1.0 - ((-2.0 * u + 2.0) ** 3) / 2.0
 
 
+def _smootherstep(t: float) -> float:
+    """C2-continuous quintic easing (zero velocity & acceleration discontinuity at start/end)."""
+    u = _clamp(t, 0.0, 1.0)
+    return u * u * u * (u * (u * 6.0 - 15.0) + 10.0)
+
+
 def pop_in_scale(elapsed_s: float, duration_s: float = 0.40) -> float:
     """Elastic pop-in build curve: 0.20 -> 1.15 -> 1.00 over `duration_s` (0.4s)."""
     if elapsed_s <= 0.0:
@@ -965,15 +971,29 @@ def _smooth_lowpass_np(x: np.ndarray, kernel_size: int) -> np.ndarray:
     return np.convolve(x, k, mode="same").astype(np.float32)
 
 
-def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sample_rate: int = 44100) -> Path:
-    """Synthesizes a seamless 35-second warm, rhythmic era-tailored background loop in <0.25s."""
+def generate_era_music_bed(
+    era: str,
+    out_wav: Path,
+    duration_s: float = 35.0,
+    sample_rate: int = 44100,
+    *,
+    day: int = 1,
+    season: int = 1,
+) -> Path:
+    """Synthesizes a seamless 35-second warm, rhythmic era-tailored background loop with daily motif variety."""
     era = _canonical_era(era)
     safe_wav = _safe_path(out_wav)
     safe_wav.parent.mkdir(parents=True, exist_ok=True)
     n_samples = int(round(duration_s * sample_rate))
     t = np.arange(n_samples, dtype=np.float32) / float(sample_rate)
     mix = np.zeros(n_samples, dtype=np.float32)
-    rng = np.random.default_rng(104729)
+    day_seed = 104729 + int(season) * 997 + int(day) * 131
+    rng = np.random.default_rng(day_seed)
+    # Daily subtle motif shift (tempo, melodic phase, tasteful key transposition) to beat repetitive audio hashes!
+    bpm_shift = (-3.0, -1.5, 0.0, 2.0, 3.5)[(int(day) + int(season) * 2) % 5]
+    pitch_semitones = (0, 2, -2, 0, 3, -1)[(int(day) * 3 + int(season)) % 6]
+    pitch_mult = float(2.0 ** (pitch_semitones / 12.0))
+    pat_rot = (int(day) * 3 + int(season)) % 16
 
     def add_tone(start_s: float, dur_s: float, freq: float, amp: float, decay: float, overtone: float = 0.22, attack: float = 0.012) -> None:
         si = int(round(start_s * sample_rate))
@@ -983,7 +1003,8 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
         ei = min(n_samples, si + ln)
         lt = np.arange(ei - si, dtype=np.float32) / float(sample_rate)
         env = np.minimum(1.0, lt / max(0.002, attack)) * np.exp(-lt * decay)
-        sig = (1.0 - overtone) * np.sin(2.0 * np.pi * freq * lt) + overtone * np.sin(4.0 * np.pi * freq * lt)
+        f_eff = float(freq) * pitch_mult
+        sig = (1.0 - overtone) * np.sin(2.0 * np.pi * f_eff * lt) + overtone * np.sin(4.0 * np.pi * f_eff * lt)
         mix[si:ei] += (sig * env * amp).astype(np.float32)
 
     def add_drum(start_s: float, f_hi: float, f_lo: float, dur_s: float, amp: float) -> None:
@@ -1000,10 +1021,10 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
 
     if era == "Stone Age":
         # Soft low tribal hand-drum pulse + gentle D-minor pentatonic wooden marimba pluck + warm drone.
-        bpm = 96.0
+        bpm = 96.0 + bpm_shift
         beat = 60.0 / bpm
-        mix += 0.14 * np.sin(2.0 * np.pi * 73.42 * t) * (0.82 + 0.18 * np.sin(2.0 * np.pi * t / (beat * 8.0)))
-        mix += 0.06 * np.sin(2.0 * np.pi * 110.0 * t)
+        mix += 0.14 * np.sin(2.0 * np.pi * 73.42 * pitch_mult * t) * (0.82 + 0.18 * np.sin(2.0 * np.pi * t / (beat * 8.0)))
+        mix += 0.06 * np.sin(2.0 * np.pi * 110.0 * pitch_mult * t)
         penta = [146.83, 174.61, 196.00, 220.00, 261.63, 293.66, 349.23]
         pattern = [0, 2, 3, 2, 5, 3, 4, 2, 0, 3, 4, 5, 6, 4, 3, 1]
         total_beats = int(duration_s / beat)
@@ -1017,10 +1038,10 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
             if step in (1, 3):
                 add_drum(bt + beat * 0.5, 146.0, 78.0, 0.16, 0.16)
             # Gentle wooden marimba plucks on musical pulses
-            note_f = penta[pattern[b % len(pattern)]]
+            note_f = penta[pattern[(b + pat_rot) % len(pattern)]]
             add_tone(bt, 0.48, note_f, 0.22, decay=6.8, overtone=0.14, attack=0.008)
             if b % 2 == 0:
-                add_tone(bt + beat * 0.5, 0.36, penta[pattern[(b + 3) % len(pattern)]] * 2.0, 0.09, decay=9.5, overtone=0.08)
+                add_tone(bt + beat * 0.5, 0.36, penta[pattern[(b + pat_rot + 3) % len(pattern)]] * 2.0, 0.09, decay=9.5, overtone=0.08)
         # Soft brushed gourd shaker
         shaker = _smooth_lowpass_np(rng.uniform(-1.0, 1.0, n_samples).astype(np.float32), 25)
         sh_env = np.maximum(0.0, np.sin(np.pi * t / (beat * 0.5))) ** 8
@@ -1028,8 +1049,8 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
         mix = _smooth_lowpass_np(mix, 13)
     elif era == "Bronze & Iron Age":
         # Warm desert lyre/harp pluck + steady frame drum + A-E fifth drone.
-        beat = 60.0 / 100.0
-        mix += 0.13 * np.sin(2.0 * np.pi * 110.0 * t) + 0.08 * np.sin(2.0 * np.pi * 164.81 * t)
+        beat = 60.0 / (100.0 + bpm_shift)
+        mix += 0.13 * np.sin(2.0 * np.pi * 110.0 * pitch_mult * t) + 0.08 * np.sin(2.0 * np.pi * 164.81 * pitch_mult * t)
         scale = [220.0, 246.94, 261.63, 293.66, 329.63, 369.99, 440.0]
         pat = [0, 4, 2, 4, 5, 4, 3, 1, 0, 2, 4, 6, 4, 3, 2, 0]
         for b in range(int(duration_s / beat)):
@@ -1038,7 +1059,7 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
                 add_drum(bt, 106.0, 56.0, 0.26, 0.36)
             elif b % 4 in (2, 3):
                 add_drum(bt, 148.0, 76.0, 0.18, 0.20)
-            add_tone(bt, 0.65, scale[pat[b % len(pat)]], 0.22, decay=4.6, overtone=0.26)
+            add_tone(bt, 0.65, scale[pat[(b + pat_rot) % len(pat)]], 0.22, decay=4.6, overtone=0.26)
         mix = _smooth_lowpass_np(mix, 11)
     elif era == "Medieval & Renaissance":
         # Warm mellow string pad chords (G - Em - C - D) + gentle lute arpeggio.
@@ -1048,22 +1069,22 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
             (130.81, 196.00, 261.63, 329.63),
             (146.83, 220.00, 293.66, 369.99),
         ]
-        bar_s = 2.5
+        bar_s = 2.5 * (96.0 / (96.0 + bpm_shift))
         for bar in range(int(math.ceil(duration_s / bar_s))):
-            ch = chords[bar % len(chords)]
+            ch = chords[(bar + pat_rot) % len(chords)]
             bs = bar * bar_s
             for f in ch[:3]:
                 add_tone(bs, bar_s + 0.25, f, 0.14, decay=0.65, overtone=0.18, attack=0.22)
             for k in range(4):
-                add_tone(bs + k * (bar_s / 4.0), 0.72, ch[k % 4] * 1.0, 0.15, decay=4.2, overtone=0.24, attack=0.01)
+                add_tone(bs + k * (bar_s / 4.0), 0.72, ch[(k + pat_rot) % 4] * 1.0, 0.15, decay=4.2, overtone=0.24, attack=0.01)
         mix = _smooth_lowpass_np(mix, 15)
     elif era == "Industrial & Modern":
         # Warm rhythmic cello ostinato + hopeful major-7th Rhodes swells.
-        beat = 60.0 / 108.0
+        beat = 60.0 / (108.0 + bpm_shift)
         chords = [(130.81, 196.00, 246.94, 329.63), (110.00, 164.81, 220.00, 261.63), (174.61, 220.00, 261.63, 329.63), (196.00, 246.94, 293.66, 392.00)]
         for b in range(int(duration_s / beat)):
             bt = b * beat
-            ch = chords[(b // 4) % len(chords)]
+            ch = chords[((b // 4) + pat_rot) % len(chords)]
             if b % 4 == 0:
                 add_drum(bt, 88.0, 44.0, 0.22, 0.34)
                 for f in ch:
@@ -1072,15 +1093,15 @@ def generate_era_music_bed(era: str, out_wav: Path, duration_s: float = 35.0, sa
         mix = _smooth_lowpass_np(mix, 11)
     else:
         # Space Age: lush atmospheric warm synth pad + shimmering arpeggiated bell pulse.
-        beat = 60.0 / 104.0
+        beat = 60.0 / (104.0 + bpm_shift)
         chords = [(110.0, 164.81, 246.94, 329.63), (87.31, 130.81, 196.00, 261.63), (130.81, 196.00, 293.66, 392.00), (98.00, 146.83, 220.00, 293.66)]
         for b in range(int(duration_s / beat)):
             bt = b * beat
-            ch = chords[(b // 4) % len(chords)]
+            ch = chords[((b // 4) + pat_rot) % len(chords)]
             if b % 4 == 0:
                 for f in ch[:3]:
                     add_tone(bt, beat * 4.2, f, 0.13, decay=0.55, overtone=0.16, attack=0.28)
-            add_tone(bt, 0.42, ch[b % 4] * 2.0, 0.11, decay=5.2, overtone=0.10, attack=0.015)
+            add_tone(bt, 0.42, ch[(b + pat_rot) % 4] * 2.0, 0.11, decay=5.2, overtone=0.10, attack=0.015)
             add_drum(bt, 68.0, 38.0, 0.20, 0.18 if b % 2 == 0 else 0.08)
         mix = _smooth_lowpass_np(mix, 9)
 
@@ -5598,6 +5619,7 @@ def bake_world_canvas(
     out_trees: list[tuple[float, float, float, int]] | None = None,
     disaster_name_override: str | None = None,
     out_masks: dict[str, np.ndarray] | None = None,
+    lighting_mood: str = "",
 ) -> Image.Image:
     """Pre-bakes the 2400x2400 progressive 10-era & multi-planet biome world canvas."""
     era = str(state.get("era") or "Cave Era")
@@ -6228,7 +6250,15 @@ def bake_world_canvas(
                 draw.line((gx, gy, gx, gy - bh), fill=b_col, width=2)
                 draw.line((gx, gy, gx + 4.2, gy - bh * 0.82), fill=b_col, width=2)
 
-    return _apply_cinematic_grade(world, era=era, season_name=season_name, snow_mode=snow_mode, ice_active=ice_active, day=day)
+    return _apply_cinematic_grade(
+        world,
+        era=era,
+        season_name=season_name,
+        snow_mode=snow_mode,
+        ice_active=ice_active,
+        day=day,
+        lighting_mood=lighting_mood,
+    )
 
 
 def _apply_cinematic_grade(
@@ -6238,6 +6268,7 @@ def _apply_cinematic_grade(
     snow_mode: str = "none",
     ice_active: bool = False,
     day: int = 1,
+    lighting_mood: str = "",
 ) -> Image.Image:
     """Fast (~0.1s) NumPy + GaussianBlur post-pass adding subtle emissive bloom on lanterns/windows/neon,
     era-distinct atmospheric lighting moods, velvety contrast, and rich color vibrance."""
@@ -6295,10 +6326,22 @@ def _apply_cinematic_grade(
 
     arr += bloom_up * bloom_w
 
-    # 3. Gentle directional golden-hour / atmospheric lighting gradient (sun from upper-left!)
+    # 3. Daily varied directional lighting & time-of-day atmospheric mood (subtle & era-respecting!)
+    # Gives every consecutive episode & thumbnail a fresh sky/sun feel while preserving era readability!
     gx = np.linspace(1.0, 0.0, w_w, dtype=np.float32)[None, :]
     gy = np.linspace(1.0, 0.0, h_w, dtype=np.float32)[:, None]
-    sun = np.clip(gx * 0.56 + gy * 0.44, 0.0, 1.0)
+    eff_mood = str(lighting_mood or "").strip().lower()
+    use_daily_mood = bool(eff_mood) and (not is_snowy) and (not is_cave_day1) and (not is_cyber) and (not is_space)
+    if use_daily_mood and eff_mood == "golden_sunrise":
+        sun = np.clip((1.0 - gx) * 0.62 + gy * 0.38, 0.0, 1.0)
+    elif use_daily_mood and eff_mood == "amber_sunset":
+        sun = np.clip(gx * 0.56 + (1.0 - gy) * 0.44, 0.0, 1.0)
+    elif use_daily_mood and eff_mood == "twilight_lanterns":
+        sun = np.clip((1.0 - gx) * 0.45 + (1.0 - gy) * 0.55, 0.0, 1.0)
+    elif use_daily_mood and eff_mood == "emerald_breeze":
+        sun = np.clip(gx * 0.32 + gy * 0.68, 0.0, 1.0)
+    else:
+        sun = np.clip(gx * 0.56 + gy * 0.44, 0.0, 1.0)
     cool_sh = 1.0 - sun
     if is_cave_day1:
         sun_rgb = np.array([-4.0, 6.0, 18.0], dtype=np.float32)
@@ -6339,6 +6382,29 @@ def _apply_cinematic_grade(
         sun_rgb = np.array([17.0, 10.0, -5.0], dtype=np.float32)
         sh_rgb = np.array([-8.0, -5.0, 7.0], dtype=np.float32)
         vib = 1.15
+
+    if use_daily_mood:
+        if eff_mood == "golden_sunrise":
+            sun_rgb = sun_rgb + np.array([12.0, 5.0, -4.0], dtype=np.float32)
+            sh_rgb = sh_rgb + np.array([4.0, -2.0, 6.0], dtype=np.float32)
+            vib += 0.03
+        elif eff_mood == "crisp_morning":
+            sun_rgb = sun_rgb + np.array([-2.0, 5.0, 9.0], dtype=np.float32)
+            sh_rgb = sh_rgb + np.array([-5.0, 2.0, 8.0], dtype=np.float32)
+        elif eff_mood == "amber_sunset":
+            sun_rgb = sun_rgb + np.array([16.0, 3.0, -10.0], dtype=np.float32)
+            sh_rgb = sh_rgb + np.array([4.0, -6.0, 10.0], dtype=np.float32)
+            vib += 0.05
+        elif eff_mood == "twilight_lanterns" and int(day) != 8:
+            twi_wash = np.array([26.0, 36.0, 84.0], dtype=np.float32)
+            arr = arr * 0.89 + twi_wash * 0.11 + bloom_up * 0.14
+            sun_rgb = np.array([8.0, 4.0, 14.0], dtype=np.float32)
+            sh_rgb = np.array([-10.0, -6.0, 14.0], dtype=np.float32)
+            vib += 0.04
+        elif eff_mood == "emerald_breeze":
+            sun_rgb = sun_rgb + np.array([4.0, 10.0, 2.0], dtype=np.float32)
+            sh_rgb = sh_rgb + np.array([-6.0, 6.0, 4.0], dtype=np.float32)
+            vib += 0.04
 
     arr += sun[..., None] * sun_rgb + cool_sh[..., None] * sh_rgb
 
@@ -6621,6 +6687,118 @@ def _build_callout_zoom_windows(
     return windows
 
 
+def _build_newcomer_tour_windows(
+    existing_windows: list[dict[str, Any]],
+    walkers: list[dict[str, Any]],
+    *,
+    tour_ids: list[int],
+    new_ids: set[int],
+    up_ids: set[int],
+    total_dur: float,
+    day: int,
+    season: int = 1,
+    camera_style: str = "",
+    has_battle: bool = False,
+    target_total_zooms: int = 5,
+) -> list[dict[str, Any]]:
+    """Augments speech-synced callouts with smooth live-tracked close-up zooms on yesterday's commenters.
+
+    Ensures 4-6 distinct people (prioritizing newly arrived & upgraded commenters from the last day)
+    get crisp, smooth close-up camera visits every episode so videos & thumbnails never look static or repetitive.
+    """
+    if not walkers or total_dur < 6.0:
+        return list(existing_windows)
+
+    valid_ids = {int(w["id"]) for w in walkers if isinstance(w, dict) and w.get("id") is not None}
+    windows: list[dict[str, Any]] = [dict(w) for w in (existing_windows or []) if int(w.get("cid", -1)) in valid_ids]
+    used_cids: set[int] = {int(w["cid"]) for w in windows}
+
+    # Build prioritized candidate queue: explicit tour_ids -> new_ids -> up_ids -> day-rotated active walkers.
+    candidates: list[int] = []
+    for cid in list(tour_ids or []) + sorted(new_ids) + sorted(up_ids):
+        cid_i = int(cid)
+        if cid_i in valid_ids and cid_i not in used_cids and cid_i not in candidates:
+            candidates.append(cid_i)
+    if len(candidates) < target_total_zooms:
+        active_ids = [int(w["id"]) for w in walkers if int(w["id"]) not in used_cids and int(w["id"]) not in candidates]
+        if active_ids:
+            rot = (int(day) * 5 + int(season) * 3) % len(active_ids)
+            for cid_i in active_ids[rot:] + active_ids[:rot]:
+                candidates.append(cid_i)
+                if len(candidates) >= target_total_zooms + 2:
+                    break
+
+    if not candidates:
+        return windows
+
+    # Optional hero close-up cold open on Frame 0 for `newcomer_closeup_pullout` / `rival_duo_glide` styles!
+    windows.sort(key=lambda item: float(item["t0"]))
+    first_t0 = float(windows[0]["t0"]) if windows else total_dur
+    if (not has_battle) and camera_style in ("newcomer_closeup_pullout", "rival_duo_glide") and first_t0 >= 2.45 and candidates:
+        hero_cid = candidates.pop(0)
+        hero_zoom = 2.34 if camera_style == "newcomer_closeup_pullout" else 2.22
+        windows.insert(0, {
+            "t0": 0.0,
+            "t1": min(1.85, first_t0 - 0.60),
+            "ws": 0.0,
+            "we": 1.35,
+            "cid": hero_cid,
+            "zoom": hero_zoom,
+            "chained_from": -1,
+            "tour": True,
+            "is_cold_open": True,
+        })
+        used_cids.add(hero_cid)
+
+    # Fill open windows between [2.2s, total_dur - 3.6s] until we reach `target_total_zooms` distinct citizens!
+    min_t = 2.20
+    max_t = max(min_t + 1.5, float(total_dur) - 3.60)
+    margin = 0.72
+    slot_dur = 1.55
+
+    while len(windows) < target_total_zooms and candidates:
+        windows.sort(key=lambda item: float(item["t0"]))
+        gaps: list[tuple[float, float]] = []
+        cursor = min_t
+        for item in windows:
+            g_end = float(item["t0"]) - margin
+            if g_end - cursor >= slot_dur:
+                gaps.append((cursor, g_end))
+            cursor = max(cursor, float(item["t1"]) + margin)
+        if max_t - cursor >= slot_dur:
+            gaps.append((cursor, max_t))
+        if not gaps:
+            break
+        # Place into the widest open gap so camera visits feel rhythmically spaced across the episode.
+        best_g = max(gaps, key=lambda g: g[1] - g[0])
+        mid_g = 0.5 * (best_g[0] + best_g[1])
+        half_s = min(0.85, (best_g[1] - best_g[0]) * 0.44)
+        t0_n = max(best_g[0], mid_g - half_s)
+        t1_n = min(best_g[1], t0_n + max(1.30, half_s * 2.0))
+        cid_n = candidates.pop(0)
+        zoom_n = 2.42 if cid_n in new_ids else (2.34 if cid_n in up_ids else 2.26)
+        windows.append({
+            "t0": round(t0_n, 3),
+            "t1": round(t1_n, 3),
+            "ws": round(t0_n + 0.12, 3),
+            "we": round(t1_n - 0.25, 3),
+            "cid": cid_n,
+            "zoom": zoom_n,
+            "chained_from": -1,
+            "tour": True,
+        })
+        used_cids.add(cid_n)
+
+    windows.sort(key=lambda item: float(item["t0"]))
+    # Smoothly chain adjacent close-up zooms that sit close together for gliding face-to-face tours!
+    for i in range(1, len(windows)):
+        prev_w = windows[i - 1]
+        cur_w = windows[i]
+        if float(cur_w["t0"]) - float(prev_w["t1"]) <= 0.42:
+            cur_w["chained_from"] = int(prev_w["cid"])
+    return windows
+
+
 def _eval_callout_camera_override(
     t_s: float,
     windows: list[dict[str, Any]],
@@ -6629,18 +6807,30 @@ def _eval_callout_camera_override(
     base_cy: float,
     base_zoom: float,
     *,
-    ease_in_s: float = 0.34,
-    ease_out_s: float = 0.40,
-    chain_pan_s: float = 0.26,
+    ease_in_s: float = 0.46,
+    ease_out_s: float = 0.50,
+    chain_pan_s: float = 0.40,
     head_y_bias: float = -16.0,
 ) -> tuple[float, float, float, int]:
-    """Smoothly overrides camera to dead-center live-track the called-out citizen at `2.48x` zoom."""
+    """Smoothly overrides camera with C2 smootherstep + curved Bezier glide to live-track called-out citizens."""
     if not windows or not walker_live_xy:
         return base_cx, base_cy, base_zoom, -1
 
-    def _s_curve(u: float) -> float:
-        u = _clamp(u, 0.0, 1.0)
-        return u * u * (3.0 - 2.0 * u)
+    def _curved_lerp(
+        x0: float, y0: float, x1: float, y1: float, k: float, arc_sign: float,
+    ) -> tuple[float, float]:
+        dx, dy = x1 - x0, y1 - y0
+        dist = math.hypot(dx, dy)
+        if dist < 24.0:
+            return x0 + dx * k, y0 + dy * k
+        arc = min(135.0, dist * 0.16) * arc_sign
+        inv_d = 1.0 / dist
+        cpx = 0.5 * (x0 + x1) - dy * inv_d * arc
+        cpy = 0.5 * (y0 + y1) + dx * inv_d * arc
+        om = 1.0 - k
+        bx = om * om * x0 + 2.0 * om * k * cpx + k * k * x1
+        by = om * om * y0 + 2.0 * om * k * cpy + k * k * y1
+        return bx, by
 
     for idx, w in enumerate(windows):
         cid = int(w["cid"])
@@ -6651,31 +6841,41 @@ def _eval_callout_camera_override(
         t0 = float(w["t0"])
         t1 = float(w["t1"])
         tz = max(float(base_zoom), float(w.get("zoom", 2.48)))
+        arc_s = 1.0 if (cid + idx) % 2 == 0 else -1.0
 
-        # Active dead-center hold (or direct face-to-face pan from chained previous citizen!)
+        # Active live-tracked hold with gentle organic push-in (or curved face-to-face glide from chained citizen!)
         if t0 <= t_s <= t1:
             prev_cid = int(w.get("chained_from", -1))
             if prev_cid >= 0 and prev_cid in walker_live_xy and (t_s - t0) < chain_pan_s:
                 px, py = walker_live_xy[prev_cid]
-                k = _s_curve((t_s - t0) / max(0.01, chain_pan_s))
-                return px + (tx - px) * k, (py + head_y_bias) + (ty_c - (py + head_y_bias)) * k, tz, cid
-            return tx, ty_c, tz, cid
+                k = _smootherstep((t_s - t0) / max(0.01, chain_pan_s))
+                gx, gy = _curved_lerp(px, py + head_y_bias, tx, ty_c, k, arc_s)
+                # Subtle mid-pan crane breath so face-to-face gliding feels buttery smooth!
+                pan_dist = math.hypot(tx - px, ty - py)
+                dip = min(0.26, pan_dist / 1600.0) * math.sin(math.pi * k)
+                return gx, gy, max(1.15, tz - dip), cid
+            hold_u = _clamp((t_s - t0) / max(0.05, t1 - t0), 0.0, 1.0)
+            if bool(w.get("is_cold_open")):
+                # Cold open starts tight on the waving citizen, then begins a gentle cinematic pull-back.
+                z_live = tz * (1.02 - 0.06 * _smootherstep(hold_u))
+            else:
+                z_live = tz * (0.985 + 0.035 * _smootherstep(hold_u))
+            return tx, ty_c, z_live, cid
 
-        # Smooth cubic zoom-in ramp right before an unchained callout window
+        # Smooth C2 curved zoom-in ramp right before an unchained callout window
         prev_chained = int(w.get("chained_from", -1)) >= 0
-        if (not prev_chained) and (t0 - ease_in_s) <= t_s < t0:
-            k = _s_curve((t_s - (t0 - ease_in_s)) / max(0.01, ease_in_s))
-            cx = base_cx + (tx - base_cx) * k
-            cy = base_cy + (ty_c - base_cy) * k
+        if (not prev_chained) and t0 > 0.0 and (t0 - ease_in_s) <= t_s < t0:
+            k = _smootherstep((t_s - (t0 - ease_in_s)) / max(0.01, ease_in_s))
+            cx, cy = _curved_lerp(base_cx, base_cy, tx, ty_c, k, arc_s)
             z = base_zoom + (tz - base_zoom) * k
             return cx, cy, z, (cid if k >= 0.55 else -1)
 
-        # Smooth cubic zoom-out ramp right after a non-chained callout window
+        # Smooth C2 curved zoom-out ramp right after a non-chained callout window
         next_chains_me = (idx + 1 < len(windows)) and int(windows[idx + 1].get("chained_from", -1)) == cid
         if (not next_chains_me) and t1 < t_s <= (t1 + ease_out_s):
-            k = 1.0 - _s_curve((t_s - t1) / max(0.01, ease_out_s))
-            cx = base_cx + (tx - base_cx) * k
-            cy = base_cy + (ty_c - base_cy) * k
+            k_out = _smootherstep((t_s - t1) / max(0.01, ease_out_s))
+            k = 1.0 - k_out
+            cx, cy = _curved_lerp(base_cx, base_cy, tx, ty_c, k, -arc_s)
             z = base_zoom + (tz - base_zoom) * k
             return cx, cy, z, (cid if k >= 0.45 else -1)
 
@@ -6683,7 +6883,10 @@ def _eval_callout_camera_override(
 
 
 def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, float, float, dict[str, Any]]:
-    """Snappy 0.40s cubic ease-in-out pan ending at exact `t_arrive`, followed by dead-center hold + 1% slow zoom."""
+    """Cinematic camera sampler: curved Bezier C2 smootherstep pans + crane zoom breath + gentle Ken Burns drift.
+
+    Preserves exact legacy cubic pan & rock-steady 1% hold behavior for minimal waypoints lacking curve/drift metadata.
+    """
     if not waypoints:
         return PLAZA_X, PLAZA_Y, 1.15, {}
     n = len(waypoints)
@@ -6693,29 +6896,82 @@ def _sample_camera(t_s: float, waypoints: list[dict[str, Any]]) -> tuple[float, 
         if t_s <= te or idx == n - 1:
             span = max(0.001, te - ts)
             elapsed = _clamp(t_s - ts, 0.0, span)
-            if idx > 0:
-                raw_trans = float(wp.get("t_arrive", ts + 0.40)) - ts
-                trans_s = min(_clamp(raw_trans, 0.22, 0.44), span * 0.45)
-            else:
-                trans_s = 0.0
+            has_cinema = ("curve_arc" in wp) or ("drift_x" in wp) or ("zoom_delta" in wp)
             tgt_x = float(wp["target_x"])
             tgt_y = float(wp["target_y"])
             tgt_z = float(wp["zoom"])
+
+            if not has_cinema:
+                # Legacy deterministic mode (exact midpoint & rock-steady hold for existing unit tests).
+                if idx > 0:
+                    raw_trans = float(wp.get("t_arrive", ts + 0.40)) - ts
+                    trans_s = min(_clamp(raw_trans, 0.22, 0.44), span * 0.45)
+                else:
+                    trans_s = 0.0
+                if idx > 0 and elapsed < trans_s:
+                    prev = waypoints[idx - 1]
+                    prev_z_end = float(prev["zoom"]) * 1.01
+                    e = _ease_in_out_cubic(elapsed / max(0.001, trans_s))
+                    cx = float(prev["target_x"]) + (tgt_x - float(prev["target_x"])) * e
+                    cy = float(prev["target_y"]) + (tgt_y - float(prev["target_y"])) * e
+                    zm = prev_z_end + (tgt_z - prev_z_end) * e
+                else:
+                    hold_u = _clamp((elapsed - trans_s) / max(0.001, span - trans_s), 0.0, 1.0)
+                    cx = tgt_x
+                    cy = tgt_y
+                    zm = tgt_z * (1.0 + 0.01 * hold_u)
+                return cx, cy, _clamp(zm, 0.86, 2.55), wp
+
+            # Smooth C2 curved Bezier cinematography with crane zoom breath & subtle Ken Burns drift!
+            drift_x = float(wp.get("drift_x", 0.0))
+            drift_y = float(wp.get("drift_y", 0.0))
+            zoom_delta = float(wp.get("zoom_delta", 0.04))
+            curve_arc = float(wp.get("curve_arc", 0.0))
+            start_x = tgt_x - drift_x * 0.5
+            start_y = tgt_y - drift_y * 0.5
+
+            if idx > 0:
+                raw_trans = float(wp.get("t_arrive", ts + 0.65)) - ts
+                trans_s = min(_clamp(max(raw_trans, 0.56), 0.48, 0.86), span * 0.42)
+            else:
+                trans_s = 0.0
+
             if idx > 0 and elapsed < trans_s:
                 prev = waypoints[idx - 1]
-                prev_z_end = float(prev["zoom"]) * 1.01
-                e = _ease_in_out_cubic(elapsed / max(0.001, trans_s))
-                cx = float(prev["target_x"]) + (tgt_x - float(prev["target_x"])) * e
-                cy = float(prev["target_y"]) + (tgt_y - float(prev["target_y"])) * e
-                zm = prev_z_end + (tgt_z - prev_z_end) * e
+                prev_dx = float(prev.get("drift_x", 0.0))
+                prev_dy = float(prev.get("drift_y", 0.0))
+                prev_zd = float(prev.get("zoom_delta", 0.01))
+                px_end = float(prev["target_x"]) + prev_dx * 0.5
+                py_end = float(prev["target_y"]) + prev_dy * 0.5
+                pz_end = float(prev["zoom"]) * (1.0 + prev_zd)
+
+                e = _smootherstep(elapsed / max(0.001, trans_s))
+                dx = start_x - px_end
+                dy = start_y - py_end
+                dist = math.hypot(dx, dy)
+                if dist > 20.0 and abs(curve_arc) > 1e-4:
+                    arc_px = _clamp(dist * curve_arc, -175.0, 175.0)
+                    inv_d = 1.0 / dist
+                    cpx = 0.5 * (px_end + start_x) - dy * inv_d * arc_px
+                    cpy = 0.5 * (py_end + start_y) + dx * inv_d * arc_px
+                    om = 1.0 - e
+                    cx = om * om * px_end + 2.0 * om * e * cpx + e * e * start_x
+                    cy = om * om * py_end + 2.0 * om * e * cpy + e * e * start_y
+                else:
+                    cx = px_end + dx * e
+                    cy = py_end + dy * e
+                # Gentle mid-pan crane pull-back on long sweeps so movement across the island feels fluid!
+                crane_dip = (min(0.15, dist / 2400.0) * math.sin(math.pi * e)) if dist > 180.0 else 0.0
+                zm = pz_end + (tgt_z - pz_end) * e - crane_dip
             else:
                 hold_u = _clamp((elapsed - trans_s) / max(0.001, span - trans_s), 0.0, 1.0)
-                cx = tgt_x
-                cy = tgt_y
-                zm = tgt_z * (1.0 + 0.01 * hold_u)
-            return cx, cy, _clamp(zm, 0.86, 2.35), wp
+                he = _smootherstep(hold_u)
+                cx = start_x + drift_x * he
+                cy = start_y + drift_y * he
+                zm = tgt_z * (1.0 + zoom_delta * he)
+            return cx, cy, _clamp(zm, 0.86, 2.55), wp
     last = waypoints[-1]
-    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]) * 1.01, 0.86, 2.35), last
+    return float(last["target_x"]), float(last["target_y"]), _clamp(float(last["zoom"]) * 1.01, 0.86, 2.55), last
 
 
 def _draw_toast_icon(draw: ImageDraw.ImageDraw, icon: str, cx: float, cy: float) -> None:
@@ -9090,6 +9346,228 @@ def _build_safe_walker_path(
     )
 
 
+CHOREOGRAPHY_STYLES: tuple[str, ...] = (
+    "plaza_festival",
+    "neighbor_visits",
+    "harbor_promenade",
+    "work_commute",
+    "buddy_caravans",
+    "island_explorers",
+)
+
+
+def _choose_daily_choreography(season: int, day: int, override: str = "") -> str:
+    if override in CHOREOGRAPHY_STYLES:
+        return override
+    return CHOREOGRAPHY_STYLES[(int(season) * 11 + int(day) * 5 + 2) % len(CHOREOGRAPHY_STYLES)]
+
+
+def _build_daily_walker_route(
+    *,
+    idx_c: int,
+    citizen: dict[str, Any],
+    walker_source: list[dict[str, Any]],
+    season: int,
+    day: int,
+    choreography_style: str,
+    has_huts: bool,
+    has_fire: bool,
+    season_name: str,
+    solid_obstacles: list[tuple[float, float, float, float]],
+    districts: list[dict[str, Any]],
+    monuments: list[dict[str, Any]],
+    custom_resources: list[dict[str, Any]],
+    active_land_mask: np.ndarray | None,
+    spawn_focus_id: int,
+    rank: int,
+    new_ids: set[int],
+    up_ids: set[int],
+    all_focus_ids: set[int],
+) -> tuple[list[tuple[float, float]], float, float, float, bool]:
+    """Builds a creative, day-unique, collision-free walking route & motion phase for one citizen.
+
+    Returns `(path, phase_rad, cycle_offset_s, speed_jitter, is_mini_island_local)`.
+    Every consecutive episode shifts choreography style, destinations, buddy pairs, and starting phase
+    so citizens NEVER start in the same spot or walk the same path twice!
+    """
+    cid = int(citizen["id"])
+    day_rng = random.Random(int(season) * 100003 + int(day) * 7919 + cid * 104729)
+    speed_jitter = day_rng.uniform(0.86, 1.18)
+    is_mini_local = False
+
+    if not has_huts:
+        # Days 1-3: citizens gather around the cave apron & campfire with day-rotated arcs & lively directions!
+        day_rot = ((int(day) * 1.13 + int(season) * 0.71) % 1.0)
+        dir_flip = 1.0 if ((idx_c + int(day)) % 2 == 0) else -1.0
+        if cid == spawn_focus_id:
+            sx_s = -98.0 if (day % 2 == 0) else 94.0
+            hx, hy = float(CAVE_X + sx_s), float(PLAZA_Y - 8.0 + day_rng.uniform(-8.0, 14.0))
+            tx, ty = float(CAVE_X + sx_s * 0.78), float(PLAZA_Y + 48.0 + day_rng.uniform(-10.0, 14.0))
+        elif rank == 1:
+            lx_s = 78.0 if (day % 2 == 0) else -78.0
+            hx, hy = float(PLAZA_X + lx_s), float(PLAZA_Y - 10.0 + day_rng.uniform(-6.0, 12.0))
+            tx, ty = float(PLAZA_X + lx_s * 1.18), float(PLAZA_Y + 38.0 + day_rng.uniform(-8.0, 14.0))
+        else:
+            arc_u = ((idx_c * 0.6180339887 + day_rot) % 1.0)
+            ring_ang = math.radians(-16.0 + arc_u * 212.0)
+            ring_r = 70.0 + ((idx_c + int(day)) % 4) * 26.0 + day_rng.uniform(-6.0, 8.0)
+            hx = float(PLAZA_X) + math.cos(ring_ang) * ring_r * 1.18
+            hy = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(ring_ang) * ring_r * 0.78)
+            arc_span = day_rng.uniform(0.28, 0.54) * dir_flip
+            t_ang = _clamp(ring_ang + arc_span, math.radians(-20.0), math.radians(200.0))
+            t_r = ring_r + day_rng.uniform(-16.0, 18.0)
+            tx = float(PLAZA_X) + math.cos(t_ang) * t_r * 1.18
+            ty = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(t_ang) * t_r * 0.78)
+        w_path = _build_safe_walker_path(
+            hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
+        )
+        phase = day_rng.uniform(0.0, 0.85 * math.pi) if (cid in all_focus_ids) else day_rng.uniform(0.0, 2.0 * math.pi)
+        cyc_off = day_rng.uniform(0.25, WALKER_CYCLE_S - 0.25)
+        return w_path, phase, cyc_off, speed_jitter, False
+
+    cx_raw, cy_raw = float(citizen["x"]), float(citizen["y"])
+    if active_land_mask is not None and not _is_on_archipelago_land(active_land_mask, cx_raw, cy_raw):
+        # Citizen lives on a green mini-island foundation pad: stroll on their own dry front yard with daily variation!
+        is_mini_local = True
+        flip = 1.0 if ((cid + int(day)) % 2 == 0) else -1.0
+        hx, hy = cx_raw - 16.0 * flip, cy_raw + 18.0
+        tx, ty = cx_raw + 18.0 * flip, cy_raw + 21.0
+        w_path = [(hx, hy), (cx_raw, cy_raw + 23.0), (tx, ty)]
+        return w_path, day_rng.uniform(0.0, 2.0 * math.pi), day_rng.uniform(0.0, WALKER_CYCLE_S), speed_jitter, True
+
+    c_ht = str(citizen.get("house_type") or "").strip().lower()
+    if c_ht == "stone_burrow":
+        hx, hy = cx_raw + 28.0, cy_raw + 22.0
+        if active_land_mask is not None:
+            hx, hy = _clamp_to_archipelago_land(active_land_mask, hx, hy, day=day, fallback_x=cx_raw, fallback_y=cy_raw)
+        w_path = [(hx, hy), (hx + (6.0 if day % 2 == 0 else -6.0), hy + 3.0)]
+        return w_path, day_rng.uniform(0.0, math.pi), day_rng.uniform(0.3, WALKER_CYCLE_S - 0.3), speed_jitter, False
+
+    hx, hy = cx_raw + day_rng.uniform(-10.0, 10.0), cy_raw + 30.0
+    if active_land_mask is not None:
+        hx, hy = _clamp_to_archipelago_land(active_land_mask, hx, hy, day=day, fallback_x=cx_raw, fallback_y=cy_raw)
+
+    style = _choose_daily_choreography(season, day, choreography_style)
+    job = str(citizen.get("job") or "Forager")
+    via_pts: list[tuple[float, float]] = []
+
+    if style == "neighbor_visits" and len(walker_source) >= 2:
+        nbr_idx = (idx_c + int(day) * 5 + 3 + (cid % 3)) % len(walker_source)
+        if nbr_idx == idx_c:
+            nbr_idx = (idx_c + 1) % len(walker_source)
+        nbr = walker_source[nbr_idx]
+        side_n = 26.0 if (cid + int(day)) % 2 == 0 else -26.0
+        tx = float(nbr["x"]) + side_n
+        ty = float(nbr["y"]) + 34.0
+    elif style == "harbor_promenade" and (idx_c + int(day)) % 5 != 0:
+        # Lively stream strolling down to the scenic southern harbor / sandy coastline promenade!
+        tx = float(PLAZA_X) + day_rng.uniform(-215.0, 215.0)
+        ty = day_rng.uniform(1505.0, 1665.0)
+    elif style == "work_commute":
+        work_targets = [c_w for c_w in walker_source if int(c_w["id"]) in (new_ids | up_ids)]
+        if job == "Builder" and (work_targets or custom_resources):
+            if custom_resources and (cid + int(day)) % 2 == 0:
+                cr = custom_resources[(cid + int(day)) % len(custom_resources)]
+                tx, ty = float(cr["x"]) + day_rng.uniform(-38.0, 38.0), float(cr["y"]) + 42.0
+            else:
+                wt = work_targets[(cid + int(day)) % len(work_targets)]
+                tx, ty = float(wt["x"]) + day_rng.uniform(-34.0, 34.0), float(wt["y"]) + 38.0
+        elif job in ("Farmer", "Forager") and districts:
+            dist = districts[(cid + int(day)) % len(districts)]
+            tx = float(dist["x"]) + day_rng.uniform(-48.0, 48.0)
+            ty = float(dist["y"]) + 64.0 + day_rng.uniform(-18.0, 22.0)
+        elif job == "Guard":
+            p_ang = day_rng.uniform(0.0, 2.0 * math.pi)
+            p_rad = day_rng.uniform(255.0, 375.0)
+            tx = float(PLAZA_X) + math.cos(p_ang) * p_rad
+            ty = float(PLAZA_Y) + math.sin(p_ang) * p_rad * 0.85
+        elif monuments:
+            mon = monuments[(cid + int(day)) % len(monuments)]
+            mx_m, my_m = _resolve_monument_pos(mon)
+            tx = mx_m + day_rng.uniform(-54.0, 54.0)
+            ty = my_m + 58.0 + day_rng.uniform(-12.0, 20.0)
+        else:
+            ang = day_rng.uniform(0.0, 2.0 * math.pi)
+            tx = float(PLAZA_X) + math.cos(ang) * day_rng.uniform(95.0, 230.0)
+            ty = float(PLAZA_Y) + math.sin(ang) * day_rng.uniform(95.0, 210.0)
+    elif style == "buddy_caravans":
+        # Pairs walk together along a shared curved destination offset slightly side-by-side!
+        pair_id = idx_c // 2
+        side_b = -16.0 if (idx_c % 2 == 0) else 16.0
+        pair_rng = random.Random(int(season) * 50021 + int(day) * 4099 + pair_id * 997)
+        if districts and pair_rng.random() < 0.45:
+            dist = districts[pair_rng.randrange(len(districts))]
+            base_tx, base_ty = float(dist["x"]), float(dist["y"]) + 68.0
+        else:
+            p_ang = pair_rng.uniform(0.0, 2.0 * math.pi)
+            p_r = pair_rng.uniform(110.0, 285.0)
+            base_tx = float(PLAZA_X) + math.cos(p_ang) * p_r
+            base_ty = float(PLAZA_Y) + math.sin(p_ang) * p_r * 0.82
+        tx = base_tx + side_b
+        ty = base_ty + (6.0 if side_b > 0 else -6.0)
+        # Share a matching buddy cycle offset so pairs actually walk side-by-side!
+        buddy_phase = pair_rng.uniform(0.0, 2.0 * math.pi)
+        buddy_cyc = pair_rng.uniform(0.0, WALKER_CYCLE_S)
+    elif style == "island_explorers":
+        # Multi-stop scenic wander: home -> scenic landmark/custom build -> opposite neighborhood!
+        ang1 = day_rng.uniform(0.0, 2.0 * math.pi)
+        ang2 = ang1 + day_rng.uniform(1.1, 2.4) * (1.0 if (cid + int(day)) % 2 == 0 else -1.0)
+        r1 = day_rng.uniform(115.0, 260.0)
+        r2 = day_rng.uniform(135.0, 295.0)
+        vx, vy = float(PLAZA_X) + math.cos(ang1) * r1, float(PLAZA_Y) + math.sin(ang1) * r1 * 0.84
+        if active_land_mask is not None:
+            vx, vy = _clamp_to_archipelago_land(active_land_mask, vx, vy, day=day, fallback_x=hx, fallback_y=hy)
+        via_pts.append((vx, vy))
+        tx = float(PLAZA_X) + math.cos(ang2) * r2
+        ty = float(PLAZA_Y) + math.sin(ang2) * r2 * 0.84
+    else:
+        # `plaza_festival`: lively curved gathering arcs around the plaza, monuments & districts!
+        ang = day_rng.uniform(0.0, 2.0 * math.pi)
+        rad = day_rng.uniform(86.0, 196.0)
+        tx = float(PLAZA_X) + math.cos(ang) * rad
+        ty = float(PLAZA_Y) + math.sin(ang) * rad * 0.86
+        mid_ang = ang + (0.55 if (cid + int(day)) % 2 == 0 else -0.55)
+        vx = float(PLAZA_X) + math.cos(mid_ang) * (rad * 0.92)
+        vy = float(PLAZA_Y) + math.sin(mid_ang) * (rad * 0.78)
+        if active_land_mask is not None:
+            vx, vy = _clamp_to_archipelago_land(active_land_mask, vx, vy, day=day, fallback_x=hx, fallback_y=hy)
+        via_pts.append((vx, vy))
+
+    if active_land_mask is not None:
+        tx, ty = _clamp_to_archipelago_land(active_land_mask, tx, ty, day=day, fallback_x=hx, fallback_y=hy)
+
+    if via_pts:
+        w_path = _build_safe_entity_path(
+            hx, hy, tx, ty, solid_obstacles, erx=9.0, ery=6.5,
+            season_name=season_name, has_bridge=has_huts, steps=24, via=via_pts,
+        )
+    else:
+        w_path = _build_safe_walker_path(
+            hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
+        )
+
+    if active_land_mask is not None and not _path_stays_on_land(active_land_mask, w_path):
+        # Keep stroll strictly on this citizen's own dry island (day-rotated local stroll, zero water crossing!)
+        loc_ang = day_rng.uniform(0.0, 2.0 * math.pi)
+        tx_l = hx + math.cos(loc_ang) * day_rng.uniform(54.0, 92.0)
+        ty_l = hy + math.sin(loc_ang) * day_rng.uniform(38.0, 64.0)
+        tx_l, ty_l = _clamp_to_archipelago_land(active_land_mask, tx_l, ty_l, day=day, fallback_x=hx, fallback_y=hy)
+        cand_path = [(hx, hy), (tx_l, ty_l)]
+        w_path = cand_path if _path_stays_on_land(active_land_mask, cand_path) else [(hx, hy), (hx + 10.0, hy)]
+
+    if style == "buddy_caravans":
+        phase = buddy_phase
+        cyc_off = buddy_cyc
+    elif cid in all_focus_ids:
+        phase = day_rng.uniform(0.0, 1.35 * math.pi)
+        cyc_off = day_rng.uniform(0.35, WALKER_CYCLE_S - 0.35)
+    else:
+        phase = day_rng.uniform(0.0, 2.0 * math.pi)
+        cyc_off = day_rng.uniform(0.0, WALKER_CYCLE_S)
+
+    return w_path, phase, cyc_off, speed_jitter, is_mini_local
+
+
 def _eval_wildlife_pose(actor: dict[str, Any], t_s: float) -> tuple[float, float, int, bool, bool]:
     """Returns `(wx, wy, facing, is_moving, is_grazing)` using slow stroll + long stationary grazing pauses."""
     cyc = float(actor["cycle_s"])
@@ -9586,6 +10064,24 @@ def _draw_micro_speech_bubble(
             fill=(136, 146, 158), outline=_CHIBI_OUTLINE, width=1,
         )
         draw.ellipse((icx - r * 0.82, icy - r * 0.62, icx - r * 0.42, icy - r * 0.22), fill=GOLD_HIGHLIGHT)
+    elif icon == "heart":
+        # Warm friendly heart when citizens greet neighbors or celebrate!
+        draw.ellipse((icx - r * 0.82, icy - r * 0.72, icx + r * 0.04, icy + r * 0.14), fill=(242, 68, 102))
+        draw.ellipse((icx - r * 0.04, icy - r * 0.72, icx + r * 0.82, icy + r * 0.14), fill=(242, 68, 102))
+        draw.polygon([(icx - r * 0.78, icy - r * 0.12), (icx + r * 0.78, icy - r * 0.12), (icx, icy + r * 0.84)], fill=(242, 68, 102))
+        draw.ellipse((icx - r * 0.56, icy - r * 0.50, icx - r * 0.24, icy - r * 0.22), fill=(255, 198, 212))
+    elif icon == "spark":
+        # Bright welcome sparkle for newly arrived commenters!
+        draw.polygon(
+            [
+                (icx, icy - r * 0.96), (icx + r * 0.26, icy - r * 0.26),
+                (icx + r * 0.96, icy), (icx + r * 0.26, icy + r * 0.26),
+                (icx, icy + r * 0.96), (icx - r * 0.26, icy + r * 0.26),
+                (icx - r * 0.96, icy), (icx - r * 0.26, icy - r * 0.26),
+            ],
+            fill=(74, 226, 255), outline=_CHIBI_OUTLINE, width=1,
+        )
+        draw.ellipse((icx - r * 0.24, icy - r * 0.24, icx + r * 0.24, icy + r * 0.24), fill=GOLD_HIGHLIGHT)
     else:  # crown / star
         draw.polygon(
             [(icx - r * 0.82, icy + r * 0.56), (icx - r * 0.86, icy - r * 0.48), (icx - r * 0.30, icy + r * 0.04),
@@ -11024,10 +11520,10 @@ def render_episode(
     denied_gags = _find_denied_gag_events(word_events, script)
     chunks = build_caption_chunks(word_events, raw_script=script, max_words=3, max_chars=19)
 
-    # Generate seamless 35-second procedural era music bed & mix with voice + warm SFX.
+    # Generate seamless 35-second procedural era music bed (with daily motif variety) & mix with voice + warm SFX.
     t_mus = time.time()
     music_wav = _safe_path(voice_mp3.parent / "music_bed.wav")
-    generate_era_music_bed(era, music_wav, duration_s=35.0)
+    generate_era_music_bed(era, music_wav, duration_s=35.0, day=day, season=season)
     mixed_wav = _safe_path(voice_mp3.parent / "mixed_audio.wav")
     _mix_audio_with_music_and_sfx(voice_mp3, music_wav, total_dur, list(plan.get("sfx_cues") or []), mixed_wav)
     print(f"[AUDIO] Synthesized 35s '{era}' music bed (-20 dB) + mixed voice/SFX in {time.time() - t_mus:.2f}s.")
@@ -11145,7 +11641,8 @@ def render_episode(
     meander = float(rprof["meander"])
     is_raider_day = "raider" in disaster_name.lower()
 
-    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/{season_len}, {era}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
+    lighting_mood = str(plan.get("lighting_mood") or "").strip()
+    print(f"[RENDER] Baking 2400x2400 world (S{season} {season_name}, Day {day}/{season_len}, {era}, mood={lighting_mood or 'era'}, huts={has_huts}, fire={has_fire}, wheel={has_wheel}, ice={is_ice_age_active}, dog={has_dog_tamed})...")
     t_bake = time.time()
     placed_trees: list[tuple[float, float, float, int]] = []
     baked_masks: dict[str, np.ndarray] = {}
@@ -11156,6 +11653,7 @@ def render_episode(
         out_trees=placed_trees,
         disaster_name_override=disaster_name,
         out_masks=baked_masks,
+        lighting_mood=lighting_mood,
     )
     if "land" in baked_masks:
         active_land_mask = baked_masks["land"]
@@ -11240,10 +11738,21 @@ def render_episode(
     if mascot_pack is not None:
         print(f"[RENDER] Loaded narrator medallion: {narrator_name} ({mascot_pack['era_key']})")
 
-    # Always include spotlight/focus, Top 3, and Great Work citizens in walkers even when pop > 120.
+    # Always include spotlight/focus, recent/new commenters, Top 3, and Great Work citizens in walkers even when pop > 120.
+    camera_style = str(plan.get("camera_style") or "").strip()
+    choreography_style = _choose_daily_choreography(season, day, str(plan.get("choreography_style") or "").strip())
+    newcomer_tour_ids = [int(x) for x in (plan.get("newcomer_tour_ids") or plan.get("recent_commenter_ids") or []) if int(x) > 0]
+    custom_resources_list = list(state.get("custom_resources") or [])
     walker_source: list[dict[str, Any]] = []
     seen_w_ids: set[int] = set()
-    priority_w_ids = set(all_focus_ids) | set(top3_ids.keys()) | ({gw_id} if gw_id >= 0 else set())
+    priority_w_ids = (
+        set(all_focus_ids)
+        | set(top3_ids.keys())
+        | set(new_ids)
+        | set(up_ids)
+        | set(newcomer_tour_ids)
+        | ({gw_id} if gw_id >= 0 else set())
+    )
     for c in citizens:
         cid = int(c["id"])
         if cid in priority_w_ids and cid not in seen_w_ids and str(c.get("status") or "active") == "active":
@@ -11264,68 +11773,27 @@ def render_episode(
         cid = int(c["id"])
         crng = random.Random(cid * 7919 + 13)
         rank = top3_ids.get(cid, 0)
-        is_mini_local = False
-        if not has_huts:
-            # Days 1-3: citizens gather strictly IN FRONT of the cave mouth & AROUND the campfire stone ring!
-            if cid == spawn_focus_id:
-                hx, hy = float(CAVE_X - 102.0), float(PLAZA_Y - 6.0)
-                tx, ty = float(CAVE_X - 82.0), float(PLAZA_Y + 44.0)
-            elif rank == 1:
-                hx, hy = float(PLAZA_X + 74.0), float(PLAZA_Y - 8.0)
-                tx, ty = float(PLAZA_X + 94.0), float(PLAZA_Y + 34.0)
-            else:
-                # Natural arc strictly south & flanking the campfire (never onto the rocky cave face or through flames!)
-                arc_u = ((idx_c * 0.6180339887) % 1.0)
-                ring_ang = math.radians(-18.0 + arc_u * 216.0)
-                ring_r = 72.0 + (idx_c % 4) * 26.0
-                hx = float(PLAZA_X) + math.cos(ring_ang) * ring_r * 1.18
-                hy = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(ring_ang) * ring_r * 0.78)
-                t_ang = ring_ang + (0.34 if idx_c % 2 == 0 else -0.34)
-                t_ang = _clamp(t_ang, math.radians(-22.0), math.radians(202.0))
-                tx = float(PLAZA_X) + math.cos(t_ang) * ring_r * 1.18
-                ty = max(float(CAVE_Y + 56.0), float(PLAZA_Y) + math.sin(t_ang) * ring_r * 0.78)
-            w_path = _build_safe_walker_path(
-                hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
-            )
-        else:
-            cx_raw, cy_raw = float(c["x"]), float(c["y"])
-            if active_land_mask is not None and not _is_on_archipelago_land(active_land_mask, cx_raw, cy_raw):
-                # Citizen lives on a green mini-island foundation pad: stroll strictly on their own dry front yard!
-                is_mini_local = True
-                hx, hy = cx_raw - 16.0, cy_raw + 18.0
-                tx, ty = cx_raw + 18.0, cy_raw + 21.0
-                w_path = [(hx, hy), (cx_raw, cy_raw + 23.0), (tx, ty)]
-            else:
-                # Start cleanly on the front door apron south of the citizen's hut (never inside the house roof or sea!)
-                c_ht = str(c.get("house_type") or "").strip().lower()
-                if c_ht == "stone_burrow":
-                    hx, hy = cx_raw + 28.0, cy_raw + 22.0
-                else:
-                    hx, hy = cx_raw, cy_raw + 30.0
-                if active_land_mask is not None:
-                    hx, hy = _clamp_to_archipelago_land(active_land_mask, hx, hy, day=day, fallback_x=cx_raw, fallback_y=cy_raw)
-                if c_ht == "stone_burrow":
-                    w_path = [(hx, hy), (hx + 4.0, hy + 2.0)]
-                elif districts and cid % 3 == 0:
-                    dist = districts[cid % len(districts)]
-                    tx, ty = float(dist["x"]) + ((cid * 29) % 70 - 35), float(dist["y"]) + 68.0 + ((cid * 17) % 24 - 12)
-                else:
-                    ang = (cid * 1.17) % (2.0 * math.pi)
-                    tx, ty = PLAZA_X + 118.0 * math.cos(ang), PLAZA_Y + 118.0 * math.sin(ang)
-                if c_ht != "stone_burrow":
-                    if active_land_mask is not None:
-                        tx, ty = _clamp_to_archipelago_land(active_land_mask, tx, ty, day=day, fallback_x=hx, fallback_y=hy)
-                    w_path = _build_safe_walker_path(
-                        hx, hy, tx, ty, solid_obstacles, season_name, has_huts=has_huts, has_fire=has_fire,
-                    )
-                if active_land_mask is not None and not _path_stays_on_land(active_land_mask, w_path):
-                    # Keep stroll strictly on this citizen's own dry island (never sprint across turquoise coves!)
-                    loc_ang = (cid * 2.39996) % (2.0 * math.pi)
-                    tx_l = hx + math.cos(loc_ang) * 76.0
-                    ty_l = hy + math.sin(loc_ang) * 52.0
-                    tx_l, ty_l = _clamp_to_archipelago_land(active_land_mask, tx_l, ty_l, day=day, fallback_x=hx, fallback_y=hy)
-                    cand_path = [(hx, hy), (tx_l, ty_l)]
-                    w_path = cand_path if _path_stays_on_land(active_land_mask, cand_path) else [(hx, hy), (hx + 10.0, hy)]
+        w_path, w_phase, w_cyc_off, w_spd_jit, is_mini_local = _build_daily_walker_route(
+            idx_c=idx_c,
+            citizen=c,
+            walker_source=walker_source,
+            season=season,
+            day=day,
+            choreography_style=choreography_style,
+            has_huts=has_huts,
+            has_fire=has_fire,
+            season_name=season_name,
+            solid_obstacles=solid_obstacles,
+            districts=districts,
+            monuments=monuments,
+            custom_resources=custom_resources_list,
+            active_land_mask=active_land_mask,
+            spawn_focus_id=spawn_focus_id,
+            rank=rank,
+            new_ids=new_ids,
+            up_ids=up_ids,
+            all_focus_ids=all_focus_ids,
+        )
         hx, hy = w_path[0]
         tx, ty = w_path[-1]
         job = str(c.get("job") or "Forager")
@@ -11366,9 +11834,9 @@ def render_episode(
             "ty": ty,
             "path": w_path,
             "is_mini_island_local": is_mini_local,
-            "speed": (0.14 + (cid % 5) * 0.024) * WALKER_SPEED_FACTOR * speed_mult,
-            "phase": 0.0 if (cid in all_focus_ids or rank == 1) else ((cid * 0.73) % (2.0 * math.pi)),
-            "cycle_offset_s": 2.2 if (cid in all_focus_ids) else ((cid * 1.37) % WALKER_CYCLE_S),
+            "speed": (0.14 + (cid % 5) * 0.024) * WALKER_SPEED_FACTOR * speed_mult * w_spd_jit,
+            "phase": w_phase,
+            "cycle_offset_s": w_cyc_off,
             "eff_t": 0.0,
             "facing": init_facing,
             "hero": int(c.get("hero_badges", 0)) > 0,
@@ -11385,6 +11853,7 @@ def render_episode(
             "legacy_badges": legacy_badges,
             "og_badge": _format_og_badge(is_og, legacy_badges, season),
         })
+    print(f"[CHOREOGRAPHY] Style='{choreography_style}' | Camera='{camera_style or 'auto'}' | {len(walkers)} active citizens")
 
     walkers_by_id: dict[int, dict[str, Any]] = {int(w_item["id"]): w_item for w_item in walkers}
 
@@ -11411,7 +11880,12 @@ def render_episode(
 
     # Procedural Chunky Chibi wildlife roster routed cleanly around trees, houses, cave, fire, monuments & ocean!
     wildlife_actors = _build_wildlife_actors(day, season_name, has_dog_tamed=has_dog_tamed, districts=districts)
-    for animal in wildlife_actors:
+    for a_idx, animal in enumerate(wildlife_actors):
+        # Day-shift wildlife starting offset & direction so animals roam fresh tracks every episode!
+        animal["offset_s"] = (float(animal.get("offset_s", 0.0)) + day * 1.73 + a_idx * 0.85) % max(2.0, float(animal.get("cycle_s", 8.0)))
+        if (day + a_idx) % 2 == 1:
+            animal["hx"], animal["tx"] = animal["tx"], animal["hx"]
+            animal["hy"], animal["ty"] = animal["ty"], animal["hy"]
         sp_k = str(animal.get("species") or "")
         arx, ary = (24.0, 14.0) if sp_k == "mammoth" else ((18.0, 10.0) if sp_k == "ox" else (14.0, 9.0))
         ahx, ahy = float(animal["hx"]), float(animal["hy"])
@@ -11539,9 +12013,23 @@ def render_episode(
     callout_zoom_windows = _build_callout_zoom_windows(
         word_events, walkers, list(plan.get("entity_targets") or []),
     )
+    if (not is_empty_launch) and (not is_finale):
+        callout_zoom_windows = _build_newcomer_tour_windows(
+            callout_zoom_windows,
+            walkers,
+            tour_ids=newcomer_tour_ids,
+            new_ids=new_ids,
+            up_ids=up_ids,
+            total_dur=total_dur,
+            day=day,
+            season=season,
+            camera_style=camera_style,
+            has_battle=(battle is not None),
+            target_total_zooms=5 if len(walkers) >= 5 else max(2, len(walkers)),
+        )
     if callout_zoom_windows:
-        print(f"[CAMERA] Synced {len(callout_zoom_windows)} live citizen punch-zoom callout(s): "
-              + ", ".join(f"#{cw['cid']}@{cw['t0']:.2f}-{cw['t1']:.2f}s" for cw in callout_zoom_windows[:8]))
+        print(f"[CAMERA] Synced {len(callout_zoom_windows)} live citizen zoom visit(s): "
+              + ", ".join(f"#{cw['cid']}@{cw['t0']:.2f}-{cw['t1']:.2f}s{'[tour]' if cw.get('tour') else ''}" for cw in callout_zoom_windows[:8]))
 
     # Enforce at most ONE left-side sneak peek card and ONE waving showcase per citizen per episode.
     left_showcase_schedule = _build_left_showcase_schedule(
@@ -11578,6 +12066,17 @@ def render_episode(
             if fcid_s >= 0 and str(wp_s.get("beat") or "") in ("hook", "spawn", "upgrade", "great_work"):
                 if fcid_s not in allowed_wave_source_by_cid:
                     allowed_wave_source_by_cid[fcid_s] = ("wp", wi_s)
+
+    # Pick hero frame index for distinct daily cover thumbnail (`output/thumbnail.jpg`).
+    req_thumb_ms = int(plan.get("thumb_offset_ms") or 0)
+    if req_thumb_ms > 0:
+        thumb_frame_idx = int(_clamp(round((req_thumb_ms / 1000.0) * FPS), 0, max(0, total_frames - 1)))
+    elif callout_zoom_windows:
+        thumb_t = float(callout_zoom_windows[0]["t0"]) + 0.35
+        thumb_frame_idx = int(_clamp(round(thumb_t * FPS), 0, max(0, total_frames - 1)))
+    else:
+        thumb_frame_idx = min(max(0, total_frames - 1), int(FPS * 0.4))
+    thumb_saved = False
 
     try:
         for fidx in range(total_frames):
@@ -11631,11 +12130,12 @@ def render_episode(
 
             draw = ImageDraw.Draw(frame, "RGBA")
 
-            # 0b. Slow drifting cloud shadows gliding across the valley floor for rich 2.5D depth.
+            # 0b. Slow drifting cloud shadows gliding across the valley floor for rich 2.5D depth (day-seeded!).
             if season_name in ("Earth", "Sky Islands", "Ocean World") and not is_empty_launch:
+                cloud_day_off = float((day * 347 + season * 191) % 2400)
                 for cl_i in range(2):
-                    cl_wx = ((cl_i * 1280.0 + t_s * (18.0 + cl_i * 7.0)) % (WORLD_SIZE + 800.0)) - 400.0
-                    cl_wy = 760.0 + cl_i * 680.0 + math.sin(t_s * 0.12 + cl_i) * 45.0
+                    cl_wx = ((cloud_day_off + cl_i * 1280.0 + t_s * (18.0 + cl_i * 7.0)) % (WORLD_SIZE + 800.0)) - 400.0
+                    cl_wy = 710.0 + cl_i * 680.0 + ((day * 83 + cl_i * 117) % 160) - 80.0 + math.sin(t_s * 0.12 + cl_i + day) * 45.0
                     csx, csy = to_screen(cl_wx, cl_wy)
                     crx, cry = (285.0 + cl_i * 55.0) * zoom, (112.0 + cl_i * 22.0) * zoom
                     if -crx <= csx <= OUT_W + crx and -cry <= csy <= OUT_H + cry:
@@ -11678,16 +12178,17 @@ def render_episode(
             # 1b. Animated era-authentic watercraft (or 5 Sea Raider warships on Day 35) with foam V-wakes in open ocean!
             if season_name == "Earth" and (not rprof["is_frozen"]) and (has_river_boats or is_raider_day):
                 boat_count = 5 if is_raider_day else 3
+                boat_day_shift = float((day * 97 + season * 53) % 390)
                 for b_idx in range(boat_count):
-                    dir_b = 1 if b_idx % 2 == 0 else -1
+                    dir_b = 1 if (b_idx + day) % 2 == 0 else -1
                     if use_archipelago_art:
                         if b_idx % 2 == 0:
                             # Open south turquoise harbor channel (clear of dock & sandy lighthouse headland!)
-                            bx_w = 885.0 + ((b_idx * 145.0 + dir_b * t_s * 20.0) % 390.0)
+                            bx_w = 885.0 + ((boat_day_shift + b_idx * 145.0 + dir_b * t_s * 20.0) % 390.0)
                             by_w = 1975.0 + (b_idx % 3) * 32.0
                         else:
                             # Open north turquoise sea lane (stays cleanly south of Day 36+ North Citadel Isle!)
-                            bx_w = 880.0 + ((b_idx * 210.0 + dir_b * t_s * 24.0) % 620.0)
+                            bx_w = 880.0 + ((boat_day_shift * 1.4 + b_idx * 210.0 + dir_b * t_s * 24.0) % 620.0)
                             by_w = (615.0 if day >= 36 else 470.0) + (b_idx % 2) * 36.0
                         if active_water_mask is not None and not _is_on_archipelago_land(active_water_mask, bx_w, by_w):
                             continue
@@ -12178,17 +12679,22 @@ def render_episode(
                         lbl = f"#{cid} {w['name']}" if day <= 1 else f"#{cid} {w['name']} • Gen {w['gen']}"
                         tag_candidates.append((prio, sx, steady_top_y - 6.0, lbl, w["og_badge"], is_vip, cid))
 
-                    # Deterministic staggered 1-second (30-frame) comic micro speech bubbles (1.3x scale!).
+                    # Deterministic staggered 1-second (30-frame) comic micro speech bubbles (day-varied + warm reactions!).
                     cycle_len = 135  # 4.5s per citizen slot, staggered cleanly
-                    slot_frame = (fidx + cid * 37) % cycle_len
-                    if slot_frame < 30 and 410 < steady_top_y < 1205:
-                        if slot_frame < 4:
+                    slot_frame = (fidx + cid * 37 + day * 23) % cycle_len
+                    force_zoom_bubble = is_active_spotlight and w["is_new"] and (fidx % 45) < 28
+                    if (slot_frame < 30 or force_zoom_bubble) and 410 < steady_top_y < 1205:
+                        if force_zoom_bubble:
+                            b_pop = 1.0
+                        elif slot_frame < 4:
                             b_pop = pop_in_scale(slot_frame / 4.0 * 0.40, 0.40)
                         elif slot_frame >= 27:
                             b_pop = max(0.35, (30 - slot_frame) / 3.0)
                         else:
                             b_pop = 1.0
-                        if active_beat == "great_work" and (cid == gw_id or w["rank"] == 1):
+                        if w["is_new"] and (is_active_spotlight or (cid + day) % 2 == 0):
+                            b_icon = "spark" if (fidx // 45 + cid) % 2 == 0 else "heart"
+                        elif active_beat == "great_work" and (cid == gw_id or w["rank"] == 1):
                             b_icon = "flame" if has_fire else "crown"
                         elif w["rank"] == 1 or w["hero"]:
                             b_icon = "crown" if (not has_fire or (fidx // 90) % 2 == 0) else "flame"
@@ -12199,8 +12705,8 @@ def render_episode(
                         elif (w["job"] == "Scholar" or cid == gw_id) and has_fire:
                             b_icon = "flame"
                         else:
-                            b_icon = ("coin", "hammer", "flame" if has_fire else "coin", "crown")[cid % 4]
-                        b_prio = dist_center - (220.0 if is_vip else 0.0)
+                            b_icon = ("heart", "spark", "coin", "hammer", "flame" if has_fire else "heart", "crown")[(cid + day) % 6]
+                        b_prio = dist_center - (260.0 if is_vip else 0.0)
                         bubble_candidates.append((b_prio, sx, steady_top_y, b_icon, b_pop, zoom))
 
             # 5b. Light dynamic atmospheric tint (main ~10% Industrial sepia & ~22% Space indigo washes live in
@@ -12524,6 +13030,14 @@ def render_episode(
             if denied_gags:
                 _draw_denied_gag_overlay(frame, draw_ui, t_s, denied_gags, fonts)
             _draw_captions(draw_ui, t_s, chunks, fonts, mascot_active=(mascot_pack is not None))
+
+            if save_artifacts and (not thumb_saved) and fidx == thumb_frame_idx:
+                try:
+                    thumb_out = _safe_path(safe_out.parent / "thumbnail.jpg")
+                    frame.save(thumb_out, format="JPEG", quality=92, optimize=True)
+                    thumb_saved = True
+                except Exception as exc:
+                    print(f"[WARN] Could not save cover thumbnail: {exc}")
 
             proc.stdin.write(frame.tobytes())
 

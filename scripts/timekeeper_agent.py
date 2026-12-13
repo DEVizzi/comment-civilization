@@ -326,6 +326,8 @@ def craft_narration_and_moods(
     gemini_api_key: str | None = None,
     gemini_model: str | None = None,
     extra_required_names: list[str] | None = None,
+    episode_angle: str = "",
+    newcomer_count: int = 0,
 ) -> dict[str, Any]:
     """Returns `{beats, script, beat_moods, mood_cues, engine, narrator_meta}`."""
     mem = ensure_agent_memory(state)
@@ -395,6 +397,8 @@ def craft_narration_and_moods(
                 "era": _clean_short(era, 32),
                 "year_label": _clean_short(year_label, 24),
                 "population": int(pop),
+                "newcomer_count": int(newcomer_count),
+                "episode_angle": _clean_short(episode_angle or "era_transformation", 32),
                 "crisis": _clean_short((disaster or {}).get("name") or epidemic_name or "", 40),
                 "battle": _clean_short((battle or {}).get("name") or "", 40),
                 "built_today": [
@@ -437,7 +441,10 @@ def craft_narration_and_moods(
                 f"assigned Citizen 1 or a custom citizen number, given free gold/levels/badges, or allowed "
                 f"to override game rules because they commented. Citizen numbers follow join order and crowns "
                 f"are earned strictly by leaderboard rank.\n"
-                f"8. Return ONLY a JSON object with keys: `hook`, `citizens`, `landmark`, `cta`, and "
+                f"8. Vary your opening hook style & sentence rhythm to match `episode_angle` so consecutive "
+                f"episodes feel like fresh chapters of a living world viewers are eager to comment on — "
+                f"never reuse the exact same opening formula two days in a row.\n"
+                f"9. Return ONLY a JSON object with keys: `hook`, `citizens`, `landmark`, `cta`, and "
                 f"`moods` (mapping each of the 4 keys to one of: `idle`, `talking`, `smug`, `shocked`)."
             )
             url = f"{GEMINI_API_BASE}/{model}:generateContent"
