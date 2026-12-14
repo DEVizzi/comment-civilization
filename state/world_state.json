@@ -1,9 +1,9 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 11,
+  "day": 12,
   "era_index": 1,
-  "year": -2600,
+  "year": -2100,
   "era": "Bronze Age",
   "total_population": 29,
   "next_citizen_id": 30,
@@ -21,14 +21,15 @@
     "bronze_docks",
     "granary",
     "river_boats",
-    "bronze_walls"
+    "bronze_walls",
+    "great_wonder"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
   "active_vote": {
-    "prompt": "Comment #TRADE or #WAR",
-    "option_a": "#TRADE",
-    "option_b": "#WAR",
+    "prompt": "Comment #BOAT or #TEMPLE",
+    "option_a": "#BOAT",
+    "option_b": "#TEMPLE",
     "votes_a": 0,
     "votes_b": 0
   },
@@ -64,7 +65,7 @@
       "id": 2,
       "display_name": "aniruddhamanda",
       "platform": "yt",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -76,33 +77,35 @@
       "last_seen_day": 2,
       "referrals_count": 0,
       "season_referrals": 0,
-      "status": "active",
+      "status": "fallen",
       "hero_badges": 0,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
         "S1 OG"
       ],
-      "gender": "male"
+      "gender": "male",
+      "fallen_day": 12,
+      "fallen_battle": "Bronze Age Crown Clash"
     },
     "yt:UCjdTGy8kWiW8P4o2-uukbUA": {
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 10,
-      "streak": 7,
-      "total_comments": 7,
-      "gold": 95,
+      "dynasty_gen": 11,
+      "streak": 8,
+      "total_comments": 8,
+      "gold": 125,
       "job": "Guard",
       "x": 1474,
       "y": 1465,
-      "building_level": 3,
-      "building_name": "ijju246's Manor",
-      "last_seen_day": 10,
+      "building_level": 4,
+      "building_name": "ijju246's Tower",
+      "last_seen_day": 12,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 2,
+      "hero_badges": 3,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -114,7 +117,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -166,7 +169,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -191,7 +194,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -216,7 +219,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 9,
+      "dynasty_gen": 10,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -241,16 +244,16 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 9,
-      "streak": 2,
-      "total_comments": 2,
-      "gold": 25,
+      "dynasty_gen": 10,
+      "streak": 3,
+      "total_comments": 3,
+      "gold": 35,
       "job": "Forager",
       "x": 759,
       "y": 1284,
-      "building_level": 1,
-      "building_name": "toontooncastle's Hut",
-      "last_seen_day": 9,
+      "building_level": 2,
+      "building_name": "toontooncastle's House",
+      "last_seen_day": 12,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -266,7 +269,7 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -291,7 +294,7 @@
       "id": 11,
       "display_name": "supercalifragi",
       "platform": "yt",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -316,7 +319,7 @@
       "id": 12,
       "display_name": "TrapBlockHQ",
       "platform": "yt",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -341,7 +344,7 @@
       "id": 13,
       "display_name": "Tommyturli",
       "platform": "yt",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -353,20 +356,22 @@
       "last_seen_day": 4,
       "referrals_count": 0,
       "season_referrals": 0,
-      "status": "active",
+      "status": "fallen",
       "hero_badges": 0,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
         "S1 OG"
       ],
-      "gender": "male"
+      "gender": "male",
+      "fallen_day": 12,
+      "fallen_battle": "Bronze Age Crown Clash"
     },
     "yt:UCsDsluZ9Y9OW5doV1tuzKxQ": {
       "id": 15,
       "display_name": "mahidharallino",
       "platform": "yt",
-      "dynasty_gen": 7,
+      "dynasty_gen": 8,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -391,7 +396,7 @@
       "id": 14,
       "display_name": "@pro8450-mc",
       "platform": "yt",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 6,
       "total_comments": 6,
       "gold": 65,
@@ -419,7 +424,7 @@
       "id": 16,
       "display_name": "poeminpixels",
       "platform": "yt",
-      "dynasty_gen": 6,
+      "dynasty_gen": 7,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -444,7 +449,7 @@
       "id": 17,
       "display_name": "kikosreel",
       "platform": "ig",
-      "dynasty_gen": 6,
+      "dynasty_gen": 7,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -469,7 +474,7 @@
       "id": 18,
       "display_name": "niimamamadi",
       "platform": "ig",
-      "dynasty_gen": 6,
+      "dynasty_gen": 7,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -494,7 +499,7 @@
       "id": 19,
       "display_name": "commentciv",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -519,7 +524,7 @@
       "id": 20,
       "display_name": "SKYEAMAN",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -542,7 +547,7 @@
       "id": 21,
       "display_name": "purpleishd6c",
       "platform": "yt",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -565,7 +570,7 @@
       "id": 22,
       "display_name": "OutAlive0",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -588,7 +593,7 @@
       "id": 23,
       "display_name": "kikosreel",
       "platform": "yt",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -611,7 +616,7 @@
       "id": 24,
       "display_name": "outalive0",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -634,7 +639,7 @@
       "id": 25,
       "display_name": "geoserene",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -657,7 +662,7 @@
       "id": 26,
       "display_name": "callitarena",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -680,7 +685,7 @@
       "id": 27,
       "display_name": "poeminpixels",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -703,7 +708,7 @@
       "id": 28,
       "display_name": "trapblockhq",
       "platform": "ig",
-      "dynasty_gen": 2,
+      "dynasty_gen": 3,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -726,16 +731,16 @@
       "id": 29,
       "display_name": "fiblets",
       "platform": "ig",
-      "dynasty_gen": 1,
-      "streak": 1,
-      "total_comments": 1,
-      "gold": 0,
+      "dynasty_gen": 2,
+      "streak": 2,
+      "total_comments": 2,
+      "gold": 10,
       "job": "Farmer",
       "x": 1324,
       "y": 504,
       "building_level": 1,
       "building_name": "fiblets's Hut",
-      "last_seen_day": 11,
+      "last_seen_day": 12,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
@@ -800,6 +805,15 @@
       "x": 865,
       "y": 990,
       "era_built": "Bronze Age"
+    },
+    {
+      "slot": "great_wonder",
+      "kind": "statue",
+      "name": "Great Wonder (ijju246/@pro8450/thebakin)",
+      "honoree": "ijju246/@pro8450/thebakin",
+      "x": 1200,
+      "y": 1555,
+      "era_built": "Bronze Age"
     }
   ],
   "districts": [
@@ -818,6 +832,14 @@
       "era_built": "Bronze Age",
       "x": 1740,
       "y": 920
+    },
+    {
+      "day": 12,
+      "tag": "#WAR",
+      "name": "Knight Barracks",
+      "era_built": "Bronze Age",
+      "x": 660,
+      "y": 1480
     }
   ],
   "great_works": [
@@ -930,6 +952,17 @@
       "achievement": "minted the First Gold Coin",
       "x": 1474,
       "y": 1465
+    },
+    {
+      "day": 12,
+      "era": "Bronze Age",
+      "citizen_key": "yt:UC_o80tfPEmuRQAiBd_iipyg",
+      "citizen_id": 14,
+      "display_name": "@pro8450-mc",
+      "dynasty_gen": 9,
+      "achievement": "cast the Bronze Chariot",
+      "x": 1095,
+      "y": 1530
     }
   ],
   "disasters": [
@@ -948,15 +981,6 @@
     }
   ],
   "seen_video_users": {
-    "yt:7hvam-7SfHA": [
-      "yt:UCjdTGy8kWiW8P4o2-uukbUA",
-      "yt:UCxLY1CBQuTKQe_H6jYwWQrQ",
-      "yt:UC_o80tfPEmuRQAiBd_iipyg"
-    ],
-    "ig:18122524739280942": [
-      "ig:thebakingbrain",
-      "ig:new246global"
-    ],
     "ig:18117355811127830": [
       "ig:thebakingbrain",
       "ig:kikosreel",
@@ -1006,6 +1030,13 @@
     ],
     "ig:18136686577698305": [
       "ig:fiblets"
+    ],
+    "yt:G8lXXWJuYFg": [
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA"
+    ],
+    "ig:18045719030894659": [
+      "ig:fiblets",
+      "ig:toontooncastle"
     ]
   },
   "published_videos": [
@@ -1074,6 +1105,12 @@
       "youtube_id": "G8lXXWJuYFg",
       "instagram_id": "18045719030894659",
       "date": "2026-12-13"
+    },
+    {
+      "day": 12,
+      "youtube_id": "wkak86pPbuo",
+      "instagram_id": "18499538302128721",
+      "date": "2026-12-14"
     }
   ],
   "season_length": 70,
@@ -1102,16 +1139,6 @@
     "narrator_name": "Milo",
     "narrator_title": "The Timekeeper",
     "recent_days": [
-      {
-        "day": 2,
-        "era": "Cave Era",
-        "year": "9,500 BC",
-        "pop": 7,
-        "built": [
-          "ijju246's Campfire Ring"
-        ],
-        "denied": "mirfarhin02: Cherry Blossom Grove"
-      },
       {
         "day": 3,
         "era": "Cave Era",
@@ -1171,6 +1198,12 @@
         "day": 11,
         "era": "Bronze Age",
         "year": "2,600 BC",
+        "pop": 29
+      },
+      {
+        "day": 12,
+        "era": "Bronze Age",
+        "year": "2,100 BC",
         "pop": 29
       }
     ],
@@ -1232,6 +1265,33 @@
         5
       ],
       "survivors_count": 27
+    },
+    {
+      "day": 12,
+      "era": "Bronze Age",
+      "name": "Bronze Age Crown Clash",
+      "king_a": "ijju246",
+      "king_a_id": 3,
+      "king_b": "@pro8450-mc",
+      "king_b_id": 14,
+      "winner_king": "ijju246",
+      "winner_id": 3,
+      "winner_faction": "Crown Guard",
+      "loser_king": "@pro8450-mc",
+      "loser_id": 14,
+      "loser_faction": "Iron Vanguard",
+      "faction_a_count": 14,
+      "faction_b_count": 13,
+      "fallen_count": 2,
+      "fallen_sample": [
+        "aniruddhamanda",
+        "Tommyturli"
+      ],
+      "fallen_ids": [
+        2,
+        13
+      ],
+      "survivors_count": 25
     }
   ]
 }
