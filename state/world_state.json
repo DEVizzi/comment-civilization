@@ -1,12 +1,12 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 13,
+  "day": 14,
   "era_index": 1,
-  "year": -1900,
+  "year": -1200,
   "era": "Bronze Age",
-  "total_population": 29,
-  "next_citizen_id": 30,
+  "total_population": 30,
+  "next_citizen_id": 31,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
@@ -23,7 +23,8 @@
     "river_boats",
     "bronze_walls",
     "great_wonder",
-    "flood_warning"
+    "flood_warning",
+    "classical_evolution"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -93,20 +94,20 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 12,
-      "streak": 8,
-      "total_comments": 8,
-      "gold": 125,
+      "dynasty_gen": 13,
+      "streak": 9,
+      "total_comments": 9,
+      "gold": 135,
       "job": "Guard",
       "x": 1474,
       "y": 1465,
       "building_level": 4,
       "building_name": "ijju246's Tower",
-      "last_seen_day": 12,
+      "last_seen_day": 14,
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 3,
+      "hero_badges": 4,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -118,7 +119,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -170,7 +171,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -195,7 +196,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -220,7 +221,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 11,
+      "dynasty_gen": 12,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -245,7 +246,7 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 11,
+      "dynasty_gen": 12,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -258,7 +259,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": true,
       "seasons_survived": 1,
       "legacy_badges": [
@@ -270,7 +271,7 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -295,7 +296,7 @@
       "id": 11,
       "display_name": "supercalifragi",
       "platform": "yt",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -320,7 +321,7 @@
       "id": 12,
       "display_name": "TrapBlockHQ",
       "platform": "yt",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -372,7 +373,7 @@
       "id": 15,
       "display_name": "mahidharallino",
       "platform": "yt",
-      "dynasty_gen": 9,
+      "dynasty_gen": 10,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -397,7 +398,7 @@
       "id": 14,
       "display_name": "@pro8450-mc",
       "platform": "yt",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 6,
       "total_comments": 6,
       "gold": 65,
@@ -425,7 +426,7 @@
       "id": 16,
       "display_name": "poeminpixels",
       "platform": "yt",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -450,7 +451,7 @@
       "id": 17,
       "display_name": "kikosreel",
       "platform": "ig",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -475,7 +476,7 @@
       "id": 18,
       "display_name": "niimamamadi",
       "platform": "ig",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -500,7 +501,7 @@
       "id": 19,
       "display_name": "commentciv",
       "platform": "ig",
-      "dynasty_gen": 7,
+      "dynasty_gen": 8,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -525,7 +526,7 @@
       "id": 20,
       "display_name": "SKYEAMAN",
       "platform": "yt",
-      "dynasty_gen": 6,
+      "dynasty_gen": 7,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -548,7 +549,7 @@
       "id": 21,
       "display_name": "purpleishd6c",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -571,7 +572,7 @@
       "id": 22,
       "display_name": "OutAlive0",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -594,7 +595,7 @@
       "id": 23,
       "display_name": "kikosreel",
       "platform": "yt",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -617,7 +618,7 @@
       "id": 24,
       "display_name": "outalive0",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -630,7 +631,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": false,
       "seasons_survived": 1,
       "legacy_badges": [],
@@ -640,7 +641,7 @@
       "id": 25,
       "display_name": "geoserene",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -663,7 +664,7 @@
       "id": 26,
       "display_name": "callitarena",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -676,7 +677,7 @@
       "referrals_count": 0,
       "season_referrals": 0,
       "status": "active",
-      "hero_badges": 0,
+      "hero_badges": 1,
       "is_og": false,
       "seasons_survived": 1,
       "legacy_badges": [],
@@ -686,7 +687,7 @@
       "id": 27,
       "display_name": "poeminpixels",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -709,7 +710,7 @@
       "id": 28,
       "display_name": "trapblockhq",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -732,7 +733,7 @@
       "id": 29,
       "display_name": "fiblets",
       "platform": "ig",
-      "dynasty_gen": 3,
+      "dynasty_gen": 4,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -746,6 +747,29 @@
       "season_referrals": 0,
       "status": "active",
       "hero_badges": 0,
+      "is_og": false,
+      "seasons_survived": 1,
+      "legacy_badges": [],
+      "gender": "neutral"
+    },
+    "ig:fibletskisse": {
+      "id": 30,
+      "display_name": "fibletskisse",
+      "platform": "ig",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Builder",
+      "x": 462,
+      "y": 1325,
+      "building_level": 1,
+      "building_name": "fibletskisse's Hut",
+      "last_seen_day": 14,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 1,
       "is_og": false,
       "seasons_survived": 1,
       "legacy_badges": [],
@@ -975,6 +999,17 @@
       "achievement": "raised the Sun Obelisk",
       "x": 1474,
       "y": 1465
+    },
+    {
+      "day": 14,
+      "era": "Bronze Age",
+      "citizen_key": "yt:UC_o80tfPEmuRQAiBd_iipyg",
+      "citizen_id": 14,
+      "display_name": "@pro8450-mc",
+      "dynasty_gen": 11,
+      "achievement": "opened the Amber Road",
+      "x": 1095,
+      "y": 1530
     }
   ],
   "disasters": [
@@ -990,15 +1025,22 @@
       ],
       "ruined_count": 0,
       "ruined_sample": []
+    },
+    {
+      "day": 14,
+      "era": "Bronze Age",
+      "name": "Great Flood",
+      "heroes_count": 5,
+      "hero_sample": [
+        "ijju246",
+        "toontooncastle",
+        "outalive0"
+      ],
+      "ruined_count": 0,
+      "ruined_sample": []
     }
   ],
   "seen_video_users": {
-    "yt:NefGFbBIhZE": [
-      "yt:UC_o80tfPEmuRQAiBd_iipyg"
-    ],
-    "ig:18664137049025001": [
-      "ig:commentciv"
-    ],
     "yt:U8_RzAR21n4": [
       "yt:UC_o80tfPEmuRQAiBd_iipyg",
       "yt:UCjdTGy8kWiW8P4o2-uukbUA",
@@ -1049,6 +1091,12 @@
       "ig:toontooncastle",
       "ig:callitarena",
       "ig:outalive0"
+    ],
+    "yt:qGVi8nESemg": [
+      "yt:UCjdTGy8kWiW8P4o2-uukbUA"
+    ],
+    "ig:17893302960478435": [
+      "ig:fibletskisse"
     ]
   },
   "published_videos": [
@@ -1129,6 +1177,12 @@
       "youtube_id": "qGVi8nESemg",
       "instagram_id": "17893302960478435",
       "date": "2026-12-16"
+    },
+    {
+      "day": 14,
+      "youtube_id": "58NMotGzgO8",
+      "instagram_id": "18351814786255239",
+      "date": "2026-12-18"
     }
   ],
   "season_length": 70,
@@ -1157,13 +1211,6 @@
     "narrator_name": "Milo",
     "narrator_title": "The Timekeeper",
     "recent_days": [
-      {
-        "day": 4,
-        "era": "Cave Era",
-        "year": "7,500 BC",
-        "pop": 13,
-        "denied": "ijju246: Golden Wheat Field"
-      },
       {
         "day": 5,
         "era": "Cave Era",
@@ -1222,6 +1269,13 @@
         "era": "Bronze Age",
         "year": "1,900 BC",
         "pop": 29
+      },
+      {
+        "day": 14,
+        "era": "Bronze Age",
+        "year": "1,200 BC",
+        "pop": 30,
+        "crisis": "Great Flood"
       }
     ],
     "repeat_denials": {
@@ -1251,7 +1305,8 @@
       }
     },
     "memorable_moments": [
-      "Day 7 (6,200 BC): survived Great Ice Age"
+      "Day 7 (6,200 BC): survived Great Ice Age",
+      "Day 14 (1,200 BC): survived Great Flood"
     ],
     "last_engine": "gemini_timekeeper"
   },
