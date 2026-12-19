@@ -1758,22 +1758,35 @@ def analyze_and_validate_requests(
     if not sliced:
         engine = "none"
     else:
-        api_key = (gemini_api_key if gemini_api_key is not None else os.environ.get("GEMINI_API_KEY", "")).strip()
-        if use_gemini and api_key:
-            try:
-                raw_decisions = classify_with_gemini(
-                    sliced,
-                    era_index=era_idx,
-                    era_name=era_name,
-                    year_label=year_label,
-                    api_key=api_key,
-                    model=gemini_model,
-                    next_citizen_id=int(state.get("next_citizen_id", 1)),
-                )
-                engine = f"gemini:{_resolve_gemini_model(gemini_model)}"
-            except Exception as exc:
-                fallback_note = _redact(exc)
-                print(f"[WARN] Gemini request classifier failed ({fallback_note}); falling back to keyword matcher.")
+        candidate_keys: list[str] = []
+        if gemini_api_key is not None:
+            if gemini_api_key.strip():
+                candidate_keys.append(gemini_api_key.strip())
+        else:
+            for _ek in ("GEMINI_API_KEY", "IZAZ246_GEM_API_KEY", "DEVIZZIE_GEM_API_KEY"):
+                _ev = os.environ.get(_ek, "").strip()
+                if _ev and _ev not in candidate_keys:
+                    candidate_keys.append(_ev)
+        if use_gemini and candidate_keys:
+            classified_ok = False
+            for _k in candidate_keys:
+                try:
+                    raw_decisions = classify_with_gemini(
+                        sliced,
+                        era_index=era_idx,
+                        era_name=era_name,
+                        year_label=year_label,
+                        api_key=_k,
+                        model=gemini_model,
+                        next_citizen_id=int(state.get("next_citizen_id", 1)),
+                    )
+                    engine = f"gemini:{_resolve_gemini_model(gemini_model)}"
+                    classified_ok = True
+                    break
+                except Exception as exc:
+                    fallback_note = _redact(exc)
+                    print(f"[WARN] Gemini request classifier failed ({fallback_note}); trying next key/fallback.")
+            if not classified_ok:
                 raw_decisions = classify_with_keywords(sliced, era_index=era_idx)
                 engine = "keyword_fallback"
         else:

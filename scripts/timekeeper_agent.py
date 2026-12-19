@@ -352,7 +352,16 @@ def craft_narration_and_moods(
         engine = "day1_crafted"
     else:
         engine = "deterministic_template"
-        api_key = (gemini_api_key if gemini_api_key is not None else os.environ.get("GEMINI_API_KEY") or "").strip()
+        api_key = (
+            gemini_api_key
+            if gemini_api_key is not None
+            else (
+                os.environ.get("GEMINI_API_KEY")
+                or os.environ.get("IZAZ246_GEM_API_KEY")
+                or os.environ.get("DEVIZZIE_GEM_API_KEY")
+                or ""
+            )
+        ).strip()
         model = (gemini_model or os.environ.get("GEMINI_MODEL") or DEFAULT_GEMINI_MODEL).strip()
         if not _SAFE_MODEL_RE.match(model):
             model = DEFAULT_GEMINI_MODEL
