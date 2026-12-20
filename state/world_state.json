@@ -1,12 +1,12 @@
 {
   "season": 1,
   "season_name": "Earth",
-  "day": 14,
-  "era_index": 1,
-  "year": -1200,
-  "era": "Bronze Age",
-  "total_population": 30,
-  "next_citizen_id": 31,
+  "day": 15,
+  "era_index": 2,
+  "year": -500,
+  "era": "Classical Age",
+  "total_population": 31,
+  "next_citizen_id": 32,
   "dynasty_year_bank": 0,
   "unlocked_techs": [
     "cave",
@@ -24,7 +24,8 @@
     "bronze_walls",
     "great_wonder",
     "flood_warning",
-    "classical_evolution"
+    "classical_evolution",
+    "marble_pillars"
   ],
   "hall_of_fame": [],
   "day1_snapshot_path": "state/snapshots/s1_day1.png",
@@ -94,7 +95,7 @@
       "id": 3,
       "display_name": "ijju246",
       "platform": "yt",
-      "dynasty_gen": 13,
+      "dynasty_gen": 14,
       "streak": 9,
       "total_comments": 9,
       "gold": 135,
@@ -119,7 +120,7 @@
       "id": 4,
       "display_name": "awsunlk",
       "platform": "ig",
-      "dynasty_gen": 13,
+      "dynasty_gen": 14,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -171,7 +172,7 @@
       "id": 6,
       "display_name": "thebakingbrain",
       "platform": "ig",
-      "dynasty_gen": 13,
+      "dynasty_gen": 14,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -196,7 +197,7 @@
       "id": 7,
       "display_name": "mirfarhin02",
       "platform": "ig",
-      "dynasty_gen": 13,
+      "dynasty_gen": 14,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -221,7 +222,7 @@
       "id": 8,
       "display_name": "ShaliniMehtal6",
       "platform": "yt",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -246,7 +247,7 @@
       "id": 9,
       "display_name": "toontooncastle",
       "platform": "ig",
-      "dynasty_gen": 12,
+      "dynasty_gen": 13,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -271,7 +272,7 @@
       "id": 10,
       "display_name": "new246global",
       "platform": "ig",
-      "dynasty_gen": 13,
+      "dynasty_gen": 14,
       "streak": 4,
       "total_comments": 4,
       "gold": 45,
@@ -296,7 +297,7 @@
       "id": 11,
       "display_name": "supercalifragi",
       "platform": "yt",
-      "dynasty_gen": 11,
+      "dynasty_gen": 12,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -321,7 +322,7 @@
       "id": 12,
       "display_name": "TrapBlockHQ",
       "platform": "yt",
-      "dynasty_gen": 11,
+      "dynasty_gen": 12,
       "streak": 2,
       "total_comments": 2,
       "gold": 25,
@@ -373,7 +374,7 @@
       "id": 15,
       "display_name": "mahidharallino",
       "platform": "yt",
-      "dynasty_gen": 10,
+      "dynasty_gen": 11,
       "streak": 1,
       "total_comments": 1,
       "gold": 15,
@@ -398,7 +399,7 @@
       "id": 14,
       "display_name": "@pro8450-mc",
       "platform": "yt",
-      "dynasty_gen": 11,
+      "dynasty_gen": 12,
       "streak": 6,
       "total_comments": 6,
       "gold": 65,
@@ -426,7 +427,7 @@
       "id": 16,
       "display_name": "poeminpixels",
       "platform": "yt",
-      "dynasty_gen": 9,
+      "dynasty_gen": 10,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -451,7 +452,7 @@
       "id": 17,
       "display_name": "kikosreel",
       "platform": "ig",
-      "dynasty_gen": 9,
+      "dynasty_gen": 10,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -476,7 +477,7 @@
       "id": 18,
       "display_name": "niimamamadi",
       "platform": "ig",
-      "dynasty_gen": 9,
+      "dynasty_gen": 10,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -501,7 +502,7 @@
       "id": 19,
       "display_name": "commentciv",
       "platform": "ig",
-      "dynasty_gen": 8,
+      "dynasty_gen": 9,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -526,7 +527,7 @@
       "id": 20,
       "display_name": "SKYEAMAN",
       "platform": "yt",
-      "dynasty_gen": 7,
+      "dynasty_gen": 8,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -549,7 +550,7 @@
       "id": 21,
       "display_name": "purpleishd6c",
       "platform": "yt",
-      "dynasty_gen": 6,
+      "dynasty_gen": 7,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -572,7 +573,7 @@
       "id": 22,
       "display_name": "OutAlive0",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -595,7 +596,7 @@
       "id": 23,
       "display_name": "kikosreel",
       "platform": "yt",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -618,7 +619,7 @@
       "id": 24,
       "display_name": "outalive0",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -641,7 +642,7 @@
       "id": 25,
       "display_name": "geoserene",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -664,7 +665,7 @@
       "id": 26,
       "display_name": "callitarena",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -687,7 +688,7 @@
       "id": 27,
       "display_name": "poeminpixels",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -710,7 +711,7 @@
       "id": 28,
       "display_name": "trapblockhq",
       "platform": "ig",
-      "dynasty_gen": 5,
+      "dynasty_gen": 6,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -733,7 +734,7 @@
       "id": 29,
       "display_name": "fiblets",
       "platform": "ig",
-      "dynasty_gen": 4,
+      "dynasty_gen": 5,
       "streak": 2,
       "total_comments": 2,
       "gold": 10,
@@ -756,7 +757,7 @@
       "id": 30,
       "display_name": "fibletskisse",
       "platform": "ig",
-      "dynasty_gen": 1,
+      "dynasty_gen": 2,
       "streak": 1,
       "total_comments": 1,
       "gold": 0,
@@ -774,13 +775,36 @@
       "seasons_survived": 1,
       "legacy_badges": [],
       "gender": "neutral"
+    },
+    "yt:UCxcwSU0qp9VQW0y2CkBWJFw": {
+      "id": 31,
+      "display_name": "OfficialCozmoV",
+      "platform": "yt",
+      "dynasty_gen": 1,
+      "streak": 1,
+      "total_comments": 1,
+      "gold": 0,
+      "job": "Guard",
+      "x": 1660,
+      "y": 608,
+      "building_level": 1,
+      "building_name": "OfficialCozmoV's Hut",
+      "last_seen_day": 15,
+      "referrals_count": 0,
+      "season_referrals": 0,
+      "status": "active",
+      "hero_badges": 0,
+      "is_og": false,
+      "seasons_survived": 1,
+      "legacy_badges": [],
+      "gender": "neutral"
     }
   },
   "monuments": [
     {
       "slot": "top_1",
       "kind": "statue",
-      "name": "Sun Obelisk of ijju246",
+      "name": "Marble Pillar of ijju246",
       "honoree": "ijju246",
       "x": 1200,
       "y": 800,
@@ -789,7 +813,7 @@
     {
       "slot": "top_2",
       "kind": "hospital",
-      "name": "Healing Temple of @pro8450-mc",
+      "name": "Marble Bathhouse of @pro8450-mc",
       "honoree": "@pro8450-mc",
       "x": 1435,
       "y": 1210,
@@ -798,7 +822,7 @@
     {
       "slot": "top_3",
       "kind": "fountain",
-      "name": "Stone Well of thebakingbrain",
+      "name": "Aqueduct Basin of thebakingbrain",
       "honoree": "thebakingbrain",
       "x": 965,
       "y": 1210,
@@ -807,8 +831,8 @@
     {
       "slot": "pop_10",
       "kind": "library",
-      "name": "Grand Granary",
-      "honoree": "20 Citizens",
+      "name": "Grand Library",
+      "honoree": "31 Citizens",
       "x": 1200,
       "y": 1410,
       "era_built": "Cave Era"
@@ -825,8 +849,8 @@
     {
       "slot": "pop_25",
       "kind": "forum",
-      "name": "Sun Plaza",
-      "honoree": "28 Citizens",
+      "name": "Marble Forum",
+      "honoree": "31 Citizens",
       "x": 865,
       "y": 990,
       "era_built": "Bronze Age"
@@ -1010,6 +1034,17 @@
       "achievement": "opened the Amber Road",
       "x": 1095,
       "y": 1530
+    },
+    {
+      "day": 15,
+      "era": "Classical Age",
+      "citizen_key": "yt:UCjdTGy8kWiW8P4o2-uukbUA",
+      "citizen_id": 3,
+      "display_name": "ijju246",
+      "dynasty_gen": 14,
+      "achievement": "built the Grand Aqueduct",
+      "x": 1474,
+      "y": 1465
     }
   ],
   "disasters": [
@@ -1041,11 +1076,6 @@
     }
   ],
   "seen_video_users": {
-    "yt:U8_RzAR21n4": [
-      "yt:UC_o80tfPEmuRQAiBd_iipyg",
-      "yt:UCjdTGy8kWiW8P4o2-uukbUA",
-      "yt:UCvlswGseTsGbuH-wCkER-7g"
-    ],
     "yt:jx0BBKrRweI": [
       "yt:UCZzYgipIZ2G3EdsB-PQpj6g",
       "yt:UC_o80tfPEmuRQAiBd_iipyg",
@@ -1097,6 +1127,9 @@
     ],
     "ig:17893302960478435": [
       "ig:fibletskisse"
+    ],
+    "yt:58NMotGzgO8": [
+      "yt:UCxcwSU0qp9VQW0y2CkBWJFw"
     ]
   },
   "published_videos": [
@@ -1183,6 +1216,12 @@
       "youtube_id": "58NMotGzgO8",
       "instagram_id": "18351814786255239",
       "date": "2026-12-18"
+    },
+    {
+      "day": 15,
+      "youtube_id": "OSYD6BcTUWA",
+      "instagram_id": "17979904647191295",
+      "date": "2026-12-20"
     }
   ],
   "season_length": 70,
@@ -1211,12 +1250,6 @@
     "narrator_name": "Milo",
     "narrator_title": "The Timekeeper",
     "recent_days": [
-      {
-        "day": 5,
-        "era": "Cave Era",
-        "year": "6,800 BC",
-        "pop": 15
-      },
       {
         "day": 6,
         "era": "Cave Era",
@@ -1276,6 +1309,12 @@
         "year": "1,200 BC",
         "pop": 30,
         "crisis": "Great Flood"
+      },
+      {
+        "day": 15,
+        "era": "Classical Age",
+        "year": "500 BC",
+        "pop": 31
       }
     ],
     "repeat_denials": {
